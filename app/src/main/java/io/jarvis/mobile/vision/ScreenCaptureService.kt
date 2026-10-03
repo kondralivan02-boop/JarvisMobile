@@ -27,6 +27,23 @@ import java.io.ByteArrayOutputStream
 class ScreenCaptureService : Service() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private lateinit var displayManager: DisplayManager
+
+    private val displayListener =
+        object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) = Unit
+            override fun onDisplayRemoved(displayId: Int) = Unit
+
+            override fun onDisplayChanged(displayId: Int) {
+                if (projection == null) return
+
+                mainHandler.post {
+                    runCatching {
+                        resizeCaptureSurfaceIfNeeded()
+                    }
+                }
+            }
+        }
 
     private var projection: MediaProjection? = null
     private var projectionCallback: MediaProjection.Callback? = null
@@ -40,6 +57,14 @@ class ScreenCaptureService : Service() {
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
+
+        displayManager = getSystemService(
+            DisplayManager::class.java
+        )
+        displayManager.registerDisplayListener(
+            displayListener,
+            mainHandler
+        )
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -78,6 +103,11 @@ class ScreenCaptureService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        runCatching {
+            displayManager.unregisterDisplayListener(
+                displayListener
+            )
+        }
         releaseProjection(stopMediaProjection = true)
         super.onDestroy()
     }
@@ -109,39 +139,35 @@ class ScreenCaptureService : Service() {
         return null
     }
 
-    private fun startProjection(resultCode: Int, data: Intent) {
-        releaseProjection(stopMediaProjection = true)
-
-        val metrics = resources.displayMetrics
-        width = metrics.widthPixels.coerceAtLeast(1)
-        height = metrics.heightPixels.coerceAtLeast(1)
-        densityDpi = metrics.densityDpi.coerceAtLeast(1)
-
-        val reader = ImageReader.newInstance(
-            width,
-            height,
-            PixelFormat.RGBA_8888,
-            3
+    private fun startProjection(
+        resultCode: Int,
+        data: Intent
+    ) {
+        releaseProjection(
+            stopMediaProjection = true
         )
-        imageReader = reader
 
         val manager = getSystemService(
             MediaProjectionManager::class.java
         )
-        val mediaProjection = manager.getMediaProjection(
-            resultCode,
-            data
-        )
+        val mediaProjection =
+            manager.getMediaProjection(
+                resultCode,
+                data
+            )
 
-        val callback = object : MediaProjection.Callback() {
-            override fun onStop() {
-                releaseProjection(
-                    stopMediaProjection = false
-                )
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
+        val callback =
+            object : MediaProjection.Callback() {
+                override fun onStop() {
+                    releaseProjection(
+                        stopMediaProjection = false
+                    )
+                    stopForeground(
+                        STOP_FOREGROUND_REMOVE
+                    )
+                    stopSelf()
+                }
             }
-        }
 
         mediaProjection.registerCallback(
             callback,
@@ -151,18 +177,82 @@ class ScreenCaptureService : Service() {
         projection = mediaProjection
         projectionCallback = callback
 
-        virtualDisplay = mediaProjection.createVirtualDisplay(
-            "JarvisScreenVision",
+        val metrics = resources.displayMetrics
+        width = metrics.widthPixels.coerceAtLeast(1)
+        height = metrics.heightPixels.coerceAtLeast(1)
+        densityDpi =
+            metrics.densityDpi.coerceAtLeast(1)
+
+        val reader = ImageReader.newInstance(
             width,
             height,
-            densityDpi,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            reader.surface,
-            null,
-            mainHandler
+            PixelFormat.RGBA_8888,
+            3
         )
+        imageReader = reader
+
+        virtualDisplay =
+            mediaProjection.createVirtualDisplay(
+                "JarvisScreenVision",
+                width,
+                height,
+                densityDpi,
+                DisplayManager
+                    .VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                reader.surface,
+                null,
+                mainHandler
+            )
 
         instance = this
+    }
+
+    @Synchronized
+    private fun resizeCaptureSurfaceIfNeeded() {
+        val display = virtualDisplay ?: return
+        val oldReader = imageReader ?: return
+
+        val metrics = resources.displayMetrics
+        val newWidth =
+            metrics.widthPixels.coerceAtLeast(1)
+        val newHeight =
+            metrics.heightPixels.coerceAtLeast(1)
+        val newDensity =
+            metrics.densityDpi.coerceAtLeast(1)
+
+        if (
+            newWidth == width &&
+            newHeight == height &&
+            newDensity == densityDpi
+        ) {
+            return
+        }
+
+        val newReader = ImageReader.newInstance(
+            newWidth,
+            newHeight,
+            PixelFormat.RGBA_8888,
+            3
+        )
+
+        try {
+            display.resize(
+                newWidth,
+                newHeight,
+                newDensity
+            )
+            display.surface = newReader.surface
+
+            imageReader = newReader
+            width = newWidth
+            height = newHeight
+            densityDpi = newDensity
+
+            oldReader.close()
+        } catch (error: Throwable) {
+            newReader.close()
+            throw error
+        }
     }
 
     @Synchronized
