@@ -1,0 +1,214 @@
+package io.jarvis.mobile
+
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.os.Bundle
+import android.provider.Settings
+import android.view.Gravity
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import io.jarvis.mobile.agent.ActionEngine
+import io.jarvis.mobile.agent.AgentOrchestrator
+import io.jarvis.mobile.openai.OpenAiAuthManager
+import io.jarvis.mobile.openai.OpenAiClient
+import io.jarvis.mobile.openai.OpenAiSession
+import io.jarvis.mobile.security.OwnerGate
+import io.jarvis.mobile.voice.VoiceController
+
+class MainActivity : Activity() {
+    private lateinit var logView: TextView
+    private lateinit var input: EditText
+    private lateinit var auth: OpenAiAuthManager
+    private lateinit var orchestrator: AgentOrchestrator
+    private lateinit var voice: VoiceController
+    private lateinit var ownerGate: OwnerGate
+    private var session: OpenAiSession? = null
+    private var selectedModel: String? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        auth = OpenAiAuthManager(this)
+        ownerGate = OwnerGate(this)
+        orchestrator = AgentOrchestrator(ActionEngine(this))
+        session = auth.existingSession()
+        voice = VoiceController(
+            context = this,
+            onText = { text -> runOnUiThread { input.setText(text); send(text) } },
+            onStatus = { status -> runOnUiThread { append("VOICE: $status") } }
+        )
+        setContentView(buildUi())
+        requestRuntimePermissions()
+        append("Jarvis Mobile v0.1")
+        append("SECURITY MODE: ${ownerGate.mode}")
+        append("DEVICE FP: ${ownerGate.deviceFingerprint()}")
+        append(if (session == null) "OpenAI: not connected" else "OpenAI: saved session found")
+        session?.takeIf { it.subject.isNotBlank() }?.let {
+            append("ACCOUNT FP: ${ownerGate.accountFingerprint(it)}")
+            append("OWNER STATUS: ${ownerGate.authorizationStatus(it)}")
+        }
+    }
+
+    private fun buildUi(): LinearLayout {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(24, 24, 24, 24)
+            setBackgroundColor(Color.rgb(20, 20, 20))
+        }
+
+        val title = TextView(this).apply {
+            text = "Jarvis Mobile"
+            textSize = 24f
+            setTextColor(Color.WHITE)
+        }
+        root.addView(title)
+
+        val controls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        controls.addView(button("Continue with ChatGPT") { connectOpenAi() })
+        controls.addView(button("Accessibility") {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        })
+        controls.addView(button("🎙") { voice.listen() })
+        root.addView(controls)
+
+        val scroll = ScrollView(this)
+        logView = TextView(this).apply {
+            setTextColor(Color.LTGRAY)
+            textSize = 15f
+            setPadding(8, 16, 8, 16)
+        }
+        scroll.addView(logView)
+        root.addView(scroll, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            0,
+            1f
+        ))
+
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        input = EditText(this).apply {
+            hint = "Команда…"
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.GRAY)
+            setSingleLine(false)
+        }
+        row.addView(input, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(button("Отправить") { send(input.text.toString()) })
+        root.addView(row)
+
+        return root
+    }
+
+    private fun button(text: String, click: () -> Unit): Button = Button(this).apply {
+        this.text = text
+        setOnClickListener { click() }
+    }
+
+    private fun connectOpenAi() {
+        append("OPENAI: opening sign-in…")
+        auth.beginSignIn { result ->
+            runOnUiThread {
+                result.onSuccess {
+                    session = it
+                    selectedModel = null
+                    append("OPENAI: connected. ChatGPT plan permission=${it.canUseChatGptPlan()}")
+                    append("ACCOUNT FP: ${ownerGate.accountFingerprint(it)}")
+                    append("OWNER STATUS: ${ownerGate.authorizationStatus(it)}")
+                    loadModels(it)
+                }.onFailure {
+                    append("OPENAI ERROR: ${it.message}")
+                }
+            }
+        }
+    }
+
+    private fun loadModels(s: OpenAiSession) {
+        Thread {
+            runCatching { OpenAiClient().listModels(s.accessToken) }
+                .onSuccess { models ->
+                    selectedModel = models.firstOrNull()?.first
+                    runOnUiThread {
+                        append("MODELS: ${models.take(8).joinToString { it.second }}")
+                        append("SELECTED: ${selectedModel ?: "none"}")
+                    }
+                }
+                .onFailure { runOnUiThread { append("MODEL ERROR: ${it.message}") } }
+        }.start()
+    }
+
+    private fun send(text: String) {
+        val trimmed = text.trim()
+        if (trimmed.isBlank()) return
+        append("YOU: $trimmed")
+        input.setText("")
+        val s = session ?: run {
+            append("SYSTEM: Connect ChatGPT first")
+            return
+        }
+        runCatching { ownerGate.requireAuthorized(s) }
+            .onFailure {
+                append("SECURITY: ${it.message}")
+                append("DEVICE FP: ${ownerGate.deviceFingerprint()}")
+                if (s.subject.isNotBlank()) append("ACCOUNT FP: ${ownerGate.accountFingerprint(s)}")
+                return
+            }
+
+        val model = selectedModel ?: run {
+            append("SYSTEM: Loading account model list…")
+            loadModels(s)
+            return
+        }
+
+        Thread {
+            runCatching {
+                val fresh = if (s.expiresAtEpochSeconds <= System.currentTimeMillis() / 1000L + 300L) {
+                    auth.refresh(s).also { session = it }
+                } else s
+                orchestrator.run(fresh, model, trimmed)
+            }
+                .onSuccess { outcome ->
+                    runOnUiThread {
+                        append("AI: ${outcome.reply}")
+                        outcome.results.forEach { append("ACTION: $it") }
+                        voice.speak(outcome.reply)
+                    }
+                }
+                .onFailure { runOnUiThread { append("ERROR: ${it.message}") } }
+        }.start()
+    }
+
+    private fun append(line: String) {
+        logView.append(line + "\n")
+    }
+
+    private fun requestRuntimePermissions() {
+        val wanted = mutableListOf<String>()
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            wanted += Manifest.permission.RECORD_AUDIO
+        }
+        if (checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
+            wanted += Manifest.permission.CALL_PHONE
+        }
+        if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            wanted += Manifest.permission.READ_CONTACTS
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            wanted += Manifest.permission.POST_NOTIFICATIONS
+        }
+        if (wanted.isNotEmpty()) requestPermissions(wanted.toTypedArray(), 10)
+    }
+
+    override fun onDestroy() {
+        voice.destroy()
+        super.onDestroy()
+    }
+}

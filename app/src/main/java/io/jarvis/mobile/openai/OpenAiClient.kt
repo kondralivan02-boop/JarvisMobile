@@ -1,0 +1,134 @@
+package io.jarvis.mobile.openai
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.net.HttpURLConnection
+import java.net.URL
+
+class OpenAiClient {
+
+    fun listModels(accessToken: String): List<Pair<String, String>> {
+        val conn = URL("https://api.openai.com/v1/models").openConnection() as HttpURLConnection
+        try {
+            conn.requestMethod = "GET"
+            conn.connectTimeout = 15_000
+            conn.readTimeout = 30_000
+            conn.setRequestProperty("Authorization", "Bearer $accessToken")
+            val body = readBody(conn)
+            if (conn.responseCode !in 200..299) error("Model list HTTP ${conn.responseCode}: $body")
+            val root = JSONObject(body)
+            val models = root.optJSONArray("models") ?: JSONArray()
+            return buildList {
+                for (i in 0 until models.length()) {
+                    val item = models.optJSONObject(i) ?: continue
+                    if (item.optString("visibility") != "list") continue
+                    val slug = item.optString("slug")
+                    if (slug.isBlank()) continue
+                    add(slug to item.optString("display_name", slug))
+                }
+            }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    fun askForActionPlan(
+        accessToken: String,
+        model: String,
+        userText: String,
+        screenSummary: String,
+        conversation: List<Pair<String, String>> = emptyList()
+    ): String {
+        val input = JSONArray()
+        conversation.takeLast(8).forEach { (role, text) ->
+            input.put(JSONObject().put("role", role).put("content", text))
+        }
+        input.put(
+            JSONObject()
+                .put("role", "user")
+                .put("content", buildString {
+                    append(userText)
+                    if (screenSummary.isNotBlank()) {
+                        append("\n\nCURRENT_ANDROID_SCREEN:\n")
+                        append(screenSummary.take(12_000))
+                    }
+                })
+        )
+
+        val body = JSONObject()
+            .put("model", model)
+            .put("store", false)
+            .put("stream", true)
+            .put("instructions", ACTION_INSTRUCTIONS)
+            .put("input", input)
+            .toString()
+
+        val conn = URL("https://api.openai.com/v1/responses").openConnection() as HttpURLConnection
+        try {
+            conn.requestMethod = "POST"
+            conn.doOutput = true
+            conn.connectTimeout = 20_000
+            conn.readTimeout = 120_000
+            conn.setRequestProperty("Authorization", "Bearer $accessToken")
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            if (conn.responseCode !in 200..299) {
+                val error = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                error("Responses API HTTP ${conn.responseCode}: $error")
+            }
+            return readSseText(conn.inputStream.bufferedReader())
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun readSseText(reader: BufferedReader): String {
+        val out = StringBuilder()
+        var completed = false
+        reader.useLines { lines ->
+            for (line in lines) {
+                if (!line.startsWith("data:")) continue
+                val data = line.removePrefix("data:").trim()
+                if (data.isBlank() || data == "[DONE]") continue
+                val event = runCatching { JSONObject(data) }.getOrNull() ?: continue
+                when (event.optString("type")) {
+                    "response.output_text.delta" -> out.append(event.optString("delta"))
+                    "response.completed" -> {
+                        completed = true
+                        return@useLines
+                    }
+                    "response.failed" -> error(event.toString())
+                }
+            }
+        }
+        require(completed) { "OpenAI stream ended before response.completed" }
+        return out.toString().trim()
+    }
+
+    private fun readBody(conn: HttpURLConnection): String =
+        (if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream)
+            ?.bufferedReader()?.use { it.readText() }.orEmpty()
+
+    companion object {
+        private const val ACTION_INSTRUCTIONS = """
+You are the decision engine for an Android assistant. Return ONLY one compact JSON object, no markdown.
+Schema:
+{"reply":"short spoken reply","actions":[...]}.
+Allowed actions:
+{"type":"open_app","app":"name"}
+{"type":"home"}
+{"type":"back"}
+{"type":"recents"}
+{"type":"notifications"}
+{"type":"quick_settings"}
+{"type":"tap","x":123,"y":456}
+{"type":"swipe","fromX":500,"fromY":1500,"toX":500,"toY":400,"durationMs":450}
+{"type":"click_text","text":"visible label"}
+{"type":"type_text","text":"text"}
+{"type":"call_number","number":"+123"}
+Never invent an Android action outside this allow-list. Prefer semantic actions (open_app, click_text, type_text) over screen coordinates.
+For irreversible or high-impact actions, do not execute them: explain in reply that explicit confirmation is required and return an empty actions array.
+"""
+    }
+}

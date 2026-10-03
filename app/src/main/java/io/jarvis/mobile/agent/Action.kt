@@ -1,0 +1,15 @@
+package io.jarvis.mobile.agent
+
+sealed interface Action {
+    data class OpenApp(val appName: String) : Action
+    data object Home : Action
+    data object Back : Action
+    data object Recents : Action
+    data object Notifications : Action
+    data object QuickSettings : Action
+    data class Tap(val x: Float, val y: Float) : Action
+    data class Swipe(val fromX: Float, val fromY: Float, val toX: Float, val toY: Float, val durationMs: Long = 450) : Action
+    data class ClickText(val text: String) : Action
+    data class TypeText(val text: String) : Action
+    data class CallNumber(val number: String) : Action
+}

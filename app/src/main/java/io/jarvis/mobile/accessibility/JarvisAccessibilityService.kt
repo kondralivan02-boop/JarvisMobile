@@ -1,0 +1,107 @@
+package io.jarvis.mobile.accessibility
+
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.graphics.Path
+import android.os.Bundle
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+
+class JarvisAccessibilityService : AccessibilityService() {
+
+    override fun onServiceConnected() {
+        instance = this
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+
+    override fun onInterrupt() = Unit
+
+    override fun onDestroy() {
+        if (instance === this) instance = null
+        super.onDestroy()
+    }
+
+    fun global(action: Int): Boolean = performGlobalAction(action)
+
+    fun tap(x: Float, y: Float): Boolean {
+        val path = Path().apply {
+            moveTo(x, y)
+        }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, 70))
+            .build()
+        return dispatchGesture(gesture, null, null)
+    }
+
+    fun swipe(fromX: Float, fromY: Float, toX: Float, toY: Float, durationMs: Long): Boolean {
+        val path = Path().apply {
+            moveTo(fromX, fromY)
+            lineTo(toX, toY)
+        }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, durationMs.coerceAtLeast(80)))
+            .build()
+        return dispatchGesture(gesture, null, null)
+    }
+
+    fun clickText(text: String): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val target = root.findAccessibilityNodeInfosByText(text)
+            .firstOrNull { it.isVisibleToUser }
+            ?: return false
+        return clickNodeOrParent(target)
+    }
+
+    fun typeText(text: String): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
+        val args = Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+        }
+        return focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+    }
+
+    fun screenSummary(maxNodes: Int = 120): String {
+        val root = rootInActiveWindow ?: return ""
+        val out = StringBuilder()
+        var seen = 0
+
+        fun walk(node: AccessibilityNodeInfo?, depth: Int) {
+            if (node == null || seen >= maxNodes) return
+            seen++
+            val text = node.text?.toString()?.trim().orEmpty()
+            val desc = node.contentDescription?.toString()?.trim().orEmpty()
+            if (text.isNotEmpty() || desc.isNotEmpty() || node.isClickable || node.isEditable) {
+                out.append(depth)
+                    .append('|')
+                    .append(node.className ?: "")
+                    .append("|text=").append(text.take(160))
+                    .append("|desc=").append(desc.take(160))
+                    .append("|clickable=").append(node.isClickable)
+                    .append("|editable=").append(node.isEditable)
+                    .append('\n')
+            }
+            for (i in 0 until node.childCount) walk(node.getChild(i), depth + 1)
+        }
+
+        walk(root, 0)
+        return out.toString()
+    }
+
+    private fun clickNodeOrParent(node: AccessibilityNodeInfo?): Boolean {
+        var current = node
+        repeat(8) {
+            if (current == null) return false
+            if (current!!.isClickable && current!!.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+            current = current!!.parent
+        }
+        return false
+    }
+
+    companion object {
+        @Volatile
+        var instance: JarvisAccessibilityService? = null
+            private set
+    }
+}
