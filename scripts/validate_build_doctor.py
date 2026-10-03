@@ -238,6 +238,10 @@ require(
     "Local bootstrap build must restore sdkmanager/platform-tools PATH",
 )
 require(
+    "python3 scripts/validate_build_doctor.py" in local_bootstrap_text,
+    "Local bootstrap build must run Build Doctor first",
+)
+require(
     ":bootstrap:assembleDebug" in local_bootstrap_text,
     "Local build script must build the bootstrap APK",
 )

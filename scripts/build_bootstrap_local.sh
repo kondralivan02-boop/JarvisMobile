@@ -6,6 +6,9 @@ export ANDROID_SDK_ROOT="$SDK_ROOT"
 export ANDROID_HOME="$SDK_ROOT"
 export PATH="$SDK_ROOT/cmdline-tools/latest/bin:$SDK_ROOT/platform-tools:$PATH"
 
+echo "== Build doctor =="
+python3 scripts/validate_build_doctor.py
+
 echo "== Java =="
 java -version
 
