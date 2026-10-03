@@ -89,6 +89,15 @@ require(
     "MediaProjection lifecycle callback must be registered and unregistered",
 )
 require(
+    vision.count("createVirtualDisplay(") == 1,
+    "A MediaProjection session must create exactly one VirtualDisplay",
+)
+require(
+    "display.resize(" in vision
+    and "display.surface = newReader.surface" in vision,
+    "Display changes must resize the existing VirtualDisplay surface",
+)
+require(
     "shouldUseVision" in engine
     and "captureVisionFrame" in engine,
     "Vision fallback must remain conditional at the action engine",
@@ -96,6 +105,15 @@ require(
 require(
     "START_NOT_STICKY" in voice,
     "Microphone foreground service must not silently restart itself",
+)
+require(
+    "createOnDeviceSpeechRecognizer" in voice,
+    "Voice mode should prefer on-device speech recognition when available",
+)
+require(
+    "switchToSystemRecognizer" in voice
+    and "ERROR_LANGUAGE_UNAVAILABLE" in voice,
+    "On-device speech recognition must have a language fallback",
 )
 
 if checks:
