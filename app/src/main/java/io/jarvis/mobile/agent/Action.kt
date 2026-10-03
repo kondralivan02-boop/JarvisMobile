@@ -11,6 +11,10 @@ sealed interface Action {
     data class DismissNotification(val query: String) : Action
     data object NotificationAccessSettings : Action
     data object QuickSettings : Action
+    data object InternetSettings : Action
+    data object BluetoothSettings : Action
+    data object DisplaySettings : Action
+    data object SoundSettings : Action
     data class Tap(val x: Float, val y: Float) : Action
     data class Swipe(val fromX: Float, val fromY: Float, val toX: Float, val toY: Float, val durationMs: Long = 450) : Action
     data class ClickText(val text: String) : Action
