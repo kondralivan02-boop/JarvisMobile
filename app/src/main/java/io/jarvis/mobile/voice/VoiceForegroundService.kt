@@ -242,7 +242,13 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             updateNotification("Выполняю подтверждённое действие…")
             Thread {
                 val activeSession =
-                    session ?: auth.existingSession()
+                    auth.existingSession()
+                        ?.also {
+                            session = it
+                        }
+                if (activeSession == null) {
+                    session = null
+                }
                 val allowConfirmedAction =
                     activeSession != null &&
                         ownerGate.canExecuteAndroidActions(
@@ -303,12 +309,12 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
 
     private fun executeCommand(command: String) {
         val current =
-            session
-                ?: auth.existingSession()
-                    ?.also {
-                        session = it
-                    }
+            auth.existingSession()
+                ?.also {
+                    session = it
+                }
                 ?: run {
+                    session = null
                     speak(
                         "Сначала войди в ChatGPT в приложении"
                     )
