@@ -1,11 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-SDK_ROOT="${ANDROID_SDK_ROOT:-/workspaces/.android-sdk}"
+SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/workspaces/.android-sdk}}"
 TOOLS_VERSION="15859902"
 TOOLS_ZIP="commandlinetools-linux-${TOOLS_VERSION}_latest.zip"
 TOOLS_URL="https://dl.google.com/android/repository/${TOOLS_ZIP}"
 TOOLS_SHA256="4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583"
+
+missing_tools=()
+for tool in curl unzip sha256sum; do
+  command -v "$tool" >/dev/null 2>&1 || missing_tools+=("$tool")
+done
+
+if (("${#missing_tools[@]}" > 0)); then
+  echo "Missing required setup tools: ${missing_tools[*]}" >&2
+  exit 1
+fi
 
 mkdir -p "$SDK_ROOT/cmdline-tools"
 TMP_DIR="$(mktemp -d)"
