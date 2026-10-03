@@ -8,15 +8,22 @@ import java.nio.charset.StandardCharsets
 class LoopbackCallbackServer : AutoCloseable {
     private val server = ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1"))
 
-    val redirectUri: String = "http://127.0.0.1:${server.localPort}/auth/callback"
+    val redirectUri: String = "http://127.0.0.1:${server.localPort}" + CALLBACK_PATH
 
     fun awaitCallback(timeoutMs: Int = 180_000): Map<String, String> {
         server.soTimeout = timeoutMs
         server.accept().use { socket ->
             val reader = socket.getInputStream().bufferedReader()
             val requestLine = reader.readLine() ?: error("Empty OAuth callback")
-            val path = requestLine.split(' ').getOrNull(1) ?: error("Malformed callback")
-            val uri = URI("http://127.0.0.1$path")
+            val requestParts = requestLine.split(' ')
+            require(requestParts.size >= 2 && requestParts[0] == "GET") {
+                "Malformed OAuth callback request"
+            }
+
+            val uri = URI("http://127.0.0.1" + requestParts[1])
+            require(uri.path == CALLBACK_PATH) {
+                "Unexpected OAuth callback path"
+            }
             val params = parseQuery(uri.rawQuery.orEmpty())
 
             val body = "Jarvis Mobile: OpenAI sign-in received. You can return to the app."
@@ -47,4 +54,8 @@ class LoopbackCallbackServer : AutoCloseable {
 
     private fun decode(value: String): String =
         URLDecoder.decode(value, StandardCharsets.UTF_8.name())
+
+    companion object {
+        private const val CALLBACK_PATH = "/auth/callback"
+    }
 }
