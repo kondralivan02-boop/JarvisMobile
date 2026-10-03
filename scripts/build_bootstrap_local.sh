@@ -15,6 +15,11 @@ command -v javac >/dev/null || {
   echo "Full JDK 17 is required: javac was not found" >&2
   exit 1
 }
+JAVA_SPEC_VERSION="$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^[[:space:]]*java.specification.version = //p' | head -n 1)"
+[[ "$JAVA_SPEC_VERSION" == "17" ]] || {
+  echo "Java runtime 17 is required; found specification version: ${JAVA_SPEC_VERSION:-unknown}" >&2
+  exit 1
+}
 java -version
 JAVAC_VERSION="$(javac -version 2>&1)"
 echo "$JAVAC_VERSION"

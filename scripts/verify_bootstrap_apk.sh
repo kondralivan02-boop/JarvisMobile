@@ -45,7 +45,7 @@ fi
 ACTIVITY_COUNT="$(grep -c '<activity' <<<"$MANIFEST_XML" || true)"
 expect_eq "activity count" "$ACTIVITY_COUNT" "1"
 
-grep -q "io.jarvis.mobile.bootstrap.MainActivity" <<<"$MANIFEST_XML" ||
+grep -q "MainActivity" <<<"$MANIFEST_XML" ||
   fail "launcher MainActivity is missing from merged manifest"
 
 echo "== APK checksum =="

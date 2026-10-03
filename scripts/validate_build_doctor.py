@@ -229,8 +229,9 @@ require(
 require(
     "bootstrap-ci.log" in workflow_text
     and "JarvisMobile-bootstrap-gradle-log" in workflow_text
-    and "if: always()" in workflow_text,
-    "CI must preserve the bootstrap Gradle log when a runner executes",
+    and "if: always()" in workflow_text
+    and "set -o pipefail" in workflow_text,
+    "CI must preserve the real bootstrap Gradle exit status and log when a runner executes",
 )
 require(
     "bash scripts/verify_bootstrap_apk.sh" in workflow_text,
@@ -338,8 +339,9 @@ require(
 )
 require(
     "command -v javac" in local_bootstrap_text
-    and '"javac 17"' in local_bootstrap_text,
-    "Local bootstrap build must require a full JDK 17 compiler before Gradle",
+    and '"javac 17"' in local_bootstrap_text
+    and "java.specification.version" in local_bootstrap_text,
+    "Local bootstrap build must require a full JDK 17 runtime/compiler before Gradle",
 )
 require(
     ":bootstrap:assembleDebug" in local_bootstrap_text,

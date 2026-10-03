@@ -45,6 +45,7 @@ jobs:
 
       - name: Build bootstrap APK
         run: |
+          set -o pipefail
           mkdir -p build-logs
           ./gradlew --no-daemon --stacktrace :bootstrap:assembleDebug 2>&1 | tee build-logs/bootstrap-ci.log
 
