@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from pathlib import Path
 import sys
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -13,7 +14,23 @@ def require(condition: bool, message: str) -> None:
     if not condition:
         checks.append(message)
 
+manifest_path = ROOT / "app/src/main/AndroidManifest.xml"
 manifest = read("app/src/main/AndroidManifest.xml")
+manifest_root = ET.parse(manifest_path).getroot()
+android_ns = "{http://schemas.android.com/apk/res/android}"
+
+def service_attrs(name: str) -> dict[str, str]:
+    application = manifest_root.find("application")
+    if application is None:
+        return {}
+    for node in application.findall("service"):
+        if node.attrib.get(android_ns + "name") == name:
+            return node.attrib
+    return {}
+
+accessibility_service = service_attrs(".accessibility.JarvisAccessibilityService")
+notification_service = service_attrs(".notifications.JarvisNotificationListenerService")
+
 accessibility = read(
     "app/src/main/java/io/jarvis/mobile/accessibility/"
     "JarvisAccessibilityService.kt"
@@ -90,15 +107,16 @@ require(
     "MediaProjection foreground-service declaration is incomplete",
 )
 require(
-    'android:name=".accessibility.JarvisAccessibilityService"' in manifest
-    and 'android:exported="true"' in manifest
-    and 'android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"' in manifest,
+    accessibility_service.get(android_ns + "exported") == "true"
+    and accessibility_service.get(android_ns + "permission")
+    == "android.permission.BIND_ACCESSIBILITY_SERVICE",
     "Accessibility service must be system-bindable and protected by BIND_ACCESSIBILITY_SERVICE",
 )
 require(
-    'android:name=".notifications.JarvisNotificationListenerService"' in manifest
-    and 'android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"' in manifest,
-    "Notification listener must remain protected by BIND_NOTIFICATION_LISTENER_SERVICE",
+    notification_service.get(android_ns + "exported") == "false"
+    and notification_service.get(android_ns + "permission")
+    == "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE",
+    "Notification listener must stay non-exported and protected by BIND_NOTIFICATION_LISTENER_SERVICE",
 )
 require(
     "MediaProjection.Callback" in vision
