@@ -114,16 +114,10 @@ require(
     "Codespaces setup must install the project Android platform/build tools",
 )
 require(
-    'SDK_ROOT="' + '    print("\n".join(errors), file=sys.stderr)
-    raise SystemExit(1)
-
-print("Build doctor OK")
- + '{ANDROID_SDK_ROOT:-' + '    print("\n".join(errors), file=sys.stderr)
-    raise SystemExit(1)
-
-print("Build doctor OK")
- + '{ANDROID_HOME:-/workspaces/.android-sdk}}"'
-    in local_bootstrap_text,
+    'SDK_ROOT="' in local_bootstrap_text
+    and "ANDROID_SDK_ROOT" in local_bootstrap_text
+    and "ANDROID_HOME" in local_bootstrap_text
+    and "/workspaces/.android-sdk" in local_bootstrap_text,
     "Local bootstrap build must recover the Android SDK root itself",
 )
 require(
