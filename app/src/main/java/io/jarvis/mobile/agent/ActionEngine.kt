@@ -7,6 +7,7 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.net.Uri
+import android.provider.AlarmClock
 import android.provider.ContactsContract
 import android.provider.Settings
 import android.view.KeyEvent
@@ -44,6 +45,10 @@ class ActionEngine(private val context: Context) {
             is Action.TypeText -> requireService().typeText(action.text).requireSuccess("Type text")
             is Action.SetVolume -> setVolume(action.percent)
             is Action.SetFlashlight -> setFlashlight(action.enabled)
+            is Action.SetAlarm -> setAlarm(action.hour, action.minute, action.message)
+            is Action.SetTimer -> setTimer(action.seconds, action.message)
+            Action.ShowAlarms -> showAlarmClock(AlarmClock.ACTION_SHOW_ALARMS, "alarms")
+            Action.ShowTimers -> showAlarmClock(AlarmClock.ACTION_SHOW_TIMERS, "timers")
             Action.MediaPlayPause -> mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, "Media play/pause")
             Action.MediaNext -> mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT, "Media next")
             Action.MediaPrevious -> mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS, "Media previous")
@@ -99,6 +104,37 @@ class ActionEngine(private val context: Context) {
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(launch)
         return "Opened ${match.loadLabel(pm)}"
+    }
+
+    private fun setAlarm(hour: Int, minute: Int, message: String): String {
+        require(hour in 0..23) { "Alarm hour must be 0..23" }
+        require(minute in 0..59) { "Alarm minute must be 0..59" }
+        val intent = Intent(AlarmClock.ACTION_SET_ALARM)
+            .putExtra(AlarmClock.EXTRA_HOUR, hour)
+            .putExtra(AlarmClock.EXTRA_MINUTES, minute)
+            .putExtra(AlarmClock.EXTRA_MESSAGE, message.take(120))
+            .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
+        return String.format("Alarm set for %02d:%02d", hour, minute)
+    }
+
+    private fun setTimer(seconds: Int, message: String): String {
+        require(seconds in 1..86_400) { "Timer length must be 1..86400 seconds" }
+        val intent = Intent(AlarmClock.ACTION_SET_TIMER)
+            .putExtra(AlarmClock.EXTRA_LENGTH, seconds)
+            .putExtra(AlarmClock.EXTRA_MESSAGE, message.take(120))
+            .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
+        return "Timer started for $seconds seconds"
+    }
+
+    private fun showAlarmClock(action: String, label: String): String {
+        context.startActivity(
+            Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+        return "Opened $label"
     }
 
     private fun setFlashlight(enabled: Boolean): String {
