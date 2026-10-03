@@ -65,13 +65,14 @@ class JarvisAccessibilityService : AccessibilityService() {
     fun typeText(text: String): Boolean {
         val root = rootInActiveWindow ?: return false
         val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
+        if (focused.isPassword) return false
         return setNodeText(focused, text)
     }
 
     fun typeTextByViewId(viewId: String, text: String): Boolean {
         val root = rootInActiveWindow ?: return false
         val target = root.findAccessibilityNodeInfosByViewId(viewId)
-            .firstOrNull { it.isVisibleToUser && it.isEditable }
+            .firstOrNull { it.isVisibleToUser && it.isEditable && !it.isPassword }
             ?: return false
         return setNodeText(target, text)
     }
@@ -118,8 +119,17 @@ class JarvisAccessibilityService : AccessibilityService() {
         fun walk(node: AccessibilityNodeInfo?, depth: Int) {
             if (node == null || seen >= maxNodes) return
             seen++
-            val text = node.text?.toString()?.trim().orEmpty()
-            val desc = node.contentDescription?.toString()?.trim().orEmpty()
+            val password = node.isPassword
+            val text = if (password) {
+                "[REDACTED]"
+            } else {
+                node.text?.toString()?.trim().orEmpty()
+            }
+            val desc = if (password) {
+                "[REDACTED]"
+            } else {
+                node.contentDescription?.toString()?.trim().orEmpty()
+            }
             val viewId = node.viewIdResourceName.orEmpty()
             val bounds = Rect().also { node.getBoundsInScreen(it) }
 
@@ -145,6 +155,7 @@ class JarvisAccessibilityService : AccessibilityService() {
                     .append(bounds.bottom)
                     .append("|clickable=").append(node.isClickable)
                     .append("|editable=").append(node.isEditable)
+                    .append("|password=").append(password)
                     .append("|scrollable=").append(node.isScrollable)
                     .append('\n')
             }
