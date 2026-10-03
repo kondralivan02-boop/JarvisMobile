@@ -1,6 +1,6 @@
 # Jarvis Mobile — personal Android/OpenAI assistant
 
-Version: 0.2.0-dev
+Version: 0.3.0-dev
 
 Jarvis Mobile is an independent Android assistant prototype. It is **not** the official ChatGPT app and must not be presented as an OpenAI product.
 
@@ -39,6 +39,14 @@ Primary test device:
 - Device binding combines Android-scoped ID with an EC key generated in Android Keystore
 - Returning ChatGPT sign-in verifies the same validated account subject
 - Refresh-token rotation is serialized before secure storage update
+- Strict Responses API Structured Outputs (`json_schema`, `strict=true`) for Android action plans
+- Notification listener: read active notifications only on explicit request, open a unique notification, dismiss only after confirmation
+- Flashlight control through `CameraManager`
+- Native alarm/timer actions through `AlarmClock`
+- Calendar open/create flow through the system Calendar app without calendar read/write permission
+- Native entry points for Internet, Bluetooth, display and sound settings
+- Clipboard read only on explicit request; local clipboard write
+- Source-level action-contract validation in CI (Action ↔ Engine ↔ parser ↔ strict schema)
 
 ## Personal anti-sharing design
 
@@ -74,10 +82,9 @@ GitHub Actions is configured for manual runs and version tags rather than every 
 
 ## Next development block
 
-- Notification reader/action layer
 - Foreground voice service / wake phrase
-- Flashlight and other safe system actions
 - Better UI and local conversation store
+- File/document picker and safe URI handling
 - Screen-capture/vision fallback when Accessibility tree is insufficient
 - Persistent release signing through GitHub Actions Secrets
 - First successful enrollment APK build and on-device test
