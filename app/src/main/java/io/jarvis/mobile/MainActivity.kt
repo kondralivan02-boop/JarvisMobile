@@ -5,8 +5,10 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.media.projection.MediaProjectionManager
 import android.os.Bundle
+import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
@@ -15,6 +17,7 @@ import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Spinner
@@ -34,7 +37,8 @@ import io.jarvis.mobile.voice.VoiceForegroundService
 import io.jarvis.mobile.vision.ScreenCaptureService
 
 class MainActivity : Activity() {
-    private lateinit var logView: TextView
+    private lateinit var conversationScroll: ScrollView
+    private lateinit var messageContainer: LinearLayout
     private lateinit var input: EditText
     private lateinit var auth: OpenAiAuthManager
     private lateinit var orchestrator: AgentOrchestrator
@@ -106,18 +110,45 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        controls.addView(button("Continue with ChatGPT") { connectOpenAi() })
+        controls.addView(button("ChatGPT") { connectOpenAi() })
         controls.addView(button("Accessibility") {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            startActivity(
+                Intent(
+                    Settings.ACTION_ACCESSIBILITY_SETTINGS
+                )
+            )
         })
-        controls.addView(button("Notif. access") {
-            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        controls.addView(button("Уведомления") {
+            startActivity(
+                Intent(
+                    Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS
+                )
+            )
         })
-        controls.addView(button("🎙") { voice.listen() })
-        controls.addView(button("Voice mode") { startVoiceMode() })
-        controls.addView(button("Screen vision") { requestScreenVision() })
-        controls.addView(button("Файл") { pickAttachment() })
-        root.addView(controls)
+        controls.addView(
+            button("Voice mode") {
+                startVoiceMode()
+            }
+        )
+        controls.addView(
+            button("Screen vision") {
+                requestScreenVision()
+            }
+        )
+
+        val controlsScroll =
+            HorizontalScrollView(this).apply {
+                isHorizontalScrollBarEnabled = false
+                addView(controls)
+            }
+
+        root.addView(
+            controlsScroll,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
 
         val modelRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -170,28 +201,75 @@ class MainActivity : Activity() {
         }
         root.addView(attachmentStatus)
 
-        val scroll = ScrollView(this)
-        logView = TextView(this).apply {
-            setTextColor(Color.LTGRAY)
-            textSize = 15f
-            setPadding(8, 16, 8, 16)
-        }
-        scroll.addView(logView)
-        root.addView(scroll, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            0,
-            1f
-        ))
+        conversationScroll =
+            ScrollView(this).apply {
+                isFillViewport = true
+            }
 
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        messageContainer =
+            LinearLayout(this).apply {
+                orientation =
+                    LinearLayout.VERTICAL
+                setPadding(4, 12, 4, 12)
+            }
+
+        conversationScroll.addView(
+            messageContainer,
+            ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        root.addView(
+            conversationScroll,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+        )
+
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.BOTTOM
+        }
+
+        row.addView(
+            button("＋") {
+                pickAttachment()
+            }
+        )
+
         input = EditText(this).apply {
-            hint = "Команда…"
+            hint = "Сообщение…"
             setTextColor(Color.WHITE)
             setHintTextColor(Color.GRAY)
             setSingleLine(false)
+            maxLines = 5
         }
-        row.addView(input, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        row.addView(button("Отправить") { send(input.text.toString()) })
+
+        row.addView(
+            input,
+            LinearLayout.LayoutParams(
+                0,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                1f
+            )
+        )
+
+        row.addView(
+            button("🎙") {
+                voice.listen()
+            }
+        )
+
+        row.addView(
+            button("↑") {
+                send(input.text.toString())
+            }
+        )
+
         root.addView(row)
 
         return root
@@ -653,7 +731,113 @@ class MainActivity : Activity() {
     }
 
     private fun append(line: String) {
-        logView.append(line + "\n")
+        if (
+            Looper.myLooper() !=
+            Looper.getMainLooper()
+        ) {
+            runOnUiThread {
+                append(line)
+            }
+            return
+        }
+
+        val kind = when {
+            line.startsWith("YOU: ") ->
+                MessageKind.USER
+            line.startsWith("AI: ") ->
+                MessageKind.ASSISTANT
+            else ->
+                MessageKind.SYSTEM
+        }
+
+        val visibleText = when (kind) {
+            MessageKind.USER ->
+                line.removePrefix("YOU: ")
+            MessageKind.ASSISTANT ->
+                line.removePrefix("AI: ")
+            MessageKind.SYSTEM ->
+                line
+        }
+
+        val bubble = TextView(this).apply {
+            text = visibleText
+            textSize = when (kind) {
+                MessageKind.SYSTEM -> 12f
+                else -> 16f
+            }
+            setTextColor(
+                when (kind) {
+                    MessageKind.SYSTEM ->
+                        Color.LTGRAY
+                    else ->
+                        Color.WHITE
+                }
+            )
+            setPadding(20, 14, 20, 14)
+            maxWidth = (
+                resources.displayMetrics
+                    .widthPixels * 0.84f
+                ).toInt()
+
+            background =
+                GradientDrawable().apply {
+                    cornerRadius = 28f
+                    setColor(
+                        when (kind) {
+                            MessageKind.USER ->
+                                Color.rgb(
+                                    45,
+                                    70,
+                                    95
+                                )
+                            MessageKind.ASSISTANT ->
+                                Color.rgb(
+                                    42,
+                                    42,
+                                    42
+                                )
+                            MessageKind.SYSTEM ->
+                                Color.rgb(
+                                    30,
+                                    30,
+                                    30
+                                )
+                        }
+                    )
+                }
+        }
+
+        val params =
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = if (
+                    kind ==
+                    MessageKind.USER
+                ) {
+                    Gravity.END
+                } else {
+                    Gravity.START
+                }
+                setMargins(
+                    4,
+                    6,
+                    4,
+                    6
+                )
+            }
+
+        messageContainer.addView(
+            bubble,
+            params
+        )
+
+        conversationScroll.post {
+            conversationScroll.fullScroll(
+                View.FOCUS_DOWN
+            )
+        }
     }
 
     private fun requestRuntimePermissions() {
@@ -680,6 +864,12 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         voice.destroy()
         super.onDestroy()
+    }
+
+    private enum class MessageKind {
+        USER,
+        ASSISTANT,
+        SYSTEM
     }
 
     companion object {
