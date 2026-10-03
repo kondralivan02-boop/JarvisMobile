@@ -8,11 +8,15 @@ import android.graphics.Color
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Spinner
 import android.widget.TextView
 import io.jarvis.mobile.agent.Action
 import io.jarvis.mobile.agent.ActionEngine
@@ -20,6 +24,7 @@ import io.jarvis.mobile.agent.AgentOrchestrator
 import io.jarvis.mobile.openai.OpenAiAuthManager
 import io.jarvis.mobile.openai.OpenAiClient
 import io.jarvis.mobile.openai.OpenAiSession
+import io.jarvis.mobile.openai.ModelPreference
 import io.jarvis.mobile.security.OwnerGate
 import io.jarvis.mobile.voice.VoiceController
 import io.jarvis.mobile.voice.VoiceForegroundService
@@ -31,16 +36,21 @@ class MainActivity : Activity() {
     private lateinit var orchestrator: AgentOrchestrator
     private lateinit var voice: VoiceController
     private lateinit var ownerGate: OwnerGate
+    private lateinit var modelPreference: ModelPreference
+    private lateinit var modelSpinner: Spinner
     private var session: OpenAiSession? = null
     private var selectedModel: String? = null
+    private var modelOptions: List<Pair<String, String>> = emptyList()
     private var pendingConfirmation: Action? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         auth = OpenAiAuthManager(this)
         ownerGate = OwnerGate(this)
+        modelPreference = ModelPreference(this)
         orchestrator = AgentOrchestrator(ActionEngine(this))
         session = auth.existingSession()
+        selectedModel = modelPreference.get()
         voice = VoiceController(
             context = this,
             onText = { text -> runOnUiThread { input.setText(text); send(text) } },
@@ -55,6 +65,7 @@ class MainActivity : Activity() {
         session?.takeIf { it.subject.isNotBlank() }?.let {
             append("ACCOUNT FP: ${ownerGate.accountFingerprint(it)}")
             append("OWNER STATUS: ${ownerGate.authorizationStatus(it)}")
+            loadModels(it)
         }
     }
 
@@ -86,6 +97,49 @@ class MainActivity : Activity() {
         controls.addView(button("🎙") { voice.listen() })
         controls.addView(button("Voice mode") { startVoiceMode() })
         root.addView(controls)
+
+        val modelRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        modelRow.addView(TextView(this).apply {
+            text = "Модель:"
+            setTextColor(Color.LTGRAY)
+            textSize = 14f
+        })
+        modelSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@MainActivity,
+                android.R.layout.simple_spinner_item,
+                listOf("не загружена")
+            ).apply {
+                setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+            }
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(
+                    parent: AdapterView<*>?,
+                    view: View?,
+                    position: Int,
+                    id: Long
+                ) {
+                    val picked = modelOptions.getOrNull(position) ?: return
+                    selectedModel = picked.first
+                    modelPreference.set(picked.first)
+                    append("MODEL: " + picked.second)
+                }
+
+                override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+            }
+        }
+        modelRow.addView(
+            modelSpinner,
+            LinearLayout.LayoutParams(
+                0,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                1f
+            )
+        )
+        root.addView(modelRow)
 
         val scroll = ScrollView(this)
         logView = TextView(this).apply {
@@ -154,13 +208,42 @@ class MainActivity : Activity() {
         Thread {
             runCatching { OpenAiClient().listModels(s.accessToken) }
                 .onSuccess { models ->
-                    selectedModel = models.firstOrNull()?.first
                     runOnUiThread {
-                        append("MODELS: ${models.take(8).joinToString { it.second }}")
-                        append("SELECTED: ${selectedModel ?: "none"}")
+                        modelOptions = models
+                        if (models.isEmpty()) {
+                            selectedModel = null
+                            modelPreference.set(null)
+                            append("MODELS: none")
+                            return@runOnUiThread
+                        }
+
+                        val saved = modelPreference.get()
+                        val selectedIndex = models
+                            .indexOfFirst { it.first == saved }
+                            .takeIf { it >= 0 }
+                            ?: 0
+
+                        selectedModel = models[selectedIndex].first
+                        modelPreference.set(selectedModel)
+
+                        modelSpinner.adapter = ArrayAdapter(
+                            this,
+                            android.R.layout.simple_spinner_item,
+                            models.map { it.second }
+                        ).apply {
+                            setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+                        }
+                        modelSpinner.setSelection(selectedIndex, false)
+
+                        append("MODELS: " + models.size)
+                        append("SELECTED: " + models[selectedIndex].second)
                     }
                 }
-                .onFailure { runOnUiThread { append("MODEL ERROR: ${it.message}") } }
+                .onFailure {
+                    runOnUiThread {
+                        append("MODEL ERROR: " + (it.message ?: "unknown"))
+                    }
+                }
         }.start()
     }
 
