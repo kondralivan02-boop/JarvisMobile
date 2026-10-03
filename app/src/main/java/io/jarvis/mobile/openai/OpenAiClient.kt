@@ -132,6 +132,7 @@ Allowed actions:
 {"type":"click_text","text":"visible label"}
 {"type":"type_text","text":"text"}
 {"type":"set_volume","percent":50}
+{"type":"set_flashlight","enabled":true}
 {"type":"media_play_pause"}
 {"type":"media_next"}
 {"type":"media_previous"}
