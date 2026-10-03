@@ -125,14 +125,13 @@ class AgentOrchestrator(
             results += resultText
             previousResult = resultText
 
-            if (execution.isFailure) {
-                return Outcome(
-                    reply = finalReply.ifBlank { "Действие не выполнено" },
-                    results = results
-                )
-            }
-
-            Thread.sleep(UI_SETTLE_DELAY_MS)
+            Thread.sleep(
+                if (execution.isFailure) {
+                    FAILURE_SETTLE_DELAY_MS
+                } else {
+                    UI_SETTLE_DELAY_MS
+                }
+            )
         }
 
         results += "STOPPED: maximum agent steps reached"
@@ -200,5 +199,6 @@ class AgentOrchestrator(
     companion object {
         private const val MAX_AGENT_STEPS = 6
         private const val UI_SETTLE_DELAY_MS = 300L
+        private const val FAILURE_SETTLE_DELAY_MS = 180L
     }
 }
