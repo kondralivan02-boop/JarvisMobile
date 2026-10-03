@@ -77,6 +77,11 @@ class OpenAiAuthManager(private val context: Context) {
                     val idToken = tokenJson.getString("id_token")
                     val claims = JwksValidator.validateIdToken(idToken, issuedClientId, nonce)
                     val subject = claims.getString("sub")
+                    if (existing != null) {
+                        require(subject == existing.subject) {
+                            "OpenAI account identity changed unexpectedly"
+                        }
+                    }
 
                     val session = OpenAiSession(
                         subject = subject,
@@ -106,6 +111,7 @@ class OpenAiAuthManager(private val context: Context) {
         return postForm("https://auth.openai.com/api/accounts/oauth/token", body)
     }
 
+    @Synchronized
     fun refresh(session: OpenAiSession): OpenAiSession {
         val refreshToken = session.refreshToken ?: error("No refresh token")
         val tokenJson = postForm(
