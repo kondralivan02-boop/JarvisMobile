@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.media.projection.MediaProjectionManager
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
@@ -29,6 +30,7 @@ import io.jarvis.mobile.security.OwnerGate
 import io.jarvis.mobile.storage.ConversationStore
 import io.jarvis.mobile.voice.VoiceController
 import io.jarvis.mobile.voice.VoiceForegroundService
+import io.jarvis.mobile.vision.ScreenCaptureService
 
 class MainActivity : Activity() {
     private lateinit var logView: TextView
@@ -107,6 +109,7 @@ class MainActivity : Activity() {
         })
         controls.addView(button("🎙") { voice.listen() })
         controls.addView(button("Voice mode") { startVoiceMode() })
+        controls.addView(button("Screen vision") { requestScreenVision() })
         root.addView(controls)
 
         val modelRow = LinearLayout(this).apply {
@@ -182,6 +185,56 @@ class MainActivity : Activity() {
     private fun button(text: String, click: () -> Unit): Button = Button(this).apply {
         this.text = text
         setOnClickListener { click() }
+    }
+
+    private fun requestScreenVision() {
+        val manager = getSystemService(
+            MediaProjectionManager::class.java
+        )
+        startActivityForResult(
+            manager.createScreenCaptureIntent(),
+            REQUEST_SCREEN_VISION
+        )
+    }
+
+    override fun onActivityResult(
+        requestCode: Int,
+        resultCode: Int,
+        data: Intent?
+    ) {
+        super.onActivityResult(
+            requestCode,
+            resultCode,
+            data
+        )
+
+        if (requestCode != REQUEST_SCREEN_VISION) {
+            return
+        }
+
+        if (resultCode != RESULT_OK || data == null) {
+            append("SCREEN VISION: доступ не выдан")
+            return
+        }
+
+        val serviceIntent = Intent(
+            this,
+            ScreenCaptureService::class.java
+        )
+            .setAction(
+                ScreenCaptureService.ACTION_START
+            )
+            .putExtra(
+                ScreenCaptureService.EXTRA_RESULT_CODE,
+                resultCode
+            )
+            .putExtra(
+                ScreenCaptureService.EXTRA_DATA,
+                data
+            )
+
+        startForegroundService(serviceIntent)
+        append("SCREEN VISION: сессия разрешена")
     }
 
     private fun startVoiceMode() {
@@ -378,6 +431,8 @@ class MainActivity : Activity() {
     }
 
     companion object {
+        private const val REQUEST_SCREEN_VISION = 42
+
         private val CONFIRM_WORDS = setOf(
             "подтверждаю",
             "да подтверждаю",
