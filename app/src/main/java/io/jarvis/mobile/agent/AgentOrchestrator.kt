@@ -17,7 +17,12 @@ class AgentOrchestrator(
 
     fun executeConfirmed(action: Action): Result<String> = engine.execute(action)
 
-    fun run(session: OpenAiSession, model: String, userText: String): Outcome {
+    fun run(
+        session: OpenAiSession,
+        model: String,
+        userText: String,
+        conversation: List<Pair<String, String>> = emptyList()
+    ): Outcome {
         val results = mutableListOf<String>()
         var finalReply = ""
         var previousResult: String? = null
@@ -39,7 +44,8 @@ class AgentOrchestrator(
                 accessToken = session.accessToken,
                 model = model,
                 userText = requestText,
-                screenSummary = engine.screenSummary()
+                screenSummary = engine.screenSummary(),
+                conversation = conversation
             )
             val root = JSONObject(raw)
             finalReply = root.optString("reply", finalReply)
