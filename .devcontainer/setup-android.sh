@@ -21,7 +21,13 @@ mkdir -p "$SDK_ROOT/cmdline-tools"
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
-curl --fail --location --retry 3   --output "$TMP_DIR/$TOOLS_ZIP"   "$TOOLS_URL"
+curl --fail --location \
+  --retry 8 \
+  --retry-delay 2 \
+  --retry-all-errors \
+  --connect-timeout 20 \
+  --output "$TMP_DIR/$TOOLS_ZIP" \
+  "$TOOLS_URL"
 
 echo "$TOOLS_SHA256  $TMP_DIR/$TOOLS_ZIP" | sha256sum -c -
 

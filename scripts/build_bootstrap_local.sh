@@ -10,7 +10,21 @@ echo "== Build doctor =="
 python3 scripts/validate_build_doctor.py
 
 echo "== Java =="
+command -v java >/dev/null
+command -v javac >/dev/null || {
+  echo "Full JDK 17 is required: javac was not found" >&2
+  exit 1
+}
 java -version
+JAVAC_VERSION="$(javac -version 2>&1)"
+echo "$JAVAC_VERSION"
+case "$JAVAC_VERSION" in
+  "javac 17"|"javac 17."*) ;;
+  *)
+    echo "Full JDK 17 is required; found: $JAVAC_VERSION" >&2
+    exit 1
+    ;;
+esac
 
 echo "== Gradle wrapper =="
 ./gradlew --version

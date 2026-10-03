@@ -226,6 +226,12 @@ require(
     "CI bootstrap build must use the repository Gradle wrapper",
 )
 require(
+    "bootstrap-ci.log" in workflow_text
+    and "JarvisMobile-bootstrap-gradle-log" in workflow_text
+    and "if: always()" in workflow_text,
+    "CI must preserve the bootstrap Gradle log when a runner executes",
+)
+require(
     "./gradlew --no-daemon --stacktrace :app:assembleDebug" in workflow_text,
     "CI full app build must use the repository Gradle wrapper",
 )
@@ -295,6 +301,11 @@ require(
     "Codespaces Android command-line tools checksum changed unexpectedly",
 )
 require(
+    "--retry-all-errors" in android_setup_text
+    and "--retry 8" in android_setup_text,
+    "Codespaces SDK download must retry transient network failures",
+)
+require(
     '"platforms;android-37.0"' in android_setup_text
     and '"build-tools;36.0.0"' in android_setup_text,
     "Codespaces setup must install the project Android platform/build tools",
@@ -314,6 +325,11 @@ require(
 require(
     "python3 scripts/validate_build_doctor.py" in local_bootstrap_text,
     "Local bootstrap build must run Build Doctor first",
+)
+require(
+    "command -v javac" in local_bootstrap_text
+    and '"javac 17"' in local_bootstrap_text,
+    "Local bootstrap build must require a full JDK 17 compiler before Gradle",
 )
 require(
     ":bootstrap:assembleDebug" in local_bootstrap_text,

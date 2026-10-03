@@ -44,7 +44,18 @@ jobs:
           ./gradlew --no-daemon --version
 
       - name: Build bootstrap APK
-        run: ./gradlew --no-daemon --stacktrace :bootstrap:assembleDebug
+        run: |
+          mkdir -p build-logs
+          ./gradlew --no-daemon --stacktrace :bootstrap:assembleDebug 2>&1 | tee build-logs/bootstrap-ci.log
+
+      - name: Upload bootstrap Gradle log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: JarvisMobile-bootstrap-gradle-log
+          path: build-logs/bootstrap-ci.log
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Verify bootstrap APK checksum
         run: sha256sum bootstrap/build/outputs/apk/debug/bootstrap-debug.apk | tee JarvisBootstrap-debug.sha256
