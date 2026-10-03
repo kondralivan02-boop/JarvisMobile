@@ -80,6 +80,13 @@ require(
     and "kotlin-android" not in app_build_text,
     "Do not apply the legacy Kotlin Android plugin with AGP 9 built-in Kotlin",
 )
+require(
+    'Regex("^[0-9a-fA-F]{64}$")' in app_build_text
+    and "ownerDeviceSha256.isBlank() && ownerAccountSha256.isBlank()" in app_build_text
+    and 'ownerDeviceSha256.lowercase()' in app_build_text
+    and 'ownerAccountSha256.lowercase()' in app_build_text,
+    "Owner binding hashes must be validated and normalized before BuildConfig generation",
+)
 
 settings_text = settings.read_text(encoding="utf-8") if settings.exists() else ""
 
