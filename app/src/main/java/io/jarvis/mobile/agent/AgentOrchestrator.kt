@@ -22,6 +22,7 @@ class AgentOrchestrator(
         model: String,
         userText: String,
         conversation: List<Pair<String, String>> = emptyList(),
+        allowAndroidActions: Boolean = true,
         attachmentName: String? = null,
         attachmentText: String? = null,
         attachmentImageDataUrls: List<String> = emptyList()
@@ -117,6 +118,16 @@ class AgentOrchestrator(
                     reply = finalReply.ifBlank { "Получено неизвестное действие" },
                     results = results
                 )
+
+            if (!allowAndroidActions) {
+                results += "ACTIONS_DISABLED: enrollment build"
+                return Outcome(
+                    reply = finalReply.ifBlank {
+                        "Android actions are disabled in this enrollment build"
+                    },
+                    results = results
+                )
+            }
 
             val confirmation = engine.confirmationText(action)
             if (confirmation != null) {

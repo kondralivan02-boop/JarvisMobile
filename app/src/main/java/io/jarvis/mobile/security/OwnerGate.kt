@@ -41,6 +41,15 @@ class OwnerGate(context: Context) {
         return "AUTHORIZED"
     }
 
+    fun requireAssistantAccess(session: OpenAiSession) {
+        if (mode == Mode.ENROLLMENT_ONLY) return
+        requireAuthorized(session)
+    }
+
+    fun canExecuteAndroidActions(session: OpenAiSession): Boolean =
+        mode == Mode.LOCKED &&
+            authorizationStatus(session) == "AUTHORIZED"
+
     fun requireAuthorized(session: OpenAiSession) {
         val status = authorizationStatus(session)
         require(status == "AUTHORIZED") {

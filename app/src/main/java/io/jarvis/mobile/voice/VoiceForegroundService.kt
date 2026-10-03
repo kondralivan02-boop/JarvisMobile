@@ -304,7 +304,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                     return
                 }
 
-        runCatching { ownerGate.requireAuthorized(current) }
+        runCatching { ownerGate.requireAssistantAccess(current) }
             .onFailure {
                 speak("Голосовой агент пока не активирован для этого устройства")
                 return

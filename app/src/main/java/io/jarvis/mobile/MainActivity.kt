@@ -527,7 +527,7 @@ class MainActivity : Activity() {
         }
 
         runCatching {
-            ownerGate.requireAuthorized(s)
+            ownerGate.requireAssistantAccess(s)
         }
             .onFailure { error ->
                 append(
@@ -649,6 +649,8 @@ class MainActivity : Activity() {
                     model = model,
                     userText = command,
                     conversation = history,
+                    allowAndroidActions =
+                        ownerGate.canExecuteAndroidActions(fresh),
                     attachmentName = attachmentName,
                     attachmentText = attachmentText,
                     attachmentImageDataUrls =
