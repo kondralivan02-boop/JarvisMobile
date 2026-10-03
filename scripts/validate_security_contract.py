@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+
+def read(path: str) -> str:
+    return (ROOT / path).read_text(encoding="utf-8")
+
+checks = []
+
+def require(condition: bool, message: str) -> None:
+    if not condition:
+        checks.append(message)
+
+manifest = read("app/src/main/AndroidManifest.xml")
+accessibility = read(
+    "app/src/main/java/io/jarvis/mobile/accessibility/"
+    "JarvisAccessibilityService.kt"
+)
+engine = read(
+    "app/src/main/java/io/jarvis/mobile/agent/ActionEngine.kt"
+)
+orchestrator = read(
+    "app/src/main/java/io/jarvis/mobile/agent/AgentOrchestrator.kt"
+)
+policy = read(
+    "app/src/main/java/io/jarvis/mobile/agent/ActionSafetyPolicy.kt"
+)
+vision = read(
+    "app/src/main/java/io/jarvis/mobile/vision/ScreenCaptureService.kt"
+)
+voice = read(
+    "app/src/main/java/io/jarvis/mobile/voice/VoiceForegroundService.kt"
+)
+
+require(
+    "[REDACTED]" in accessibility and "isPassword" in accessibility,
+    "Password fields must be redacted from Accessibility observations",
+)
+require(
+    "it.isEditable && !it.isPassword" in accessibility,
+    "Automatic typing by view ID must reject password fields",
+)
+require(
+    "engine.confirmationText(action)" in orchestrator,
+    "AgentOrchestrator must use engine-level confirmation policy",
+)
+for action_name in (
+    "CallContact",
+    "CallNumber",
+    "DismissNotification",
+    "ClickText",
+    "ClickViewId",
+    "Tap",
+):
+    require(
+        f"Action.{action_name}" in policy,
+        f"Safety policy is missing {action_name}",
+    )
+
+for risky_term in (
+    "send",
+    "pay",
+    "delete",
+    "install",
+    "отправ",
+    "оплат",
+    "удал",
+):
+    require(
+        f'"{risky_term}"' in policy,
+        f"Safety policy is missing risky term: {risky_term}",
+    )
+
+require(
+    "android.permission.FOREGROUND_SERVICE_MICROPHONE" in manifest
+    and 'android:foregroundServiceType="microphone"' in manifest,
+    "Voice foreground-service declaration is incomplete",
+)
+require(
+    "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" in manifest
+    and 'android:foregroundServiceType="mediaProjection"' in manifest,
+    "MediaProjection foreground-service declaration is incomplete",
+)
+require(
+    "MediaProjection.Callback" in vision
+    and "unregisterCallback" in vision,
+    "MediaProjection lifecycle callback must be registered and unregistered",
+)
+require(
+    "shouldUseVision" in engine
+    and "captureVisionFrame" in engine,
+    "Vision fallback must remain conditional at the action engine",
+)
+require(
+    "START_NOT_STICKY" in voice,
+    "Microphone foreground service must not silently restart itself",
+)
+
+if checks:
+    print("\n".join(checks), file=sys.stderr)
+    raise SystemExit(1)
+
+print("Security contract OK")
