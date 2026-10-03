@@ -33,6 +33,15 @@ vision = read(
 voice = read(
     "app/src/main/java/io/jarvis/mobile/voice/VoiceForegroundService.kt"
 )
+owner_gate = read(
+    "app/src/main/java/io/jarvis/mobile/security/OwnerGate.kt"
+)
+orchestrator = read(
+    "app/src/main/java/io/jarvis/mobile/agent/AgentOrchestrator.kt"
+)
+main_activity = read(
+    "app/src/main/java/io/jarvis/mobile/MainActivity.kt"
+)
 
 require(
     "[REDACTED]" in accessibility and "isPassword" in accessibility,
@@ -105,6 +114,34 @@ require(
 require(
     "START_NOT_STICKY" in voice,
     "Microphone foreground service must not silently restart itself",
+)
+require(
+    "requireAssistantAccess" in owner_gate,
+    "Enrollment mode must allow assistant smoke testing without enabling Android actions",
+)
+require(
+    "canExecuteAndroidActions" in owner_gate,
+    "OwnerGate must expose an explicit Android-action execution gate",
+)
+require(
+    "ACTIONS_DISABLED: enrollment build" in orchestrator,
+    "AgentOrchestrator must refuse Android actions in enrollment mode",
+)
+require(
+    "requireAssistantAccess(s)" in main_activity,
+    "Text mode must use assistant-access guard instead of full owner-action guard",
+)
+require(
+    "canExecuteAndroidActions(fresh)" in main_activity,
+    "Text mode must pass Android-action execution policy to the orchestrator",
+)
+require(
+    "requireAssistantAccess(current)" in voice,
+    "Voice mode must use assistant-access guard instead of full owner-action guard",
+)
+require(
+    "canExecuteAndroidActions(fresh)" in voice,
+    "Voice mode must pass Android-action execution policy to the orchestrator",
 )
 require(
     "createOnDeviceSpeechRecognizer" in voice,
