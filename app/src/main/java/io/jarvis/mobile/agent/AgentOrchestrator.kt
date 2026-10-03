@@ -120,6 +120,7 @@ class AgentOrchestrator(
         "recents" -> Action.Recents
         "notifications" -> Action.Notifications
         "read_notifications" -> Action.ReadNotifications
+        "open_notification" -> Action.OpenNotification(o.getString("query"))
         "dismiss_notification" -> Action.DismissNotification(o.getString("query"))
         "notification_access_settings" -> Action.NotificationAccessSettings
         "quick_settings" -> Action.QuickSettings
