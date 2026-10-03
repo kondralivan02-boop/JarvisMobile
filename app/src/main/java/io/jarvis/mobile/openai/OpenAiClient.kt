@@ -168,6 +168,15 @@ class OpenAiClient {
         add("set_timer", "seconds" to "integer", "message" to "string")
         add("show_alarms")
         add("show_timers")
+        add("open_calendar")
+        add(
+            "create_calendar_event",
+            "title" to "string",
+            "startLocal" to "string",
+            "durationMinutes" to "integer",
+            "location" to "string",
+            "description" to "string"
+        )
         add("media_play_pause")
         add("media_next")
         add("media_previous")
@@ -225,12 +234,14 @@ Allowed actions:
 {"type":"set_timer","seconds":300,"message":"Чай"}
 {"type":"show_alarms"}
 {"type":"show_timers"}
+{"type":"open_calendar"}
+{"type":"create_calendar_event","title":"Встреча","startLocal":"2026-10-03T18:30","durationMinutes":60,"location":"","description":""}
 {"type":"media_play_pause"}
 {"type":"media_next"}
 {"type":"media_previous"}
 {"type":"call_contact","name":"Иван"}
 {"type":"call_number","number":"+123"}
-Use read_notifications only when the user explicitly asks to inspect/read/check notifications. Use open_notification only when the user explicitly asks to open a notification and the target can be identified from the notification summary. Use dismiss_notification only for a notification the user specifically asked to clear; Android will require a separate confirmation. If notification access is unavailable, use notification_access_settings. Never invent an Android action outside this allow-list. Prefer semantic actions (open_app, click_text, type_text) over screen coordinates.
+For create_calendar_event, startLocal must use ISO local date-time format such as 2026-10-03T18:30 and should be based on DEVICE_LOCAL_TIME. Use read_notifications only when the user explicitly asks to inspect/read/check notifications. Use open_notification only when the user explicitly asks to open a notification and the target can be identified from the notification summary. Use dismiss_notification only for a notification the user specifically asked to clear; Android will require a separate confirmation. If notification access is unavailable, use notification_access_settings. Never invent an Android action outside this allow-list. Prefer semantic actions (open_app, click_text, type_text) over screen coordinates.
 For a phone call, prefer call_contact when the user names a saved contact; use call_number only when the user provides a number. Never claim the call was placed. The Android app will require a separate explicit user confirmation before executing it. For any other irreversible or high-impact action not represented in the allow-list, return no action and explain that confirmation or a dedicated safe action is required.
 """
     }
