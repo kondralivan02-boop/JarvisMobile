@@ -36,9 +36,6 @@ voice = read(
 owner_gate = read(
     "app/src/main/java/io/jarvis/mobile/security/OwnerGate.kt"
 )
-orchestrator = read(
-    "app/src/main/java/io/jarvis/mobile/agent/AgentOrchestrator.kt"
-)
 main_activity = read(
     "app/src/main/java/io/jarvis/mobile/MainActivity.kt"
 )
@@ -103,7 +100,7 @@ require(
 )
 require(
     "display.resize(" in vision
-    and "display.surface = newReader.surface" in vision,
+    and "display.setSurface(newReader.surface)" in vision,
     "Display changes must resize the existing VirtualDisplay surface",
 )
 require(
