@@ -17,6 +17,9 @@ workflow = ROOT / ".github/workflows/android-build.yml"
 bootstrap_build = ROOT / "bootstrap/build.gradle.kts"
 bootstrap_manifest = ROOT / "bootstrap/src/main/AndroidManifest.xml"
 bootstrap_activity = ROOT / "bootstrap/src/main/java/io/jarvis/mobile/bootstrap/MainActivity.java"
+devcontainer = ROOT / ".devcontainer/devcontainer.json"
+android_setup = ROOT / ".devcontainer/setup-android.sh"
+local_bootstrap = ROOT / "scripts/build_bootstrap_local.sh"
 
 require(wrapper.exists(), "Missing gradle-wrapper.jar")
 
@@ -57,6 +60,80 @@ require(
     workflow_text.find(":bootstrap:assembleDebug") <
     workflow_text.find(":app:assembleDebug"),
     "Bootstrap build must happen before full app build",
+)
+require(
+    "./gradlew --no-daemon --stacktrace :bootstrap:assembleDebug" in workflow_text,
+    "CI bootstrap build must use the repository Gradle wrapper",
+)
+require(
+    "./gradlew --no-daemon --stacktrace :app:assembleDebug" in workflow_text,
+    "CI full app build must use the repository Gradle wrapper",
+)
+require(
+    "continue-on-error: true" not in workflow_text,
+    "Full app compile must fail the workflow honestly",
+)
+
+devcontainer_text = (
+    devcontainer.read_text(encoding="utf-8")
+    if devcontainer.exists()
+    else ""
+)
+android_setup_text = (
+    android_setup.read_text(encoding="utf-8")
+    if android_setup.exists()
+    else ""
+)
+local_bootstrap_text = (
+    local_bootstrap.read_text(encoding="utf-8")
+    if local_bootstrap.exists()
+    else ""
+)
+
+require(
+    '"ANDROID_SDK_ROOT": "/workspaces/.android-sdk"' in devcontainer_text
+    and '"ANDROID_HOME": "/workspaces/.android-sdk"' in devcontainer_text,
+    "Devcontainer must expose a stable Android SDK root",
+)
+require(
+    '"postCreateCommand": "bash .devcontainer/setup-android.sh"' in devcontainer_text,
+    "Devcontainer must install Android SDK during postCreate",
+)
+require(
+    'TOOLS_VERSION="15859902"' in android_setup_text,
+    "Codespaces Android command-line tools version changed unexpectedly",
+)
+require(
+    'TOOLS_SHA256="4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583"'
+    in android_setup_text,
+    "Codespaces Android command-line tools checksum changed unexpectedly",
+)
+require(
+    '"platforms;android-37"' in android_setup_text
+    and '"build-tools;36.0.0"' in android_setup_text,
+    "Codespaces setup must install the project Android platform/build tools",
+)
+require(
+    'SDK_ROOT="' + '    print("\n".join(errors), file=sys.stderr)
+    raise SystemExit(1)
+
+print("Build doctor OK")
+ + '{ANDROID_SDK_ROOT:-' + '    print("\n".join(errors), file=sys.stderr)
+    raise SystemExit(1)
+
+print("Build doctor OK")
+ + '{ANDROID_HOME:-/workspaces/.android-sdk}}"'
+    in local_bootstrap_text,
+    "Local bootstrap build must recover the Android SDK root itself",
+)
+require(
+    'export PATH="$SDK_ROOT/cmdline-tools/latest/bin:$SDK_ROOT/platform-tools:$PATH"'
+    in local_bootstrap_text,
+    "Local bootstrap build must restore sdkmanager/platform-tools PATH",
+)
+require(
+    ":bootstrap:assembleDebug" in local_bootstrap_text,
+    "Local build script must build the bootstrap APK",
 )
 
 if errors:
