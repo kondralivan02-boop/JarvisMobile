@@ -17,6 +17,10 @@ sealed interface Action {
     data class TypeText(val text: String) : Action
     data class SetVolume(val percent: Int) : Action
     data class SetFlashlight(val enabled: Boolean) : Action
+    data class SetAlarm(val hour: Int, val minute: Int, val message: String) : Action
+    data class SetTimer(val seconds: Int, val message: String) : Action
+    data object ShowAlarms : Action
+    data object ShowTimers : Action
     data object MediaPlayPause : Action
     data object MediaNext : Action
     data object MediaPrevious : Action
