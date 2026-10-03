@@ -12,16 +12,18 @@ import android.os.Build
 import android.net.Uri
 import android.provider.AlarmClock
 import android.provider.CalendarContract
-import android.provider.ContactsContract
 import android.provider.Settings
 import android.view.KeyEvent
 import io.jarvis.mobile.accessibility.JarvisAccessibilityService
+import io.jarvis.mobile.contacts.ContactResolver
 import io.jarvis.mobile.notifications.JarvisNotificationListenerService
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 class ActionEngine(private val context: Context) {
+
+    private val contactResolver by lazy { ContactResolver(context) }
 
     fun execute(action: Action): Result<String> = runCatching {
         when (action) {
@@ -71,6 +73,8 @@ class ActionEngine(private val context: Context) {
             Action.MediaPlayPause -> mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, "Media play/pause")
             Action.MediaNext -> mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT, "Media next")
             Action.MediaPrevious -> mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS, "Media previous")
+            is Action.ComposeSmsContact -> composeSmsContact(action.name, action.text)
+            is Action.ComposeSmsNumber -> composeSmsNumber(action.number, action.text)
             is Action.CallContact -> callContact(action.name)
             is Action.CallNumber -> callNumber(action.number)
         }
@@ -278,55 +282,31 @@ class ActionEngine(private val context: Context) {
         return "$label OK"
     }
 
+    private fun composeSmsContact(name: String, text: String): String {
+        val contact = contactResolver.resolveUniquePhone(name)
+        val result = composeSmsNumber(contact.number, text)
+        return result + " (" + contact.displayName + ")"
+    }
+
+    private fun composeSmsNumber(number: String, text: String): String {
+        val cleaned = number.filter { it.isDigit() || it == '+' }
+        require(cleaned.isNotBlank()) { "Phone number is empty" }
+
+        val intent = Intent(
+            Intent.ACTION_SENDTO,
+            Uri.parse("smsto:$cleaned")
+        )
+            .putExtra("sms_body", text.take(4_000))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+        context.startActivity(intent)
+        return "Opened SMS composer for $cleaned"
+    }
+
     private fun callContact(name: String): String {
-        val queryName = name.trim()
-        require(queryName.isNotBlank()) { "Contact name is empty" }
-
-        data class Match(val displayName: String, val number: String, val primary: Boolean)
-
-        val matches = mutableListOf<Match>()
-        val phone = ContactsContract.CommonDataKinds.Phone
-        context.contentResolver.query(
-            phone.CONTENT_URI,
-            arrayOf(phone.DISPLAY_NAME, phone.NUMBER, phone.IS_PRIMARY),
-            phone.DISPLAY_NAME + " LIKE ?",
-            arrayOf("%$queryName%"),
-            phone.IS_PRIMARY + " DESC"
-        )?.use { cursor ->
-            val nameIndex = cursor.getColumnIndexOrThrow(phone.DISPLAY_NAME)
-            val numberIndex = cursor.getColumnIndexOrThrow(phone.NUMBER)
-            val primaryIndex = cursor.getColumnIndexOrThrow(phone.IS_PRIMARY)
-            while (cursor.moveToNext()) {
-                val displayName = cursor.getString(nameIndex).orEmpty().trim()
-                val number = cursor.getString(numberIndex).orEmpty().trim()
-                if (displayName.isNotBlank() && number.isNotBlank()) {
-                    matches += Match(
-                        displayName = displayName,
-                        number = number,
-                        primary = cursor.getInt(primaryIndex) == 1
-                    )
-                }
-            }
-        }
-
-        require(matches.isNotEmpty()) { "Contact not found: $queryName" }
-
-        val exact = matches.filter { it.displayName.equals(queryName, ignoreCase = true) }
-        val candidates = if (exact.isNotEmpty()) exact else matches
-        val uniqueNames = candidates
-            .map { it.displayName }
-            .distinctBy { it.lowercase() }
-
-        require(uniqueNames.size == 1) {
-            "Contact name is ambiguous: " + uniqueNames.take(5).joinToString()
-        }
-
-        val chosen = candidates
-            .sortedByDescending { it.primary }
-            .first()
-
-        val result = callNumber(chosen.number)
-        return "$result (" + chosen.displayName + ")"
+        val contact = contactResolver.resolveUniquePhone(name)
+        val result = callNumber(contact.number)
+        return result + " (" + contact.displayName + ")"
     }
 
     private fun callNumber(number: String): String {
