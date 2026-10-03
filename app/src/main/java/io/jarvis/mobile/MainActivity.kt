@@ -50,7 +50,7 @@ class MainActivity : Activity() {
         modelPreference = ModelPreference(this)
         orchestrator = AgentOrchestrator(ActionEngine(this))
         session = auth.existingSession()
-        selectedModel = modelPreference.get()
+        selectedModel = null
         voice = VoiceController(
             context = this,
             onText = { text -> runOnUiThread { input.setText(text); send(text) } },
