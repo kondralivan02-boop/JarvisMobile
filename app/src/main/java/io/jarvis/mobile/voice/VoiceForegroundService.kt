@@ -184,8 +184,11 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
 
             SpeechRecognizer.ERROR_NO_MATCH,
             SpeechRecognizer
-                .ERROR_SPEECH_TIMEOUT ->
+                .ERROR_SPEECH_TIMEOUT -> {
+                awaitingCommand = false
+                commandDeadlineMs = 0L
                 500L
+            }
 
             else ->
                 1_000L

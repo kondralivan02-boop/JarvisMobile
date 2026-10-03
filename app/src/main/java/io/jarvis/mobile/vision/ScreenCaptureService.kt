@@ -241,7 +241,7 @@ class ScreenCaptureService : Service() {
                 newHeight,
                 newDensity
             )
-            display.surface = newReader.surface
+            display.setSurface(newReader.surface)
 
             imageReader = newReader
             width = newWidth
