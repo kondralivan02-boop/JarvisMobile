@@ -50,6 +50,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     private var running = false
     private var ttsReady = false
     private var usingOnDeviceRecognizer = false
+    private var awaitingCommand = false
+    private var commandDeadlineMs = 0L
 
     override fun onCreate() {
         super.onCreate()
@@ -213,8 +215,23 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     }
 
     private fun handleRecognizedText(raw: String) {
-        val normalized = raw.lowercase(Locale.ROOT).trim()
+        val normalized =
+            raw.lowercase(Locale.ROOT).trim()
         val pending = pendingConfirmation
+
+        if (awaitingCommand) {
+            val stillValid =
+                System.currentTimeMillis() <=
+                    commandDeadlineMs
+
+            awaitingCommand = false
+            commandDeadlineMs = 0L
+
+            if (stillValid && raw.isNotBlank()) {
+                executeCommand(raw.trim())
+                return
+            }
+        }
 
         if (pending != null && normalized in CONFIRM_WORDS) {
             pendingConfirmation = null
@@ -244,6 +261,10 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         }
 
         if (command.isBlank()) {
+            awaitingCommand = true
+            commandDeadlineMs =
+                System.currentTimeMillis() +
+                    COMMAND_WINDOW_MS
             speak("Слушаю")
             return
         }
@@ -562,6 +583,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
 
         private const val CHANNEL_ID = "jarvis_voice_mode"
         private const val NOTIFICATION_ID = 1001
+        private const val COMMAND_WINDOW_MS = 10_000L
 
         private val CONFIRM_WORDS = setOf(
             "подтверждаю",
