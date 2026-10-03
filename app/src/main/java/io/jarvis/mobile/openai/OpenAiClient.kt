@@ -130,9 +130,10 @@ Allowed actions:
 {"type":"media_play_pause"}
 {"type":"media_next"}
 {"type":"media_previous"}
+{"type":"call_contact","name":"Иван"}
 {"type":"call_number","number":"+123"}
 Never invent an Android action outside this allow-list. Prefer semantic actions (open_app, click_text, type_text) over screen coordinates.
-For a phone call, you may return call_number, but never claim the call was placed. The Android app will require a separate explicit user confirmation before executing it. For any other irreversible or high-impact action not represented in the allow-list, return no action and explain that confirmation or a dedicated safe action is required.
+For a phone call, prefer call_contact when the user names a saved contact; use call_number only when the user provides a number. Never claim the call was placed. The Android app will require a separate explicit user confirmation before executing it. For any other irreversible or high-impact action not represented in the allow-list, return no action and explain that confirmation or a dedicated safe action is required.
 """
     }
 }
