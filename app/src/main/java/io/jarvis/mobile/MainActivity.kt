@@ -14,6 +14,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import io.jarvis.mobile.agent.Action
 import io.jarvis.mobile.agent.ActionEngine
 import io.jarvis.mobile.agent.AgentOrchestrator
 import io.jarvis.mobile.openai.OpenAiAuthManager
@@ -31,6 +32,7 @@ class MainActivity : Activity() {
     private lateinit var ownerGate: OwnerGate
     private var session: OpenAiSession? = null
     private var selectedModel: String? = null
+    private var pendingConfirmation: Action? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -161,6 +163,32 @@ class MainActivity : Activity() {
                 return
             }
 
+        val normalized = trimmed.lowercase()
+        val pending = pendingConfirmation
+        if (pending != null && normalized in CONFIRM_WORDS) {
+            pendingConfirmation = null
+            orchestrator.executeConfirmed(pending)
+                .onSuccess {
+                    append("ACTION: $it")
+                    voice.speak("Подтверждено")
+                }
+                .onFailure {
+                    append("ACTION ERROR: ${it.message}")
+                    voice.speak("Не удалось выполнить подтвержденное действие")
+                }
+            return
+        }
+        if (pending != null && normalized in CANCEL_WORDS) {
+            pendingConfirmation = null
+            append("SYSTEM: Действие отменено")
+            voice.speak("Отменено")
+            return
+        }
+        if (pending != null) {
+            pendingConfirmation = null
+            append("SYSTEM: Предыдущее ожидавшее подтверждения действие отменено новой командой")
+        }
+
         val model = selectedModel ?: run {
             append("SYSTEM: Loading account model list…")
             loadModels(s)
@@ -178,7 +206,21 @@ class MainActivity : Activity() {
                     runOnUiThread {
                         append("AI: ${outcome.reply}")
                         outcome.results.forEach { append("ACTION: $it") }
-                        voice.speak(outcome.reply)
+                        pendingConfirmation = outcome.pendingConfirmation
+                        val confirmation = outcome.confirmationText
+                        if (outcome.pendingConfirmation != null && !confirmation.isNullOrBlank()) {
+                            append("CONFIRM: $confirmation")
+                            append("SYSTEM: Скажи «подтверждаю» или «отмена»")
+                            voice.speak(
+                                if (outcome.reply.isBlank()) {
+                                    "$confirmation. Подтвердить?"
+                                } else {
+                                    "${outcome.reply}. $confirmation. Подтвердить?"
+                                }
+                            )
+                        } else {
+                            voice.speak(outcome.reply)
+                        }
                     }
                 }
                 .onFailure { runOnUiThread { append("ERROR: ${it.message}") } }
@@ -210,5 +252,21 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         voice.destroy()
         super.onDestroy()
+    }
+
+    companion object {
+        private val CONFIRM_WORDS = setOf(
+            "подтверждаю",
+            "да подтверждаю",
+            "да, подтверждаю",
+            "подтвердить",
+            "confirm"
+        )
+        private val CANCEL_WORDS = setOf(
+            "отмена",
+            "отменить",
+            "не надо",
+            "cancel"
+        )
     }
 }
