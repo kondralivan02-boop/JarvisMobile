@@ -29,6 +29,7 @@ class ScreenCaptureService : Service() {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var projection: MediaProjection? = null
+    private var projectionCallback: MediaProjection.Callback? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var imageReader: ImageReader? = null
 
@@ -132,20 +133,23 @@ class ScreenCaptureService : Service() {
             data
         )
 
+        val callback = object : MediaProjection.Callback() {
+            override fun onStop() {
+                releaseProjection(
+                    stopMediaProjection = false
+                )
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
+        }
+
         mediaProjection.registerCallback(
-            object : MediaProjection.Callback() {
-                override fun onStop() {
-                    releaseProjection(
-                        stopMediaProjection = false
-                    )
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelf()
-                }
-            },
+            callback,
             mainHandler
         )
 
         projection = mediaProjection
+        projectionCallback = callback
 
         virtualDisplay = mediaProjection.createVirtualDisplay(
             "JarvisScreenVision",
@@ -178,7 +182,20 @@ class ScreenCaptureService : Service() {
         imageReader = null
 
         val activeProjection = projection
+        val activeCallback = projectionCallback
         projection = null
+        projectionCallback = null
+
+        if (
+            activeProjection != null &&
+            activeCallback != null
+        ) {
+            runCatching {
+                activeProjection.unregisterCallback(
+                    activeCallback
+                )
+            }
+        }
 
         if (stopMediaProjection) {
             runCatching {
