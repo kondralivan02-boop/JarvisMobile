@@ -111,6 +111,49 @@ class JarvisAccessibilityService : AccessibilityService() {
         return null
     }
 
+    fun describeNodeAt(x: Float, y: Float): String {
+        val root = rootInActiveWindow ?: return ""
+
+        var best: AccessibilityNodeInfo? = null
+        var bestArea = Long.MAX_VALUE
+
+        fun walk(node: AccessibilityNodeInfo?) {
+            if (node == null || !node.isVisibleToUser) return
+
+            val bounds = Rect().also { node.getBoundsInScreen(it) }
+            if (bounds.contains(x.toInt(), y.toInt())) {
+                val area = bounds.width().toLong() * bounds.height().toLong()
+                if (area in 1 until bestArea) {
+                    best = node
+                    bestArea = area
+                }
+            }
+
+            for (i in 0 until node.childCount) {
+                walk(node.getChild(i))
+            }
+        }
+
+        walk(root)
+        val node = best ?: return ""
+        val text = if (node.isPassword) {
+            "[REDACTED]"
+        } else {
+            node.text?.toString()?.trim().orEmpty()
+        }
+        val desc = if (node.isPassword) {
+            "[REDACTED]"
+        } else {
+            node.contentDescription?.toString()?.trim().orEmpty()
+        }
+        val id = node.viewIdResourceName.orEmpty()
+
+        return listOf(text, desc, id)
+            .filter { it.isNotBlank() }
+            .joinToString(" | ")
+            .take(400)
+    }
+
     fun screenSummary(maxNodes: Int = 160): String {
         val root = rootInActiveWindow ?: return ""
         val out = StringBuilder()
