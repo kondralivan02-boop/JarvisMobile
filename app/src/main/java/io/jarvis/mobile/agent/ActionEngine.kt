@@ -6,8 +6,10 @@ import android.content.Intent
 import android.media.AudioManager
 import android.net.Uri
 import android.provider.ContactsContract
+import android.provider.Settings
 import android.view.KeyEvent
 import io.jarvis.mobile.accessibility.JarvisAccessibilityService
+import io.jarvis.mobile.notifications.JarvisNotificationListenerService
 
 class ActionEngine(private val context: Context) {
 
@@ -22,6 +24,9 @@ class ActionEngine(private val context: Context) {
                 .requireSuccess("Recents")
             Action.Notifications -> requireService().global(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)
                 .requireSuccess("Notifications")
+            Action.ReadNotifications -> readNotifications()
+            is Action.DismissNotification -> dismissNotification(action.query)
+            Action.NotificationAccessSettings -> openNotificationAccessSettings()
             Action.QuickSettings -> requireService().global(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS)
                 .requireSuccess("Quick settings")
             is Action.Tap -> requireService().tap(action.x, action.y).requireSuccess("Tap")
@@ -44,6 +49,26 @@ class ActionEngine(private val context: Context) {
     }
 
     fun screenSummary(): String = JarvisAccessibilityService.instance?.screenSummary().orEmpty()
+
+    private fun readNotifications(): String {
+        val listener = JarvisNotificationListenerService.instance
+            ?: error("Notification access is not enabled")
+        return "ACTIVE_NOTIFICATIONS:\n" + listener.summary()
+    }
+
+    private fun dismissNotification(query: String): String {
+        val listener = JarvisNotificationListenerService.instance
+            ?: error("Notification access is not enabled")
+        return listener.dismissMatching(query)
+    }
+
+    private fun openNotificationAccessSettings(): String {
+        context.startActivity(
+            Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+        return "Opened notification access settings"
+    }
 
     private fun requireService(): JarvisAccessibilityService =
         JarvisAccessibilityService.instance
