@@ -25,6 +25,7 @@ import io.jarvis.mobile.agent.AgentOrchestrator
 import io.jarvis.mobile.openai.OpenAiAuthManager
 import io.jarvis.mobile.openai.OpenAiClient
 import io.jarvis.mobile.openai.OpenAiSession
+import io.jarvis.mobile.openai.ModelPreference
 import io.jarvis.mobile.security.OwnerGate
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
@@ -39,6 +40,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     private lateinit var auth: OpenAiAuthManager
     private lateinit var ownerGate: OwnerGate
     private lateinit var orchestrator: AgentOrchestrator
+    private lateinit var modelPreference: ModelPreference
 
     private var session: OpenAiSession? = null
     private var selectedModel: String? = null
@@ -51,8 +53,10 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
 
         auth = OpenAiAuthManager(this)
         ownerGate = OwnerGate(this)
+        modelPreference = ModelPreference(this)
         orchestrator = AgentOrchestrator(ActionEngine(this))
         session = auth.existingSession()
+        selectedModel = modelPreference.get()
 
         recognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
             setRecognitionListener(this@VoiceForegroundService)
@@ -278,7 +282,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         val current = session ?: return
         Thread {
             selectedModel = runCatching {
-                OpenAiClient().listModels(current.accessToken).firstOrNull()?.first
+                chooseAvailableModel(current)
             }.getOrNull()
         }.start()
     }
@@ -288,11 +292,24 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         if (!existing.isNullOrBlank()) return existing
 
         val loaded = runCatching {
-            OpenAiClient().listModels(current.accessToken).firstOrNull()?.first
+            chooseAvailableModel(current)
         }.getOrNull()
 
         selectedModel = loaded
         return loaded
+    }
+
+    private fun chooseAvailableModel(current: OpenAiSession): String? {
+        val models = OpenAiClient().listModels(current.accessToken)
+        if (models.isEmpty()) {
+            modelPreference.set(null)
+            return null
+        }
+
+        val saved = modelPreference.get()
+        val picked = models.firstOrNull { it.first == saved } ?: models.first()
+        modelPreference.set(picked.first)
+        return picked.first
     }
 
     private fun listenNow() {
