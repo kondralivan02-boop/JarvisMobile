@@ -31,6 +31,16 @@
         </activity>
 
         <service
+            android:name=".notifications.JarvisNotificationListenerService"
+            android:exported="false"
+            android:label="Jarvis Mobile notifications"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <service
             android:name=".accessibility.JarvisAccessibilityService"
             android:exported="false"
             android:label="Jarvis Mobile control"
