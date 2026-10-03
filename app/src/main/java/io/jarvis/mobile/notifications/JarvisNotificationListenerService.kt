@@ -50,7 +50,21 @@ class JarvisNotificationListenerService : NotificationListenerService() {
         }.joinToString("\n")
     }
 
+    fun openMatching(query: String): String {
+        val target = findUnique(query)
+        val intent = target.notification.contentIntent
+            ?: error("Notification cannot be opened")
+        intent.send()
+        return "Opened notification from " + target.packageName
+    }
+
     fun dismissMatching(query: String): String {
+        val target = findUnique(query)
+        cancelNotification(target.key)
+        return "Dismissed notification from " + target.packageName
+    }
+
+    private fun findUnique(query: String): StatusBarNotification {
         val needle = query.trim()
         require(needle.isNotBlank()) { "Notification query is empty" }
 
@@ -62,10 +76,7 @@ class JarvisNotificationListenerService : NotificationListenerService() {
         require(matches.size == 1) {
             "Notification query is ambiguous; matches=" + matches.size
         }
-
-        val target = matches.single()
-        cancelNotification(target.key)
-        return "Dismissed notification from " + target.packageName
+        return matches.single()
     }
 
     private fun matches(sbn: StatusBarNotification, query: String): Boolean {
