@@ -124,6 +124,27 @@ require(
     "MediaProjection lifecycle callback must be registered and unregistered",
 )
 require(
+    "createScreenCaptureIntent()" in main_activity
+    and "startForegroundService(" in main_activity,
+    "MediaProjection consent must be requested before starting its foreground service",
+)
+require(
+    vision.find('startAsForeground("Screen vision включён")')
+    < vision.find("startProjection(resultCode, data)"),
+    "MediaProjection service must enter foreground before obtaining MediaProjection",
+)
+require(
+    vision.find("mediaProjection.registerCallback(")
+    < vision.find("mediaProjection.createVirtualDisplay("),
+    "MediaProjection callback must be registered before createVirtualDisplay",
+)
+require(
+    "checkSelfPermission(Manifest.permission.RECORD_AUDIO)" in main_activity
+    and "VoiceForegroundService.ACTION_START" in main_activity
+    and "startForegroundService(intent)" in main_activity,
+    "Microphone foreground service must start from the visible permission-gated Activity path",
+)
+require(
     vision.count("createVirtualDisplay(") == 1,
     "A MediaProjection session must create exactly one VirtualDisplay",
 )
