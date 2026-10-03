@@ -18,44 +18,88 @@ class AgentOrchestrator(
     fun executeConfirmed(action: Action): Result<String> = engine.execute(action)
 
     fun run(session: OpenAiSession, model: String, userText: String): Outcome {
-        val raw = client.askForActionPlan(
-            accessToken = session.accessToken,
-            model = model,
-            userText = userText,
-            screenSummary = engine.screenSummary()
-        )
-        val root = JSONObject(raw)
-        val reply = root.optString("reply", "")
-        val actions = root.optJSONArray("actions")
         val results = mutableListOf<String>()
-        var pendingConfirmation: Action? = null
-        var confirmationText: String? = null
+        var finalReply = ""
+        var previousResult: String? = null
 
-        if (actions != null) {
-            for (i in 0 until actions.length()) {
-                val obj = actions.optJSONObject(i) ?: continue
-                val action = parseAction(obj) ?: continue
-                if (requiresConfirmation(action)) {
-                    if (pendingConfirmation == null) {
-                        pendingConfirmation = action
-                        confirmationText = describeForConfirmation(action)
-                        results += "CONFIRMATION_REQUIRED: $confirmationText"
-                    } else {
-                        results += "SKIPPED: another confirmation is already pending"
-                    }
-                } else {
-                    results += engine.execute(action).fold(
-                        onSuccess = { it },
-                        onFailure = { "ERROR: ${it.message}" }
-                    )
+        for (round in 0 until MAX_AGENT_STEPS) {
+            val requestText = if (round == 0) {
+                userText
+            } else {
+                buildString {
+                    append("Original user request: ")
+                    append(userText)
+                    append("\nPrevious Android action result: ")
+                    append(previousResult.orEmpty())
+                    append("\nThe screen has been observed again. Continue only if another action is needed.")
                 }
             }
+
+            val raw = client.askForActionPlan(
+                accessToken = session.accessToken,
+                model = model,
+                userText = requestText,
+                screenSummary = engine.screenSummary()
+            )
+            val root = JSONObject(raw)
+            finalReply = root.optString("reply", finalReply)
+            val actions = root.optJSONArray("actions")
+
+            if (actions == null || actions.length() == 0) {
+                return Outcome(
+                    reply = finalReply.ifBlank { "Готово" },
+                    results = results
+                )
+            }
+
+            if (actions.length() > 1) {
+                results += "MODEL_WARNING: only the first action was accepted"
+            }
+
+            val obj = actions.optJSONObject(0)
+                ?: return Outcome(
+                    reply = finalReply.ifBlank { "Не удалось разобрать следующий шаг" },
+                    results = results
+                )
+            val action = parseAction(obj)
+                ?: return Outcome(
+                    reply = finalReply.ifBlank { "Получено неизвестное действие" },
+                    results = results
+                )
+
+            if (requiresConfirmation(action)) {
+                val confirmation = describeForConfirmation(action)
+                results += "CONFIRMATION_REQUIRED: " + confirmation
+                return Outcome(
+                    reply = finalReply,
+                    results = results,
+                    pendingConfirmation = action,
+                    confirmationText = confirmation
+                )
+            }
+
+            val execution = engine.execute(action)
+            val resultText = execution.fold(
+                onSuccess = { it },
+                onFailure = { "ERROR: " + (it.message ?: "unknown Android action failure") }
+            )
+            results += resultText
+            previousResult = resultText
+
+            if (execution.isFailure) {
+                return Outcome(
+                    reply = finalReply.ifBlank { "Действие не выполнено" },
+                    results = results
+                )
+            }
+
+            Thread.sleep(UI_SETTLE_DELAY_MS)
         }
+
+        results += "STOPPED: maximum agent steps reached"
         return Outcome(
-            reply = reply,
-            results = results,
-            pendingConfirmation = pendingConfirmation,
-            confirmationText = confirmationText
+            reply = finalReply.ifBlank { "Остановился после максимального числа шагов" },
+            results = results
         )
     }
 
@@ -92,5 +136,10 @@ class AgentOrchestrator(
         "call_contact" -> Action.CallContact(o.getString("name"))
         "call_number" -> Action.CallNumber(o.getString("number"))
         else -> null
+    }
+
+    companion object {
+        private const val MAX_AGENT_STEPS = 6
+        private const val UI_SETTLE_DELAY_MS = 300L
     }
 }
