@@ -135,6 +135,7 @@ class AgentOrchestrator(
         "click_text" -> Action.ClickText(o.getString("text"))
         "type_text" -> Action.TypeText(o.getString("text"))
         "set_volume" -> Action.SetVolume(o.getInt("percent"))
+        "set_flashlight" -> Action.SetFlashlight(o.getBoolean("enabled"))
         "media_play_pause" -> Action.MediaPlayPause
         "media_next" -> Action.MediaNext
         "media_previous" -> Action.MediaPrevious
