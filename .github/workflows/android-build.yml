@@ -57,6 +57,9 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+      - name: Verify bootstrap APK contract
+        run: bash scripts/verify_bootstrap_apk.sh bootstrap/build/outputs/apk/debug/bootstrap-debug.apk
+
       - name: Verify bootstrap APK checksum
         run: sha256sum bootstrap/build/outputs/apk/debug/bootstrap-debug.apk | tee JarvisBootstrap-debug.sha256
 

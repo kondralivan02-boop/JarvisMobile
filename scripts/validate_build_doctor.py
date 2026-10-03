@@ -27,6 +27,7 @@ app_manifest = ROOT / "app/src/main/AndroidManifest.xml"
 devcontainer = ROOT / ".devcontainer/devcontainer.json"
 android_setup = ROOT / ".devcontainer/setup-android.sh"
 local_bootstrap = ROOT / "scripts/build_bootstrap_local.sh"
+verify_bootstrap = ROOT / "scripts/verify_bootstrap_apk.sh"
 
 require(wrapper.exists(), "Missing gradle-wrapper.jar")
 
@@ -232,6 +233,10 @@ require(
     "CI must preserve the bootstrap Gradle log when a runner executes",
 )
 require(
+    "bash scripts/verify_bootstrap_apk.sh" in workflow_text,
+    "CI must verify the produced bootstrap APK contract before upload",
+)
+require(
     "./gradlew --no-daemon --stacktrace :app:assembleDebug" in workflow_text,
     "CI full app build must use the repository Gradle wrapper",
 )
@@ -255,6 +260,11 @@ local_bootstrap_text = (
     if local_bootstrap.exists()
     else ""
 )
+verify_bootstrap_text = (
+    verify_bootstrap.read_text(encoding="utf-8")
+    if verify_bootstrap.exists()
+    else ""
+)
 
 devcontainer_json = {}
 if devcontainer_text:
@@ -275,7 +285,7 @@ require(
     "Devcontainer must install Android SDK during postCreate",
 )
 
-for shell_script in (android_setup, local_bootstrap):
+for shell_script in (android_setup, local_bootstrap, verify_bootstrap):
     require(shell_script.exists(), "Missing shell build helper: " + str(shell_script.relative_to(ROOT)))
     if shell_script.exists():
         check = subprocess.run(
@@ -336,10 +346,26 @@ require(
     "Local build script must build the bootstrap APK",
 )
 require(
+    "bash scripts/verify_bootstrap_apk.sh" in local_bootstrap_text,
+    "Local bootstrap build must verify the produced APK contract",
+)
+require(
     "bootstrap-last.log" in local_bootstrap_text
     and "PIPESTATUS[0]" in local_bootstrap_text,
     "Local bootstrap build must preserve the Gradle failure log and exit status",
 )
+for required in (
+    "apksigner",
+    "apkanalyzer",
+    "manifest application-id",
+    "manifest permissions",
+    "io.jarvis.mobile.bootstrap",
+    "0.1.0-bootstrap",
+):
+    require(
+        required in verify_bootstrap_text,
+        "Bootstrap APK verifier contract changed unexpectedly: " + required,
+    )
 
 if errors:
     print("\n".join(errors), file=sys.stderr)

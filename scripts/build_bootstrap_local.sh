@@ -57,4 +57,4 @@ test -f "$APK"
 
 echo "== APK =="
 ls -lh "$APK"
-sha256sum "$APK"
+bash scripts/verify_bootstrap_apk.sh "$APK"
