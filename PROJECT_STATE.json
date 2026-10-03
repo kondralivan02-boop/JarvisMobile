@@ -36,7 +36,17 @@
     "android_compiler_has_run": false,
     "bootstrap_module_present": true,
     "github_actions_external_blocker": "jobs fail before first step; steps=null",
-    "codespaces_devcontainer_present": true
+    "codespaces_devcontainer_present": true,
+    "latest_runner_probe": {
+      "run_id": 37151529021,
+      "job_id": 111286248565,
+      "probe_commit": "5b83296aab89ff43eeff7bde1ff493a10b10549a",
+      "conclusion": "failure",
+      "steps": null,
+      "artifacts": [],
+      "interpretation": "GitHub-hosted job failed before Checkout or any repository code executed"
+    },
+    "branch_push_trigger": "disabled_after_one_shot_probe"
   },
   "contracts": {
     "action_classes": 42,
@@ -67,5 +77,6 @@
     "Do not claim Android compilation succeeded until a real assembleDebug succeeds",
     "Do not embed OpenAI API keys",
     "Re-check current official OpenAI auth/API docs before changing endpoints/scopes"
-  ]
+  ],
+  "current_head": "8e2c0b800375827f4096a1cab9dd0e85262579ef"
 }

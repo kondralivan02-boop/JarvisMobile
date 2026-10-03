@@ -23,6 +23,21 @@ GitHub Actions jobs are being created but fail before any job step starts
 (`steps = null`). No repository code, Gradle command, or bootstrap source is
 executed in those failed runs.
 
+
+### Fresh runner probe — 2026-10-03
+
+A one-shot branch push trigger was temporarily enabled and immediately refrozen after the probe.
+
+- workflow run: `37151529021`
+- probe commit: `5b83296aab89ff43eeff7bde1ff493a10b10549a`
+- result: `failure`
+- job: `111286248565`
+- job steps: `null`
+- artifacts: none
+- elapsed before failure: about 4 seconds
+
+This confirms the current stabilization code still does not reach Checkout/Gradle on GitHub-hosted Actions. The branch push trigger is disabled again to avoid wasting runs.
+
 ## Independent build path
 
 The repository contains a private Codespaces/devcontainer setup:
