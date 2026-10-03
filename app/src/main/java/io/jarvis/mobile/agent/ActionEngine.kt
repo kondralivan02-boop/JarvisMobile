@@ -53,7 +53,11 @@ class ActionEngine(private val context: Context) {
                 action.durationMs
             ).requireSuccess("Swipe")
             is Action.ClickText -> requireService().clickText(action.text).requireSuccess("Click text")
+            is Action.ClickViewId -> requireService().clickViewId(action.viewId).requireSuccess("Click view id")
             is Action.TypeText -> requireService().typeText(action.text).requireSuccess("Type text")
+            is Action.TypeViewId -> requireService().typeTextByViewId(action.viewId, action.text).requireSuccess("Type view id")
+            Action.ScrollForward -> requireService().scrollForward().requireSuccess("Scroll forward")
+            Action.ScrollBackward -> requireService().scrollBackward().requireSuccess("Scroll backward")
             Action.ReadClipboard -> readClipboard()
             is Action.SetClipboard -> setClipboard(action.text)
             is Action.SetVolume -> setVolume(action.percent)
