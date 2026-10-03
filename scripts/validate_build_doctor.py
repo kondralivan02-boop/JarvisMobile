@@ -4,6 +4,7 @@ import hashlib
 import json
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 errors = []
@@ -22,6 +23,7 @@ workflow = ROOT / ".github/workflows/android-build.yml"
 bootstrap_build = ROOT / "bootstrap/build.gradle.kts"
 bootstrap_manifest = ROOT / "bootstrap/src/main/AndroidManifest.xml"
 bootstrap_activity = ROOT / "bootstrap/src/main/java/io/jarvis/mobile/bootstrap/MainActivity.java"
+app_manifest = ROOT / "app/src/main/AndroidManifest.xml"
 devcontainer = ROOT / ".devcontainer/devcontainer.json"
 android_setup = ROOT / ".devcontainer/setup-android.sh"
 local_bootstrap = ROOT / "scripts/build_bootstrap_local.sh"
@@ -80,6 +82,52 @@ require(
 )
 
 settings_text = settings.read_text(encoding="utf-8") if settings.exists() else ""
+
+require(app_manifest.exists(), "Missing app AndroidManifest.xml")
+if app_manifest.exists():
+    try:
+        manifest_root = ET.parse(app_manifest).getroot()
+        android_ns = "{http://schemas.android.com/apk/res/android}"
+        component_map = {
+            "activity": [
+                ("MainActivity.kt", "app/src/main/java/io/jarvis/mobile/MainActivity.kt"),
+            ],
+            "service": [
+                ("ScreenCaptureService.kt", "app/src/main/java/io/jarvis/mobile/vision/ScreenCaptureService.kt"),
+                ("VoiceForegroundService.kt", "app/src/main/java/io/jarvis/mobile/voice/VoiceForegroundService.kt"),
+                ("JarvisNotificationListenerService.kt", "app/src/main/java/io/jarvis/mobile/notifications/JarvisNotificationListenerService.kt"),
+                ("JarvisAccessibilityService.kt", "app/src/main/java/io/jarvis/mobile/accessibility/JarvisAccessibilityService.kt"),
+            ],
+        }
+        declared = set()
+        application = manifest_root.find("application")
+        if application is not None:
+            for tag in ("activity", "service"):
+                for node in application.findall(tag):
+                    name = node.attrib.get(android_ns + "name", "")
+                    if name:
+                        declared.add(name)
+
+        expected_declared = {
+            ".MainActivity",
+            ".vision.ScreenCaptureService",
+            ".voice.VoiceForegroundService",
+            ".notifications.JarvisNotificationListenerService",
+            ".accessibility.JarvisAccessibilityService",
+        }
+        require(
+            expected_declared.issubset(declared),
+            "App manifest is missing one or more required Android components",
+        )
+
+        for _, entries in component_map.items():
+            for _, source_path in entries:
+                require(
+                    (ROOT / source_path).exists(),
+                    "Manifest component class is missing: " + source_path,
+                )
+    except ET.ParseError as error:
+        require(False, "Invalid app AndroidManifest.xml: " + str(error))
 require('include(":bootstrap")' in settings_text, "Bootstrap module is not included")
 
 for path in (bootstrap_build, bootstrap_manifest, bootstrap_activity):
