@@ -136,6 +136,10 @@ class AgentOrchestrator(
         "type_text" -> Action.TypeText(o.getString("text"))
         "set_volume" -> Action.SetVolume(o.getInt("percent"))
         "set_flashlight" -> Action.SetFlashlight(o.getBoolean("enabled"))
+        "set_alarm" -> Action.SetAlarm(o.getInt("hour"), o.getInt("minute"), o.optString("message", ""))
+        "set_timer" -> Action.SetTimer(o.getInt("seconds"), o.optString("message", ""))
+        "show_alarms" -> Action.ShowAlarms
+        "show_timers" -> Action.ShowTimers
         "media_play_pause" -> Action.MediaPlayPause
         "media_next" -> Action.MediaNext
         "media_previous" -> Action.MediaPrevious
