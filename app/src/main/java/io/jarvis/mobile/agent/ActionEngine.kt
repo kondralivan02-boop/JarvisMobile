@@ -3,7 +3,9 @@ package io.jarvis.mobile.agent
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
 import android.net.Uri
+import android.view.KeyEvent
 import io.jarvis.mobile.accessibility.JarvisAccessibilityService
 
 class ActionEngine(private val context: Context) {
@@ -31,6 +33,10 @@ class ActionEngine(private val context: Context) {
             ).requireSuccess("Swipe")
             is Action.ClickText -> requireService().clickText(action.text).requireSuccess("Click text")
             is Action.TypeText -> requireService().typeText(action.text).requireSuccess("Type text")
+            is Action.SetVolume -> setVolume(action.percent)
+            Action.MediaPlayPause -> mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, "Media play/pause")
+            Action.MediaNext -> mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT, "Media next")
+            Action.MediaPrevious -> mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS, "Media previous")
             is Action.CallNumber -> callNumber(action.number)
         }
     }
@@ -56,6 +62,22 @@ class ActionEngine(private val context: Context) {
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(launch)
         return "Opened ${match.loadLabel(pm)}"
+    }
+
+    private fun setVolume(percent: Int): String {
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val clamped = percent.coerceIn(0, 100)
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        val target = ((max * clamped) / 100.0).toInt().coerceIn(0, max)
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+        return "Media volume $clamped%"
+    }
+
+    private fun mediaKey(keyCode: Int, label: String): String {
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
+        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
+        return "$label OK"
     }
 
     private fun callNumber(number: String): String {
