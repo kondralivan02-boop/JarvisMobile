@@ -74,9 +74,28 @@ class ContactResolver(private val context: Context) {
                 uniqueNames.take(5).joinToString()
         }
 
-        val chosen = candidates
-            .sortedByDescending { it.primary }
-            .first()
+        fun normalizedNumber(value: String): String =
+            value.filter { it.isDigit() || it == '+' }
+
+        val uniqueNumbers = candidates
+            .distinctBy { normalizedNumber(it.number) }
+
+        val chosen = when {
+            uniqueNumbers.size == 1 ->
+                uniqueNumbers.single()
+
+            else -> {
+                val primaryNumbers = uniqueNumbers
+                    .filter { it.primary }
+
+                require(primaryNumbers.size == 1) {
+                    "Contact has multiple phone numbers: " +
+                        uniqueNames.single()
+                }
+
+                primaryNumbers.single()
+            }
+        }
 
         return ResolvedContact(
             displayName = chosen.displayName,

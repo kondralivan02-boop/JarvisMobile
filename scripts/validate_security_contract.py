@@ -56,6 +56,9 @@ owner_gate = read(
 main_activity = read(
     "app/src/main/java/io/jarvis/mobile/MainActivity.kt"
 )
+contact_resolver = read(
+    "app/src/main/java/io/jarvis/mobile/contacts/ContactResolver.kt"
+)
 
 require(
     "[REDACTED]" in accessibility and "isPassword" in accessibility,
@@ -73,6 +76,11 @@ require(
 require(
     "engine.confirmationText(action)" in orchestrator,
     "AgentOrchestrator must use engine-level confirmation policy",
+)
+require(
+    "Contact has multiple phone numbers" in contact_resolver
+    and "primaryNumbers.size == 1" in contact_resolver,
+    "Contacts with multiple numbers must not silently select an arbitrary number",
 )
 require(
     "describeViewId(action.viewId)" in engine
