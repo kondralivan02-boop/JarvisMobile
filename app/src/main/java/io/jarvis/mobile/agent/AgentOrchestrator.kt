@@ -138,6 +138,8 @@ class AgentOrchestrator(
         )
         "click_text" -> Action.ClickText(o.getString("text"))
         "type_text" -> Action.TypeText(o.getString("text"))
+        "read_clipboard" -> Action.ReadClipboard
+        "set_clipboard" -> Action.SetClipboard(o.getString("text"))
         "set_volume" -> Action.SetVolume(o.getInt("percent"))
         "set_flashlight" -> Action.SetFlashlight(o.getBoolean("enabled"))
         "set_alarm" -> Action.SetAlarm(o.getInt("hour"), o.getInt("minute"), o.optString("message", ""))
