@@ -71,6 +71,9 @@ jobs:
       - name: Validate full-app UI contract
         run: python3 scripts/validate_ui_contract.py
 
+      - name: Validate OpenAI ChatGPT-plan contract
+        run: python3 scripts/validate_openai_contract.py
+
       - name: Compile full Jarvis app
         id: full_app
         env:
