@@ -146,6 +146,7 @@ bootstrap_build_text = (
     else ""
 )
 for required in (
+    "enableKotlin = false",
     'namespace = "io.jarvis.mobile.bootstrap"',
     'applicationId = "io.jarvis.mobile.bootstrap"',
     "compileSdk = 37",

@@ -3,6 +3,7 @@ plugins {
 }
 
 android {
+    enableKotlin = false
     namespace = "io.jarvis.mobile.bootstrap"
     compileSdk = 37
 
