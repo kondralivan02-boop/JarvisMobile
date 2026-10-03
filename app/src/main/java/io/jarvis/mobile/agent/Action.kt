@@ -18,7 +18,11 @@ sealed interface Action {
     data class Tap(val x: Float, val y: Float) : Action
     data class Swipe(val fromX: Float, val fromY: Float, val toX: Float, val toY: Float, val durationMs: Long = 450) : Action
     data class ClickText(val text: String) : Action
+    data class ClickViewId(val viewId: String) : Action
     data class TypeText(val text: String) : Action
+    data class TypeViewId(val viewId: String, val text: String) : Action
+    data object ScrollForward : Action
+    data object ScrollBackward : Action
     data object ReadClipboard : Action
     data class SetClipboard(val text: String) : Action
     data class SetVolume(val percent: Int) : Action
