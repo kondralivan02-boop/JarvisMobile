@@ -17,6 +17,7 @@ import android.view.KeyEvent
 import io.jarvis.mobile.accessibility.JarvisAccessibilityService
 import io.jarvis.mobile.contacts.ContactResolver
 import io.jarvis.mobile.notifications.JarvisNotificationListenerService
+import io.jarvis.mobile.vision.ScreenCaptureService
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -82,6 +83,26 @@ class ActionEngine(private val context: Context) {
 
     fun screenSummary(): String =
         JarvisAccessibilityService.instance?.screenSummary().orEmpty()
+
+    fun shouldUseVision(
+        screenSummary: String,
+        previousResult: String?
+    ): Boolean {
+        if (ScreenCaptureService.instance == null) {
+            return false
+        }
+
+        val usefulLines = screenSummary
+            .lineSequence()
+            .count { it.isNotBlank() }
+
+        return usefulLines < 4 ||
+            previousResult?.startsWith("ERROR:") == true
+    }
+
+    fun captureVisionFrame(): String? =
+        ScreenCaptureService.instance
+            ?.captureJpegBase64()
 
     fun confirmationText(action: Action): String? {
         val target = when (action) {
