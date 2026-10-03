@@ -21,22 +21,26 @@ class ContactResolver(private val context: Context) {
         )
 
         val matches = mutableListOf<Match>()
-        val phone = ContactsContract.CommonDataKinds.Phone
-
         context.contentResolver.query(
-            phone.CONTENT_URI,
+            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
             arrayOf(
-                phone.DISPLAY_NAME,
-                phone.NUMBER,
-                phone.IS_PRIMARY
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                ContactsContract.CommonDataKinds.Phone.NUMBER,
+                ContactsContract.CommonDataKinds.Phone.IS_PRIMARY
             ),
-            phone.DISPLAY_NAME + " LIKE ?",
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " LIKE ?",
             arrayOf("%$queryName%"),
-            phone.IS_PRIMARY + " DESC"
+            ContactsContract.CommonDataKinds.Phone.IS_PRIMARY + " DESC"
         )?.use { cursor ->
-            val nameIndex = cursor.getColumnIndexOrThrow(phone.DISPLAY_NAME)
-            val numberIndex = cursor.getColumnIndexOrThrow(phone.NUMBER)
-            val primaryIndex = cursor.getColumnIndexOrThrow(phone.IS_PRIMARY)
+            val nameIndex = cursor.getColumnIndexOrThrow(
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME
+            )
+            val numberIndex = cursor.getColumnIndexOrThrow(
+                ContactsContract.CommonDataKinds.Phone.NUMBER
+            )
+            val primaryIndex = cursor.getColumnIndexOrThrow(
+                ContactsContract.CommonDataKinds.Phone.IS_PRIMARY
+            )
 
             while (cursor.moveToNext()) {
                 val displayName = cursor.getString(nameIndex).orEmpty().trim()
