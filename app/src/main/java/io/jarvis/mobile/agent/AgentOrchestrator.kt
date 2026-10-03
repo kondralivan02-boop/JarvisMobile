@@ -40,13 +40,46 @@ class AgentOrchestrator(
                 }
             }
 
-            val raw = client.askForActionPlan(
-                accessToken = session.accessToken,
-                model = model,
-                userText = requestText,
-                screenSummary = engine.screenSummary(),
-                conversation = conversation
-            )
+            val screenSummary = engine.screenSummary()
+            val screenImage = if (
+                engine.shouldUseVision(
+                    screenSummary,
+                    previousResult
+                )
+            ) {
+                engine.captureVisionFrame()
+            } else {
+                null
+            }
+
+            val raw = if (screenImage != null) {
+                runCatching {
+                    client.askForActionPlan(
+                        accessToken = session.accessToken,
+                        model = model,
+                        userText = requestText,
+                        screenSummary = screenSummary,
+                        conversation = conversation,
+                        screenImageJpegBase64 = screenImage
+                    )
+                }.getOrElse {
+                    client.askForActionPlan(
+                        accessToken = session.accessToken,
+                        model = model,
+                        userText = requestText,
+                        screenSummary = screenSummary,
+                        conversation = conversation
+                    )
+                }
+            } else {
+                client.askForActionPlan(
+                    accessToken = session.accessToken,
+                    model = model,
+                    userText = requestText,
+                    screenSummary = screenSummary,
+                    conversation = conversation
+                )
+            }
             val root = JSONObject(raw)
             finalReply = root.optString("reply", finalReply)
             val actions = root.optJSONArray("actions")
