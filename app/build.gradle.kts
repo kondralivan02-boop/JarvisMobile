@@ -30,12 +30,12 @@ android {
         buildConfigField(
             "String",
             "OWNER_DEVICE_SHA256",
-            "\"${envOrProperty("JARVIS_OWNER_DEVICE_SHA256")}\""
+            "\"${ownerDeviceSha256.lowercase()}\""
         )
         buildConfigField(
             "String",
             "OWNER_ACCOUNT_SHA256",
-            "\"${envOrProperty("JARVIS_OWNER_ACCOUNT_SHA256")}\""
+            "\"${ownerAccountSha256.lowercase()}\""
         )
     }
 
