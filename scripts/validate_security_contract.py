@@ -62,6 +62,11 @@ require(
     "Password fields must be redacted from Accessibility observations",
 )
 require(
+    "override fun onUnbind(" in accessibility
+    and "if (instance === this) instance = null" in accessibility,
+    "Accessibility instance must clear on unbind",
+)
+require(
     "it.isEditable && !it.isPassword" in accessibility,
     "Automatic typing by view ID must reject password fields",
 )
