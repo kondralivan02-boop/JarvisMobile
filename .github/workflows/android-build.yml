@@ -18,6 +18,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Validate build doctor
+        run: python3 scripts/validate_build_doctor.py
+
       - name: Validate action contract
         run: python3 scripts/validate_action_contract.py
 
