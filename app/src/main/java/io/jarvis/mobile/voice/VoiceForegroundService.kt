@@ -335,10 +335,12 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
 
                 val history = conversationStore.asPairs(16)
                 val outcome = orchestrator.run(
-                    fresh,
-                    model,
-                    command,
-                    history
+                    session = fresh,
+                    model = model,
+                    userText = command,
+                    conversation = history,
+                    allowAndroidActions =
+                        ownerGate.canExecuteAndroidActions(fresh)
                 )
                 conversationStore.append("user", command)
                 conversationStore.append("assistant", outcome.reply)
