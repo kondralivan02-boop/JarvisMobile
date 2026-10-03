@@ -126,7 +126,12 @@ class OpenAiClient {
             conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             if (conn.responseCode !in 200..299) {
                 val error = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                error("Responses API HTTP ${conn.responseCode}: $error")
+                val requestId = conn.getHeaderField("x-request-id").orEmpty()
+                error(
+                    "Responses API HTTP ${conn.responseCode}" +
+                        requestId.takeIf { it.isNotBlank() }?.let { " request_id=$it" }.orEmpty() +
+                        ": $error"
+                )
             }
             return readSseText(conn.inputStream.bufferedReader())
         } finally {
@@ -144,12 +149,18 @@ class OpenAiClient {
                 if (data.isBlank() || data == "[DONE]") continue
                 val event = runCatching { JSONObject(data) }.getOrNull() ?: continue
                 when (event.optString("type")) {
-                    "response.output_text.delta" -> out.append(event.optString("delta"))
+                    "response.output_text.delta" ->
+                        out.append(event.optString("delta"))
                     "response.completed" -> {
                         completed = true
                         return@useLines
                     }
-                    "response.failed" -> error(event.toString())
+                    "response.failed" ->
+                        error("OpenAI response.failed: $event")
+                    "response.incomplete" ->
+                        error("OpenAI response.incomplete: $event")
+                    "error" ->
+                        error("OpenAI stream error: $event")
                 }
             }
         }
