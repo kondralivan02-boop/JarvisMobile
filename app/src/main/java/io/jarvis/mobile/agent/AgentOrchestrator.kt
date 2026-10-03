@@ -124,6 +124,10 @@ class AgentOrchestrator(
         "dismiss_notification" -> Action.DismissNotification(o.getString("query"))
         "notification_access_settings" -> Action.NotificationAccessSettings
         "quick_settings" -> Action.QuickSettings
+        "internet_settings" -> Action.InternetSettings
+        "bluetooth_settings" -> Action.BluetoothSettings
+        "display_settings" -> Action.DisplaySettings
+        "sound_settings" -> Action.SoundSettings
         "tap" -> Action.Tap(o.getDouble("x").toFloat(), o.getDouble("y").toFloat())
         "swipe" -> Action.Swipe(
             o.getDouble("fromX").toFloat(),
