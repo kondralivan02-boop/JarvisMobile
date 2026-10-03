@@ -104,11 +104,12 @@ class AgentOrchestrator(
     }
 
     private fun requiresConfirmation(action: Action): Boolean =
-        action is Action.CallNumber || action is Action.CallContact
+        action is Action.CallNumber || action is Action.CallContact || action is Action.DismissNotification
 
     private fun describeForConfirmation(action: Action): String = when (action) {
         is Action.CallContact -> "Позвонить контакту ${action.name}"
         is Action.CallNumber -> "Позвонить по номеру ${action.number}"
+        is Action.DismissNotification -> "Удалить уведомление: ${action.query}"
         else -> "Выполнить действие"
     }
 
@@ -118,6 +119,9 @@ class AgentOrchestrator(
         "back" -> Action.Back
         "recents" -> Action.Recents
         "notifications" -> Action.Notifications
+        "read_notifications" -> Action.ReadNotifications
+        "dismiss_notification" -> Action.DismissNotification(o.getString("query"))
+        "notification_access_settings" -> Action.NotificationAccessSettings
         "quick_settings" -> Action.QuickSettings
         "tap" -> Action.Tap(o.getDouble("x").toFloat(), o.getDouble("y").toFloat())
         "swipe" -> Action.Swipe(
