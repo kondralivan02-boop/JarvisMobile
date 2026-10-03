@@ -60,9 +60,10 @@ class AgentOrchestrator(
     }
 
     private fun requiresConfirmation(action: Action): Boolean =
-        action is Action.CallNumber
+        action is Action.CallNumber || action is Action.CallContact
 
     private fun describeForConfirmation(action: Action): String = when (action) {
+        is Action.CallContact -> "Позвонить контакту ${action.name}"
         is Action.CallNumber -> "Позвонить по номеру ${action.number}"
         else -> "Выполнить действие"
     }
@@ -88,6 +89,7 @@ class AgentOrchestrator(
         "media_play_pause" -> Action.MediaPlayPause
         "media_next" -> Action.MediaNext
         "media_previous" -> Action.MediaPrevious
+        "call_contact" -> Action.CallContact(o.getString("name"))
         "call_number" -> Action.CallNumber(o.getString("number"))
         else -> null
     }
