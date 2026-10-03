@@ -125,3 +125,15 @@ Repository stabilization after that session:
 - commit `99b71e90b55f18ea1c1dfecdd4447b8f4f21ad95` made the local bootstrap helper preserve the Gradle failure log at `build-logs/bootstrap-last.log` while keeping the real Gradle exit status.
 
 Current next step: run `bash scripts/build_bootstrap_local.sh` in a working Android build environment, inspect the preserved log, and fix only the confirmed failure.
+
+## Bootstrap build hardening — 2026-10-04
+
+Additional build-only stabilization is now committed without adding product features:
+
+- `7a05763384fd69444d5c5c12cde9146b0bb26876`: local build now requires a full JDK 17 compiler, Codespaces SDK download retries transient failures more aggressively, and CI preserves the bootstrap Gradle log as an artifact whenever a runner executes;
+- `37d9c59e4d3c32dde943554e01f94f8a1abac047`: added `scripts/verify_bootstrap_apk.sh`; after a successful assemble it verifies the APK signature and the merged bootstrap manifest contract with `apksigner` and `apkanalyzer` before upload;
+- `f2c8acbedfccb5807686925838a0492520c0ddca`: local build now checks both Java runtime 17 and `javac 17`, and CI explicitly preserves Gradle pipeline failure status through `pipefail`.
+
+The post-build verifier checks the bootstrap application ID, version, min/target SDK, absence of permissions/services/providers, a single MainActivity, signature validity, and checksum.
+
+No successful APK is claimed. The next real build still must reproduce or clear the last `:bootstrap:assembleDebug` failure.

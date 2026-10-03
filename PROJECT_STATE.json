@@ -35,7 +35,6 @@
   },
   "build_status": {
     "apk_built": false,
-    "android_compiler_has_run": false,
     "bootstrap_module_present": true,
     "github_actions_external_blocker": "jobs fail before first step; steps=null",
     "codespaces_devcontainer_present": true,
@@ -55,7 +54,11 @@
     "last_bootstrap_failure_reason": "Not recovered: prior temporary Gradle log is unavailable in the current chat environment",
     "prior_work_session_sdk_ready": true,
     "prior_work_session_javac_verified": true,
-    "persistent_local_gradle_log": "build-logs/bootstrap-last.log"
+    "persistent_local_gradle_log": "build-logs/bootstrap-last.log",
+    "bootstrap_gradle_tasks_executed": true,
+    "bootstrap_java_compile_completion_confirmed": false,
+    "apk_postbuild_verifier": "scripts/verify_bootstrap_apk.sh",
+    "ci_bootstrap_log_artifact": "JarvisMobile-bootstrap-gradle-log"
   },
   "contracts": {
     "action_classes": 42,
@@ -98,8 +101,12 @@
     "local_bootstrap_runs_build_doctor_first": true,
     "build_doctor_checks_manifest_components": true,
     "android_platform_package_corrected": true,
-    "bootstrap_gradle_log_preserved": true
+    "bootstrap_gradle_log_preserved": true,
+    "full_jdk17_runtime_compiler_preflight": true,
+    "sdk_download_transient_retry": true,
+    "ci_gradle_pipefail_explicit": true,
+    "bootstrap_apk_signature_manifest_verifier": true
   },
   "last_updated": "2026-10-04",
-  "state_based_on_head": "99b71e90b55f18ea1c1dfecdd4447b8f4f21ad95"
+  "state_based_on_head": "f2c8acbedfccb5807686925838a0492520c0ddca"
 }

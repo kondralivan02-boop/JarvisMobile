@@ -952,3 +952,18 @@ This section supersedes older build-status statements where they conflict.
 - Persistent local Gradle failure logging committed as `99b71e90b55f18ea1c1dfecdd4447b8f4f21ad95`; next local run writes `build-logs/bootstrap-last.log`.
 - GitHub Actions runner issue remains separate: latest known run `37151529021` failed before Checkout.
 - No successful bootstrap APK or device install is claimed yet.
+
+
+---
+
+## 34. Bootstrap build hardening after Work handoff
+
+Current build-preparation changes after the recovered Work status:
+
+- `7a05763384fd69444d5c5c12cde9146b0bb26876` — full JDK 17 compiler preflight, stronger transient SDK-download retries, CI Gradle-log artifact;
+- `37d9c59e4d3c32dde943554e01f94f8a1abac047` — post-assemble bootstrap APK verifier using official Android SDK tools `apksigner` and `apkanalyzer`;
+- `f2c8acbedfccb5807686925838a0492520c0ddca` — Java runtime 17 verification and explicit CI pipefail for truthful Gradle exit status.
+
+The verifier rejects a produced bootstrap APK if its signature fails, application ID/version/SDK contract changes, permissions appear, services/providers appear, or the single MainActivity contract is broken.
+
+No new GitHub Actions run was created by these branch commits because branch push runs remain disabled. No successful APK or device install is claimed.
