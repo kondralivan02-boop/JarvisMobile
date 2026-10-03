@@ -39,24 +39,48 @@ class OpenAiClient {
         model: String,
         userText: String,
         screenSummary: String,
-        conversation: List<Pair<String, String>> = emptyList()
+        conversation: List<Pair<String, String>> = emptyList(),
+        screenImageJpegBase64: String? = null
     ): String {
         val input = JSONArray()
         conversation.takeLast(8).forEach { (role, text) ->
             input.put(JSONObject().put("role", role).put("content", text))
         }
+        val userPrompt = buildString {
+            append(userText)
+            append("\n\nDEVICE_LOCAL_TIME: ")
+            append(ZonedDateTime.now().toString())
+            if (screenSummary.isNotBlank()) {
+                append("\n\nCURRENT_ANDROID_SCREEN:\n")
+                append(screenSummary.take(12_000))
+            }
+        }
+
+        val userContent = JSONArray()
+            .put(
+                JSONObject()
+                    .put("type", "input_text")
+                    .put("text", userPrompt)
+            )
+
+        screenImageJpegBase64
+            ?.takeIf { it.isNotBlank() }
+            ?.let { image ->
+                userContent.put(
+                    JSONObject()
+                        .put("type", "input_image")
+                        .put(
+                            "image_url",
+                            "data:image/jpeg;base64," + image
+                        )
+                        .put("detail", "auto")
+                )
+            }
+
         input.put(
             JSONObject()
                 .put("role", "user")
-                .put("content", buildString {
-                    append(userText)
-                    append("\n\nDEVICE_LOCAL_TIME: ")
-                    append(ZonedDateTime.now().toString())
-                    if (screenSummary.isNotBlank()) {
-                        append("\n\nCURRENT_ANDROID_SCREEN:\n")
-                        append(screenSummary.take(12_000))
-                    }
-                })
+                .put("content", userContent)
         )
 
         val body = JSONObject()
@@ -224,7 +248,7 @@ class OpenAiClient {
 You are the decision engine for an Android assistant. Return ONLY one compact JSON object, no markdown.
 Schema:
 {"reply":"short spoken reply","actions":[...]}.
-Return at most ONE Android action per response. The app will execute it, observe the screen again, and ask you to continue if needed.
+Return at most ONE Android action per response. The app will execute it, observe the screen again, and ask you to continue if needed. A screen image may be attached only when Accessibility data is insufficient; use it together with CURRENT_ANDROID_SCREEN when present.
 Allowed actions:
 {"type":"open_app","app":"name"}
 {"type":"home"}
