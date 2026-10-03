@@ -122,8 +122,17 @@ class AgentOrchestrator(
             if (!allowAndroidActions) {
                 results += "ACTIONS_DISABLED: enrollment build"
                 return Outcome(
-                    reply = finalReply.ifBlank {
-                        "Android actions are disabled in this enrollment build"
+                    reply = buildString {
+                        finalReply
+                            .takeIf { it.isNotBlank() }
+                            ?.let {
+                                append(it)
+                                append(". ")
+                            }
+                        append(
+                            "Android action was not executed: " +
+                                "this enrollment build keeps device control disabled"
+                        )
                     },
                     results = results
                 )

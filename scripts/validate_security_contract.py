@@ -125,6 +125,10 @@ require(
     "AgentOrchestrator must refuse Android actions in enrollment mode",
 )
 require(
+    "Android action was not executed" in orchestrator,
+    "Enrollment refusal must explicitly say the Android action was not executed",
+)
+require(
     "requireAssistantAccess(s)" in main_activity,
     "Text mode must use assistant-access guard instead of full owner-action guard",
 )
