@@ -89,32 +89,73 @@ class AttachmentReader(private val context: Context) {
     ): Attachment.Image {
         val resolver = context.contentResolver
 
-        val bitmap = resolver
-            .openInputStream(uri)
-            ?.use { input ->
-                BitmapFactory.decodeStream(input)
-            }
-            ?: error("Cannot decode selected image")
+        val bounds = BitmapFactory.Options().apply {
+            inJustDecodeBounds = true
+        }
+
+        resolver.openInputStream(uri)?.use { input ->
+            BitmapFactory.decodeStream(
+                input,
+                null,
+                bounds
+            )
+        } ?: error("Cannot open selected image")
 
         require(
-            bitmap.width > 0 &&
-                bitmap.height > 0
+            bounds.outWidth > 0 &&
+                bounds.outHeight > 0
         ) {
             "Selected image has invalid dimensions"
         }
 
-        val scaled = if (
-            bitmap.width > MAX_IMAGE_WIDTH
+        var sampleSize = 1
+        while (
+            bounds.outWidth / sampleSize >
+                MAX_DECODE_DIMENSION ||
+            bounds.outHeight / sampleSize >
+                MAX_DECODE_DIMENSION
         ) {
+            sampleSize *= 2
+        }
+
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = sampleSize
+        }
+
+        val bitmap = resolver
+            .openInputStream(uri)
+            ?.use { input ->
+                BitmapFactory.decodeStream(
+                    input,
+                    null,
+                    options
+                )
+            }
+            ?: error("Cannot decode selected image")
+
+        val largest = maxOf(
+            bitmap.width,
+            bitmap.height
+        )
+
+        val scaled = if (
+            largest > MAX_IMAGE_DIMENSION
+        ) {
+            val ratio =
+                MAX_IMAGE_DIMENSION.toDouble() /
+                    largest.toDouble()
+
+            val targetWidth = (
+                bitmap.width * ratio
+                ).toInt().coerceAtLeast(1)
+
             val targetHeight = (
-                bitmap.height.toLong() *
-                    MAX_IMAGE_WIDTH /
-                    bitmap.width
+                bitmap.height * ratio
                 ).toInt().coerceAtLeast(1)
 
             Bitmap.createScaledBitmap(
                 bitmap,
-                MAX_IMAGE_WIDTH,
+                targetWidth,
                 targetHeight,
                 true
             )
@@ -137,7 +178,10 @@ class AttachmentReader(private val context: Context) {
                 bytes.size <= MAX_IMAGE_BYTES
             ) {
                 "Processed image is larger than " +
-                    (MAX_IMAGE_BYTES / (1024 * 1024)) +
+                    (
+                        MAX_IMAGE_BYTES /
+                            (1024 * 1024)
+                        ) +
                     " MB"
             }
 
@@ -223,7 +267,8 @@ class AttachmentReader(private val context: Context) {
             768 * 1024
         private const val MAX_IMAGE_BYTES =
             6 * 1024 * 1024
-        private const val MAX_IMAGE_WIDTH = 1600
+        private const val MAX_DECODE_DIMENSION = 2048
+        private const val MAX_IMAGE_DIMENSION = 1600
         private const val JPEG_QUALITY = 85
 
         private val TEXT_EXTENSIONS = setOf(
