@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+MAIN = ROOT / "app/src/main/java/io/jarvis/mobile/MainActivity.kt"
+text = MAIN.read_text(encoding="utf-8")
+
+errors = []
+
+def require(ok: bool, message: str) -> None:
+    if not ok:
+        errors.append(message)
+
+require(
+    "HorizontalScrollView" in text,
+    "Top control bar must remain horizontally scrollable",
+)
+require(
+    "logView" not in text,
+    "Legacy monolithic logView must not return",
+)
+require(
+    "messageContainer" in text
+    and "conversationScroll" in text,
+    "Conversation must use a scrollable message container",
+)
+for kind in ("USER", "ASSISTANT", "SYSTEM"):
+    require(
+        kind in text,
+        "Missing message presentation kind: " + kind,
+    )
+require(
+    'button("＋")' in text
+    and 'button("🎙")' in text
+    and 'button("↑")' in text,
+    "Bottom composer must keep file, microphone and send controls",
+)
+require(
+    "conversationStore.clear()" in text,
+    "New conversation must clear local history",
+)
+require(
+    "pendingConfirmation = null" in text
+    and "pendingAttachment = null" in text,
+    "New conversation must clear pending action and attachment state",
+)
+require(
+    'button("Новый чат")' in text,
+    "New conversation control is missing",
+)
+
+if errors:
+    print("\n".join(errors), file=sys.stderr)
+    raise SystemExit(1)
+
+print("UI contract OK")
