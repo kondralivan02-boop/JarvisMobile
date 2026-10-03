@@ -79,6 +79,17 @@ require(
     and "fun describeViewId(" in accessibility,
     "View-ID safety must inspect the visible target and its labels",
 )
+require(
+    "targetDescriptor.isBlank()" in policy
+    and "нераспознанную область" in policy,
+    "Unknown raw taps must require confirmation",
+)
+require(
+    "is Action.Swipe" in policy
+    and "dx > dy" in policy
+    and "горизонтальный жест" in policy,
+    "Horizontal raw swipes must require confirmation",
+)
 for action_name in (
     "CallContact",
     "CallNumber",
@@ -86,6 +97,7 @@ for action_name in (
     "ClickText",
     "ClickViewId",
     "Tap",
+    "Swipe",
 ):
     require(
         f"Action.{action_name}" in policy,

@@ -25,7 +25,21 @@ object ActionSafetyPolicy {
                 riskyClickDescription(action.viewId)
 
             is Action.Tap ->
-                riskyClickDescription(targetDescriptor)
+                if (targetDescriptor.isBlank()) {
+                    "Подтвердить нажатие по координатам на нераспознанную область"
+                } else {
+                    riskyClickDescription(targetDescriptor)
+                }
+
+            is Action.Swipe -> {
+                val dx = kotlin.math.abs(action.toX - action.fromX)
+                val dy = kotlin.math.abs(action.toY - action.fromY)
+                if (dx > dy) {
+                    "Подтвердить горизонтальный жест по координатам"
+                } else {
+                    null
+                }
+            }
 
             else -> null
         }
