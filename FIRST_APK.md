@@ -44,6 +44,21 @@ The expected first artifact is:
 bootstrap/build/outputs/apk/debug/bootstrap-debug.apk
 ```
 
+## Static pre-build audit
+
+Current stabilization audit status: PASS.
+
+- Action contract: 42 Action classes / 42 parser types / 42 strict-schema types.
+- Security contract: password redaction, risky-click confirmation, foreground-service declarations, single MediaProjection VirtualDisplay, enrollment action lock all verified.
+- Attachment contract: SAF-only access, no broad storage permission, text/image/PDF bounds verified.
+- UI contract: mobile message layout, composer controls and local New Chat state verified.
+- Build doctor: Gradle 9.6 wrapper/distribution checksums, bootstrap module, wrapper-based build order verified.
+- Fixed a Kotlin/Java interop compile risk in ContactResolver by using direct ContactsContract.CommonDataKinds.Phone static members.
+- Enrollment builds now allow ChatGPT text/voice smoke testing while Android actions remain disabled until owner-lock.
+- Voice command timeout and MediaProjection setSurface stabilization fixes are included.
+
+No Android compiler log exists yet because GitHub-hosted jobs still fail before their first step and the current local environment cannot obtain the Android SDK.
+
 ## Freeze rule
 
 Until the first APK is installed and launched, do not add new product features
