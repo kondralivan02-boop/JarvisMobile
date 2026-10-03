@@ -161,6 +161,10 @@ class OpenAiClient {
         add("type_text", "text" to "string")
         add("set_volume", "percent" to "integer")
         add("set_flashlight", "enabled" to "boolean")
+        add("set_alarm", "hour" to "integer", "minute" to "integer", "message" to "string")
+        add("set_timer", "seconds" to "integer", "message" to "string")
+        add("show_alarms")
+        add("show_timers")
         add("media_play_pause")
         add("media_next")
         add("media_previous")
@@ -214,6 +218,10 @@ Allowed actions:
 {"type":"type_text","text":"text"}
 {"type":"set_volume","percent":50}
 {"type":"set_flashlight","enabled":true}
+{"type":"set_alarm","hour":7,"minute":30,"message":"Подъём"}
+{"type":"set_timer","seconds":300,"message":"Чай"}
+{"type":"show_alarms"}
+{"type":"show_timers"}
 {"type":"media_play_pause"}
 {"type":"media_next"}
 {"type":"media_previous"}
