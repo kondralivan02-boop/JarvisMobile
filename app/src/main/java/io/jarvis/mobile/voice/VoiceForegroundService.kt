@@ -267,10 +267,18 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     }
 
     private fun executeCommand(command: String) {
-        val current = session ?: run {
-            speak("Сначала войди в ChatGPT в приложении")
-            return
-        }
+        val current =
+            session
+                ?: auth.existingSession()
+                    ?.also {
+                        session = it
+                    }
+                ?: run {
+                    speak(
+                        "Сначала войди в ChatGPT в приложении"
+                    )
+                    return
+                }
 
         runCatching { ownerGate.requireAuthorized(current) }
             .onFailure {
