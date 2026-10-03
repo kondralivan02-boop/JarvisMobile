@@ -140,6 +140,14 @@ class AgentOrchestrator(
         "set_timer" -> Action.SetTimer(o.getInt("seconds"), o.optString("message", ""))
         "show_alarms" -> Action.ShowAlarms
         "show_timers" -> Action.ShowTimers
+        "open_calendar" -> Action.OpenCalendar
+        "create_calendar_event" -> Action.CreateCalendarEvent(
+            title = o.getString("title"),
+            startLocal = o.getString("startLocal"),
+            durationMinutes = o.getInt("durationMinutes"),
+            location = o.optString("location", ""),
+            description = o.optString("description", "")
+        )
         "media_play_pause" -> Action.MediaPlayPause
         "media_next" -> Action.MediaNext
         "media_previous" -> Action.MediaPrevious
