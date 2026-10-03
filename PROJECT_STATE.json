@@ -78,5 +78,14 @@
     "Do not embed OpenAI API keys",
     "Re-check current official OpenAI auth/API docs before changing endpoints/scopes"
   ],
-  "current_head": "8e2c0b800375827f4096a1cab9dd0e85262579ef"
+  "current_head": "765d16d90d307aa360a221299bd0650c9c61f809",
+  "latest_stabilization": {
+    "loopback_callback_exact_path": true,
+    "loopback_jvm_smoke": "LOOPBACK_CALLBACK_TEST_OK",
+    "enrollment_action_reply_explicit": true,
+    "confirmed_actions_reauthorize_owner": true,
+    "voice_reloads_persisted_session_before_authorization": true,
+    "local_bootstrap_runs_build_doctor_first": true,
+    "build_doctor_checks_manifest_components": true
+  }
 }

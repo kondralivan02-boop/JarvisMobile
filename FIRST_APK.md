@@ -89,6 +89,16 @@ Verified on working branch at commit `88938af64895`:
 - Direct Android SDK download remains blocked in the current chat container; no SDK is present in system packages or local caches.
 - GitHub Actions runner remains an external blocker when jobs fail before their first step.
 
+
+## Latest stabilization fixes
+
+- OAuth loopback callback now accepts only `GET /auth/callback`; JVM smoke test passed with `LOOPBACK_CALLBACK_TEST_OK`.
+- Enrollment mode now explicitly tells the user when an Android action was not executed.
+- Confirmed risky Android actions re-check owner authorization at confirmation time.
+- Voice mode reloads the persisted ChatGPT session before command/confirmation authorization, preventing stale-session control.
+- Local bootstrap build runs Build Doctor before Gradle.
+- Build Doctor now parses the app manifest and verifies required component source files.
+
 ## Freeze rule
 
 Until the first APK is installed and launched, do not add new product features

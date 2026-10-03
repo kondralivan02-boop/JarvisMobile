@@ -920,3 +920,19 @@ If this document conflicts with the actual code:
 3. this document explains intent/history;
 4. verify changing external APIs from official current documentation.
 
+
+
+## Post-handoff stabilization
+
+Current working HEAD at this update: `765d16d90d307aa360a221299bd0650c9c61f809`.
+
+Additional verified fixes after the original handoff:
+
+- exact OAuth loopback callback path enforcement;
+- JVM loopback smoke test passed;
+- explicit enrollment action refusal text;
+- owner re-authorization for confirmed Android actions;
+- persisted voice-session reload before authorization;
+- Build Doctor manifest-component checks;
+- local bootstrap path runs Build Doctor first;
+- fresh GitHub Actions probe `37151529021` still failed before any step with no artifacts.
