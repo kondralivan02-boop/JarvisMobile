@@ -73,8 +73,8 @@ class AgentOrchestrator(
                     results = results
                 )
 
-            if (requiresConfirmation(action)) {
-                val confirmation = describeForConfirmation(action)
+            val confirmation = engine.confirmationText(action)
+            if (confirmation != null) {
                 results += "CONFIRMATION_REQUIRED: " + confirmation
                 return Outcome(
                     reply = finalReply,
@@ -107,16 +107,6 @@ class AgentOrchestrator(
             reply = finalReply.ifBlank { "Остановился после максимального числа шагов" },
             results = results
         )
-    }
-
-    private fun requiresConfirmation(action: Action): Boolean =
-        action is Action.CallNumber || action is Action.CallContact || action is Action.DismissNotification
-
-    private fun describeForConfirmation(action: Action): String = when (action) {
-        is Action.CallContact -> "Позвонить контакту ${action.name}"
-        is Action.CallNumber -> "Позвонить по номеру ${action.number}"
-        is Action.DismissNotification -> "Удалить уведомление: ${action.query}"
-        else -> "Выполнить действие"
     }
 
     private fun parseAction(o: JSONObject): Action? = when (o.optString("type")) {
