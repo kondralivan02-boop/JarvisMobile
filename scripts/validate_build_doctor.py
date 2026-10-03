@@ -319,6 +319,11 @@ require(
     ":bootstrap:assembleDebug" in local_bootstrap_text,
     "Local build script must build the bootstrap APK",
 )
+require(
+    "bootstrap-last.log" in local_bootstrap_text
+    and "PIPESTATUS[0]" in local_bootstrap_text,
+    "Local bootstrap build must preserve the Gradle failure log and exit status",
+)
 
 if errors:
     print("\n".join(errors), file=sys.stderr)

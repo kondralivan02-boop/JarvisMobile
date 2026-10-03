@@ -24,7 +24,19 @@ test -f "$SDK_ROOT/platforms/android-37.0/android.jar"
 test -d "$SDK_ROOT/build-tools/36.0.0"
 
 echo "== Bootstrap compile =="
-./gradlew --no-daemon --stacktrace :bootstrap:assembleDebug
+LOG_DIR="${JARVIS_BUILD_LOG_DIR:-build-logs}"
+mkdir -p "$LOG_DIR"
+LOG="$LOG_DIR/bootstrap-last.log"
+
+set +e
+./gradlew --no-daemon --stacktrace :bootstrap:assembleDebug 2>&1 | tee "$LOG"
+GRADLE_STATUS=${PIPESTATUS[0]}
+set -e
+
+if (( GRADLE_STATUS != 0 )); then
+  echo "Bootstrap build failed; full Gradle log: $LOG" >&2
+  exit "$GRADLE_STATUS"
+fi
 
 APK="bootstrap/build/outputs/apk/debug/bootstrap-debug.apk"
 test -f "$APK"
