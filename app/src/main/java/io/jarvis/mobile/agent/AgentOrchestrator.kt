@@ -157,6 +157,8 @@ class AgentOrchestrator(
         "media_play_pause" -> Action.MediaPlayPause
         "media_next" -> Action.MediaNext
         "media_previous" -> Action.MediaPrevious
+        "compose_sms_contact" -> Action.ComposeSmsContact(o.getString("name"), o.getString("text"))
+        "compose_sms_number" -> Action.ComposeSmsNumber(o.getString("number"), o.getString("text"))
         "call_contact" -> Action.CallContact(o.getString("name"))
         "call_number" -> Action.CallNumber(o.getString("number"))
         else -> null
