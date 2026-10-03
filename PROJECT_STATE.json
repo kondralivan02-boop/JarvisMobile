@@ -1,0 +1,71 @@
+{
+  "project": "JarvisMobile",
+  "repository": "kondralivan02-boop/JarvisMobile",
+  "handoff_date": "2026-10-03",
+  "source_state_head_before_handoff": "c7031681d85e6524de0881cc42e038be1c4b95af",
+  "working_branch": "stabilize/first-apk",
+  "default_branch": "main",
+  "current_milestone": "first_installable_apk",
+  "freeze_new_features": true,
+  "app": {
+    "namespace": "io.jarvis.mobile",
+    "application_id": "io.jarvis.mobile",
+    "version_code": 7,
+    "version_name": "0.7.0-dev",
+    "min_sdk": 26,
+    "target_sdk": 37,
+    "compile_sdk": 37
+  },
+  "target_device": {
+    "model": "Samsung Galaxy A52 SM-A525F",
+    "android": 14,
+    "one_ui": "6.1",
+    "ram_gb": 4,
+    "ram_plus": "off"
+  },
+  "toolchain": {
+    "agp": "9.4.1",
+    "gradle": "9.6.0",
+    "jdk": 17,
+    "build_tools": "36.0.0",
+    "wrapper_jar_sha256": "497c8c2a7e5031f6aa847f88104aa80a93532ec32ee17bdb8d1d2f67a194a9c7",
+    "gradle_bin_sha256": "bbaeb2fef8710818cf0e261201dab964c572f92b942812df0c3620d62a529a01"
+  },
+  "build_status": {
+    "apk_built": false,
+    "android_compiler_has_run": false,
+    "bootstrap_module_present": true,
+    "github_actions_external_blocker": "jobs fail before first step; steps=null",
+    "codespaces_devcontainer_present": true
+  },
+  "contracts": {
+    "action_classes": 42,
+    "parser_types": 42,
+    "strict_schema_types": 42,
+    "action_contract": "pass_static",
+    "security_contract": "pass_static",
+    "attachment_contract": "pass_static",
+    "ui_contract": "pass_static",
+    "build_doctor": "pass_static"
+  },
+  "next_steps": [
+    "Build :bootstrap:assembleDebug",
+    "Install bootstrap-debug.apk on SM-A525F",
+    "Verify bootstrap launch",
+    "Build :app:assembleDebug",
+    "Fix real compiler errors only",
+    "Install full enrollment APK",
+    "Smoke-test OpenAI sign-in/model/text/voice with Android actions disabled",
+    "Create fresh persistent signing identity before enrollment-to-locked update chain",
+    "Configure owner device/account hashes",
+    "Install owner-locked build as update",
+    "Resume feature work only after first APK milestone passes"
+  ],
+  "critical_warnings": [
+    "Do not reuse previously exposed signing key; treat it as permanently compromised",
+    "Do not add product features before first APK",
+    "Do not claim Android compilation succeeded until a real assembleDebug succeeds",
+    "Do not embed OpenAI API keys",
+    "Re-check current official OpenAI auth/API docs before changing endpoints/scopes"
+  ]
+}

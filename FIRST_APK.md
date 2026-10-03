@@ -1,5 +1,7 @@
 # First APK stabilization
 
+For migration/continuation context, read `CODEX_HANDOFF.md` and `PROJECT_STATE.json` first.
+
 This branch is intentionally build-first.
 
 ## Goal
