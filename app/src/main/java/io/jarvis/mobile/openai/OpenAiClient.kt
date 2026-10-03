@@ -43,7 +43,7 @@ class OpenAiClient {
         screenImageJpegBase64: String? = null,
         attachmentName: String? = null,
         attachmentText: String? = null,
-        attachmentImageDataUrl: String? = null
+        attachmentImageDataUrls: List<String> = emptyList()
     ): String {
         val input = JSONArray()
         conversation.takeLast(8).forEach { (role, text) ->
@@ -88,9 +88,10 @@ class OpenAiClient {
                 )
             }
 
-        attachmentImageDataUrl
-            ?.takeIf { it.isNotBlank() }
-            ?.let { imageUrl ->
+        attachmentImageDataUrls
+            .take(MAX_ATTACHMENT_IMAGES)
+            .filter { it.isNotBlank() }
+            .forEach { imageUrl ->
                 userContent.put(
                     JSONObject()
                         .put("type", "input_image")
@@ -270,6 +271,7 @@ class OpenAiClient {
 
     companion object {
         private const val MAX_ATTACHMENT_TEXT_CHARS = 300_000
+        private const val MAX_ATTACHMENT_IMAGES = 4
 
         private const val ACTION_INSTRUCTIONS = """
 You are the decision engine for an Android assistant. Return ONLY one compact JSON object, no markdown.
