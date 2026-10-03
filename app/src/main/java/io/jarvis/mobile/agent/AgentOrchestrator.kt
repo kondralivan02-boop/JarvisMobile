@@ -8,7 +8,14 @@ class AgentOrchestrator(
     private val engine: ActionEngine,
     private val client: OpenAiClient = OpenAiClient()
 ) {
-    data class Outcome(val reply: String, val results: List<String>)
+    data class Outcome(
+        val reply: String,
+        val results: List<String>,
+        val pendingConfirmation: Action? = null,
+        val confirmationText: String? = null
+    )
+
+    fun executeConfirmed(action: Action): Result<String> = engine.execute(action)
 
     fun run(session: OpenAiSession, model: String, userText: String): Outcome {
         val raw = client.askForActionPlan(
@@ -21,18 +28,43 @@ class AgentOrchestrator(
         val reply = root.optString("reply", "")
         val actions = root.optJSONArray("actions")
         val results = mutableListOf<String>()
+        var pendingConfirmation: Action? = null
+        var confirmationText: String? = null
 
         if (actions != null) {
             for (i in 0 until actions.length()) {
                 val obj = actions.optJSONObject(i) ?: continue
                 val action = parseAction(obj) ?: continue
-                results += engine.execute(action).fold(
-                    onSuccess = { it },
-                    onFailure = { "ERROR: ${it.message}" }
-                )
+                if (requiresConfirmation(action)) {
+                    if (pendingConfirmation == null) {
+                        pendingConfirmation = action
+                        confirmationText = describeForConfirmation(action)
+                        results += "CONFIRMATION_REQUIRED: $confirmationText"
+                    } else {
+                        results += "SKIPPED: another confirmation is already pending"
+                    }
+                } else {
+                    results += engine.execute(action).fold(
+                        onSuccess = { it },
+                        onFailure = { "ERROR: ${it.message}" }
+                    )
+                }
             }
         }
-        return Outcome(reply = reply, results = results)
+        return Outcome(
+            reply = reply,
+            results = results,
+            pendingConfirmation = pendingConfirmation,
+            confirmationText = confirmationText
+        )
+    }
+
+    private fun requiresConfirmation(action: Action): Boolean =
+        action is Action.CallNumber
+
+    private fun describeForConfirmation(action: Action): String = when (action) {
+        is Action.CallNumber -> "Позвонить по номеру ${action.number}"
+        else -> "Выполнить действие"
     }
 
     private fun parseAction(o: JSONObject): Action? = when (o.optString("type")) {
