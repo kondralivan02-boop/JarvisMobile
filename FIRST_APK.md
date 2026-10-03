@@ -61,6 +61,19 @@ Current stabilization audit status: PASS.
 
 No Android compiler log exists yet because GitHub-hosted jobs still fail before their first step and the current local environment cannot obtain the Android SDK.
 
+## Latest build-path verification
+
+Verified on working branch at commit `88938af64895`:
+
+- Gradle wrapper SHA-256 matches the pinned official value.
+- Gradle 9.6 distribution checksum remains pinned.
+- AGP 9.4.1 / built-in Kotlin invariants are enforced.
+- devcontainer JSON is now parsed by Build Doctor instead of checked only as raw text.
+- `.devcontainer/setup-android.sh` and `scripts/build_bootstrap_local.sh` are syntax-checked with `bash -n` by Build Doctor.
+- SDK path fallback is self-contained in the local bootstrap script.
+- Direct Android SDK download remains blocked in the current chat container; no SDK is present in system packages or local caches.
+- GitHub Actions runner remains an external blocker when jobs fail before their first step.
+
 ## Freeze rule
 
 Until the first APK is installed and launched, do not add new product features
