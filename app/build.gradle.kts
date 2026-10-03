@@ -5,6 +5,17 @@ plugins {
 fun envOrProperty(name: String): String =
     (project.findProperty(name)?.toString() ?: System.getenv(name) ?: "").trim()
 
+val ownerDeviceSha256 = envOrProperty("JARVIS_OWNER_DEVICE_SHA256")
+val ownerAccountSha256 = envOrProperty("JARVIS_OWNER_ACCOUNT_SHA256")
+val sha256Hex = Regex("^[0-9a-fA-F]{64}$")
+
+require(
+    (ownerDeviceSha256.isBlank() && ownerAccountSha256.isBlank()) ||
+        (sha256Hex.matches(ownerDeviceSha256) && sha256Hex.matches(ownerAccountSha256))
+) {
+    "Owner binding must provide either no hashes (enrollment) or both 64-character SHA-256 hex hashes"
+}
+
 android {
     namespace = "io.jarvis.mobile"
     compileSdk = 37
