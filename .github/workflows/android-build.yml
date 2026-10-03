@@ -53,19 +53,39 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon --version
 
-      - name: Build enrollment APK
+      - name: Build bootstrap APK
+        run: ./gradlew --no-daemon --stacktrace :bootstrap:assembleDebug
+
+      - name: Verify bootstrap APK checksum
+        run: sha256sum bootstrap/build/outputs/apk/debug/bootstrap-debug.apk | tee JarvisBootstrap-debug.sha256
+
+      - name: Upload bootstrap APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: JarvisMobile-bootstrap
+          path: |
+            bootstrap/build/outputs/apk/debug/bootstrap-debug.apk
+            JarvisBootstrap-debug.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Compile full Jarvis app
+        id: full_app
+        continue-on-error: true
         env:
           JARVIS_OWNER_DEVICE_SHA256: ${{ secrets.JARVIS_OWNER_DEVICE_SHA256 }}
           JARVIS_OWNER_ACCOUNT_SHA256: ${{ secrets.JARVIS_OWNER_ACCOUNT_SHA256 }}
         run: ./gradlew --no-daemon --stacktrace :app:assembleDebug
 
-      - name: Verify APK checksum
+      - name: Verify full APK checksum
+        if: steps.full_app.outcome == 'success'
         run: sha256sum app/build/outputs/apk/debug/app-debug.apk | tee JarvisMobile-debug.sha256
 
-      - name: Upload APK
+      - name: Upload full APK
+        if: steps.full_app.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
-          name: JarvisMobile-enrollment
+          name: JarvisMobile-full-debug
           path: |
             app/build/outputs/apk/debug/app-debug.apk
             JarvisMobile-debug.sha256

@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "JarvisOpenAIAndroid"
 include(":app")
+include(":bootstrap")
