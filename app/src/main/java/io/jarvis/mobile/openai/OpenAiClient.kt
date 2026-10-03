@@ -115,6 +115,7 @@ class OpenAiClient {
 You are the decision engine for an Android assistant. Return ONLY one compact JSON object, no markdown.
 Schema:
 {"reply":"short spoken reply","actions":[...]}.
+Return at most ONE Android action per response. The app will execute it, observe the screen again, and ask you to continue if needed.
 Allowed actions:
 {"type":"open_app","app":"name"}
 {"type":"home"}
