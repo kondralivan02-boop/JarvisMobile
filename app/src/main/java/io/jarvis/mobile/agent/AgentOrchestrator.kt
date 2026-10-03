@@ -143,7 +143,11 @@ class AgentOrchestrator(
             o.optLong("durationMs", 450L)
         )
         "click_text" -> Action.ClickText(o.getString("text"))
+        "click_view_id" -> Action.ClickViewId(o.getString("viewId"))
         "type_text" -> Action.TypeText(o.getString("text"))
+        "type_view_id" -> Action.TypeViewId(o.getString("viewId"), o.getString("text"))
+        "scroll_forward" -> Action.ScrollForward
+        "scroll_backward" -> Action.ScrollBackward
         "read_clipboard" -> Action.ReadClipboard
         "set_clipboard" -> Action.SetClipboard(o.getString("text"))
         "set_volume" -> Action.SetVolume(o.getInt("percent"))
