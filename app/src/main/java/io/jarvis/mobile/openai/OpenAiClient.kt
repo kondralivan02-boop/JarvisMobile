@@ -40,7 +40,10 @@ class OpenAiClient {
         userText: String,
         screenSummary: String,
         conversation: List<Pair<String, String>> = emptyList(),
-        screenImageJpegBase64: String? = null
+        screenImageJpegBase64: String? = null,
+        attachmentName: String? = null,
+        attachmentText: String? = null,
+        attachmentImageDataUrl: String? = null
     ): String {
         val input = JSONArray()
         conversation.takeLast(8).forEach { (role, text) ->
@@ -53,6 +56,14 @@ class OpenAiClient {
             if (screenSummary.isNotBlank()) {
                 append("\n\nCURRENT_ANDROID_SCREEN:\n")
                 append(screenSummary.take(12_000))
+            }
+            if (!attachmentName.isNullOrBlank()) {
+                append("\n\nUSER_ATTACHMENT_NAME: ")
+                append(attachmentName.take(240))
+            }
+            if (!attachmentText.isNullOrBlank()) {
+                append("\n\nUSER_ATTACHMENT_TEXT:\n")
+                append(attachmentText.take(MAX_ATTACHMENT_TEXT_CHARS))
             }
         }
 
@@ -73,6 +84,17 @@ class OpenAiClient {
                             "image_url",
                             "data:image/jpeg;base64," + image
                         )
+                        .put("detail", "auto")
+                )
+            }
+
+        attachmentImageDataUrl
+            ?.takeIf { it.isNotBlank() }
+            ?.let { imageUrl ->
+                userContent.put(
+                    JSONObject()
+                        .put("type", "input_image")
+                        .put("image_url", imageUrl)
                         .put("detail", "auto")
                 )
             }
@@ -247,6 +269,8 @@ class OpenAiClient {
     }
 
     companion object {
+        private const val MAX_ATTACHMENT_TEXT_CHARS = 300_000
+
         private const val ACTION_INSTRUCTIONS = """
 You are the decision engine for an Android assistant. Return ONLY one compact JSON object, no markdown.
 Schema:
