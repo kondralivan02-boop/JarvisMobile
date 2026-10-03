@@ -57,7 +57,7 @@
 
         <service
             android:name=".accessibility.JarvisAccessibilityService"
-            android:exported="false"
+            android:exported="true"
             android:label="Jarvis Mobile control"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>

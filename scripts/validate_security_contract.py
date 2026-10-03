@@ -90,6 +90,17 @@ require(
     "MediaProjection foreground-service declaration is incomplete",
 )
 require(
+    'android:name=".accessibility.JarvisAccessibilityService"' in manifest
+    and 'android:exported="true"' in manifest
+    and 'android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"' in manifest,
+    "Accessibility service must be system-bindable and protected by BIND_ACCESSIBILITY_SERVICE",
+)
+require(
+    'android:name=".notifications.JarvisNotificationListenerService"' in manifest
+    and 'android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"' in manifest,
+    "Notification listener must remain protected by BIND_NOTIFICATION_LISTENER_SERVICE",
+)
+require(
     "MediaProjection.Callback" in vision
     and "unregisterCallback" in vision,
     "MediaProjection lifecycle callback must be registered and unregistered",
