@@ -1,37 +1,43 @@
 package io.jarvis.mobile.security
 
 import android.content.Context
-import android.provider.Settings
 import io.jarvis.mobile.BuildConfig
 import io.jarvis.mobile.openai.OpenAiSession
 import java.security.MessageDigest
 
-class OwnerGate(private val context: Context) {
+class OwnerGate(context: Context) {
     enum class Mode { ENROLLMENT_ONLY, LOCKED }
 
+    private val deviceIdentity = DeviceIdentity(context)
+
     val mode: Mode
-        get() = if (BuildConfig.OWNER_DEVICE_SHA256.isBlank() || BuildConfig.OWNER_ACCOUNT_SHA256.isBlank()) {
+        get() = if (
+            BuildConfig.OWNER_DEVICE_SHA256.isBlank() ||
+            BuildConfig.OWNER_ACCOUNT_SHA256.isBlank()
+        ) {
             Mode.ENROLLMENT_ONLY
         } else {
             Mode.LOCKED
         }
 
-    fun deviceFingerprint(): String {
-        val androidId = Settings.Secure.getString(
-            context.contentResolver,
-            Settings.Secure.ANDROID_ID
-        ).orEmpty()
-        require(androidId.isNotBlank()) { "ANDROID_ID is unavailable" }
-        return sha256("jarvis-mobile-v1|${context.packageName}|$androidId")
-    }
+    fun deviceFingerprint(): String =
+        deviceIdentity.combinedFingerprint()
 
-    fun accountFingerprint(session: OpenAiSession): String = sha256(session.subject)
+    fun deviceKeyFingerprint(): String =
+        deviceIdentity.publicKeyFingerprint()
+
+    fun accountFingerprint(session: OpenAiSession): String =
+        sha256(session.subject)
 
     fun authorizationStatus(session: OpenAiSession?): String {
         if (mode == Mode.ENROLLMENT_ONLY) return "ENROLLMENT_ONLY"
         if (session == null) return "NO_OPENAI_SESSION"
-        if (!constantTimeEquals(deviceFingerprint(), BuildConfig.OWNER_DEVICE_SHA256)) return "DEVICE_MISMATCH"
-        if (!constantTimeEquals(accountFingerprint(session), BuildConfig.OWNER_ACCOUNT_SHA256)) return "ACCOUNT_MISMATCH"
+        if (!constantTimeEquals(deviceFingerprint(), BuildConfig.OWNER_DEVICE_SHA256)) {
+            return "DEVICE_MISMATCH"
+        }
+        if (!constantTimeEquals(accountFingerprint(session), BuildConfig.OWNER_ACCOUNT_SHA256)) {
+            return "ACCOUNT_MISMATCH"
+        }
         return "AUTHORIZED"
     }
 
@@ -39,17 +45,22 @@ class OwnerGate(private val context: Context) {
         val status = authorizationStatus(session)
         require(status == "AUTHORIZED") {
             when (status) {
-                "ENROLLMENT_ONLY" -> "This enrollment build cannot execute Android actions"
-                "DEVICE_MISMATCH" -> "This APK is locked to a different Android device"
-                "ACCOUNT_MISMATCH" -> "This APK is locked to a different ChatGPT account"
-                else -> "Owner authorization failed: $status"
+                "ENROLLMENT_ONLY" ->
+                    "This enrollment build cannot execute Android actions"
+                "DEVICE_MISMATCH" ->
+                    "This APK is locked to a different Android device"
+                "ACCOUNT_MISMATCH" ->
+                    "This APK is locked to a different ChatGPT account"
+                else ->
+                    "Owner authorization failed: $status"
             }
         }
     }
 
-    private fun sha256(value: String): String = MessageDigest.getInstance("SHA-256")
-        .digest(value.toByteArray(Charsets.UTF_8))
-        .joinToString("") { "%02x".format(it) }
+    private fun sha256(value: String): String =
+        MessageDigest.getInstance("SHA-256")
+            .digest(value.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
 
     private fun constantTimeEquals(leftHex: String, rightHex: String): Boolean {
         val left = leftHex.lowercase().toByteArray(Charsets.US_ASCII)
