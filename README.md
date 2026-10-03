@@ -1,6 +1,6 @@
 # Jarvis Mobile — personal Android/OpenAI assistant
 
-Version: 0.5.0-dev
+Version: 0.6.0-dev
 
 Jarvis Mobile is an independent Android assistant prototype. It is **not** the official ChatGPT app and must not be presented as an OpenAI product.
 
@@ -64,6 +64,12 @@ Primary test device:
 - PDF attachments are rendered locally with Android `PdfRenderer` and sent as up to four page images
 - Attachment contents are one-shot and are not persisted into encrypted conversation history
 - Attachment contract validation runs before Android setup in CI
+- Mobile chat layout with separate user/assistant/system message cards and auto-scroll
+- Horizontally scrollable service controls sized for phone screens
+- Bottom composer with file, microphone and send controls
+- Local `Новый чат` clears conversation, pending confirmation and one-shot attachment without signing out
+- Raw-coordinate safety inspection now includes the tapped node plus its ancestor chain
+- UI contract validation runs before Android setup in CI
 
 ## Personal anti-sharing design
 
@@ -99,7 +105,6 @@ GitHub Actions is configured for manual runs and version tags rather than every 
 
 ## Next development block
 
-- Better ChatGPT-like conversation UI
 - Dedicated low-power wake-word engine evaluation (current wake phrase uses Android SpeechRecognizer while Voice mode is active)
 - MediaProjection orientation/resize handling
 - Persistent release signing through GitHub Actions Secrets
