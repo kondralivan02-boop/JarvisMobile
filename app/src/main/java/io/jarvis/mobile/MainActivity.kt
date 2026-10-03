@@ -408,91 +408,240 @@ class MainActivity : Activity() {
     }
 
     private fun send(text: String) {
-        val trimmed = text.trim()
-        if (trimmed.isBlank()) return
-        append("YOU: $trimmed")
+        val typed = text.trim()
+        val attachment = pendingAttachment
+
+        if (
+            typed.isBlank() &&
+            attachment == null
+        ) {
+            return
+        }
+
+        val command = if (typed.isBlank()) {
+            "Проанализируй вложение."
+        } else {
+            typed
+        }
+
+        append("YOU: " + command)
         input.setText("")
+
         val s = session ?: run {
             append("SYSTEM: Connect ChatGPT first")
             return
         }
-        runCatching { ownerGate.requireAuthorized(s) }
-            .onFailure {
-                append("SECURITY: ${it.message}")
-                append("DEVICE FP: ${ownerGate.deviceFingerprint()}")
-                if (s.subject.isNotBlank()) append("ACCOUNT FP: ${ownerGate.accountFingerprint(s)}")
+
+        runCatching {
+            ownerGate.requireAuthorized(s)
+        }
+            .onFailure { error ->
+                append(
+                    "SECURITY: " +
+                        (error.message ?: "unknown")
+                )
+                append(
+                    "DEVICE FP: " +
+                        ownerGate.deviceFingerprint()
+                )
+                if (s.subject.isNotBlank()) {
+                    append(
+                        "ACCOUNT FP: " +
+                            ownerGate.accountFingerprint(s)
+                    )
+                }
                 return
             }
 
-        val normalized = trimmed.lowercase()
+        val normalized = command.lowercase()
         val pending = pendingConfirmation
-        if (pending != null && normalized in CONFIRM_WORDS) {
+
+        if (
+            pending != null &&
+            normalized in CONFIRM_WORDS
+        ) {
             pendingConfirmation = null
             orchestrator.executeConfirmed(pending)
-                .onSuccess {
-                    append("ACTION: $it")
+                .onSuccess { result ->
+                    append("ACTION: " + result)
                     voice.speak("Подтверждено")
                 }
-                .onFailure {
-                    append("ACTION ERROR: ${it.message}")
-                    voice.speak("Не удалось выполнить подтвержденное действие")
+                .onFailure { error ->
+                    append(
+                        "ACTION ERROR: " +
+                            (error.message ?: "unknown")
+                    )
+                    voice.speak(
+                        "Не удалось выполнить подтвержденное действие"
+                    )
                 }
             return
         }
-        if (pending != null && normalized in CANCEL_WORDS) {
+
+        if (
+            pending != null &&
+            normalized in CANCEL_WORDS
+        ) {
             pendingConfirmation = null
             append("SYSTEM: Действие отменено")
             voice.speak("Отменено")
             return
         }
+
         if (pending != null) {
             pendingConfirmation = null
-            append("SYSTEM: Предыдущее ожидавшее подтверждения действие отменено новой командой")
+            append(
+                "SYSTEM: Предыдущее ожидавшее " +
+                    "подтверждения действие отменено " +
+                    "новой командой"
+            )
         }
 
         val model = selectedModel ?: run {
-            append("SYSTEM: Loading account model list…")
+            append(
+                "SYSTEM: Loading account model list…"
+            )
             loadModels(s)
             return
         }
 
+        pendingAttachment = null
+        attachmentStatus.text = "Вложение: нет"
+
         Thread {
             runCatching {
-                val fresh = if (s.expiresAtEpochSeconds <= System.currentTimeMillis() / 1000L + 300L) {
-                    auth.refresh(s).also { session = it }
-                } else s
-                val history = conversationStore.asPairs(16)
+                val fresh = if (
+                    s.expiresAtEpochSeconds <=
+                    System.currentTimeMillis() /
+                        1000L + 300L
+                ) {
+                    auth.refresh(s).also {
+                        session = it
+                    }
+                } else {
+                    s
+                }
+
+                val history =
+                    conversationStore.asPairs(16)
+
+                val attachmentName =
+                    attachment?.name
+
+                val attachmentText =
+                    (
+                        attachment as?
+                            AttachmentReader
+                                .Attachment
+                                .Text
+                        )?.text
+
+                val attachmentImage =
+                    (
+                        attachment as?
+                            AttachmentReader
+                                .Attachment
+                                .Image
+                        )?.dataUrl
+
                 orchestrator.run(
-                    fresh,
-                    model,
-                    trimmed,
-                    history
+                    session = fresh,
+                    model = model,
+                    userText = command,
+                    conversation = history,
+                    attachmentName = attachmentName,
+                    attachmentText = attachmentText,
+                    attachmentImageDataUrl =
+                        attachmentImage
                 )
             }
                 .onSuccess { outcome ->
-                    conversationStore.append("user", trimmed)
-                    conversationStore.append("assistant", outcome.reply)
+                    val storedUser = buildString {
+                        append(command)
+                        if (attachment != null) {
+                            append("\n[Вложение: ")
+                            append(attachment.name)
+                            append(']')
+                        }
+                    }
+
+                    conversationStore.append(
+                        "user",
+                        storedUser
+                    )
+                    conversationStore.append(
+                        "assistant",
+                        outcome.reply
+                    )
+
                     runOnUiThread {
-                        append("AI: ${outcome.reply}")
-                        outcome.results.forEach { append("ACTION: $it") }
-                        pendingConfirmation = outcome.pendingConfirmation
-                        val confirmation = outcome.confirmationText
-                        if (outcome.pendingConfirmation != null && !confirmation.isNullOrBlank()) {
-                            append("CONFIRM: $confirmation")
-                            append("SYSTEM: Скажи «подтверждаю» или «отмена»")
-                            voice.speak(
-                                if (outcome.reply.isBlank()) {
-                                    "$confirmation. Подтвердить?"
-                                } else {
-                                    "${outcome.reply}. $confirmation. Подтвердить?"
-                                }
+                        append(
+                            "AI: " +
+                                outcome.reply
+                        )
+
+                        outcome.results.forEach {
+                            result ->
+                            append(
+                                "ACTION: " +
+                                    result
                             )
+                        }
+
+                        pendingConfirmation =
+                            outcome.pendingConfirmation
+
+                        val confirmation =
+                            outcome.confirmationText
+
+                        if (
+                            outcome.pendingConfirmation !=
+                            null &&
+                            !confirmation.isNullOrBlank()
+                        ) {
+                            append(
+                                "CONFIRM: " +
+                                    confirmation
+                            )
+                            append(
+                                "SYSTEM: Скажи " +
+                                    "«подтверждаю» " +
+                                    "или «отмена»"
+                            )
+
+                            val spoken =
+                                if (
+                                    outcome.reply
+                                        .isBlank()
+                                ) {
+                                    confirmation +
+                                        ". Подтвердить?"
+                                } else {
+                                    outcome.reply +
+                                        ". " +
+                                        confirmation +
+                                        ". Подтвердить?"
+                                }
+
+                            voice.speak(spoken)
                         } else {
-                            voice.speak(outcome.reply)
+                            voice.speak(
+                                outcome.reply
+                            )
                         }
                     }
                 }
-                .onFailure { runOnUiThread { append("ERROR: ${it.message}") } }
+                .onFailure { error ->
+                    runOnUiThread {
+                        append(
+                            "ERROR: " +
+                                (
+                                    error.message
+                                        ?: "unknown"
+                                    )
+                        )
+                    }
+                }
         }.start()
     }
 
