@@ -123,19 +123,30 @@ require(
     and "unregisterCallback" in vision,
     "MediaProjection lifecycle callback must be registered and unregistered",
 )
+screen_consent_pos = main_activity.find("createScreenCaptureIntent()")
+screen_fgs_pos = main_activity.find(
+    "startForegroundService(\n                    serviceIntent"
+)
 require(
-    "createScreenCaptureIntent()" in main_activity
-    and "startForegroundService(" in main_activity,
+    screen_consent_pos >= 0
+    and screen_fgs_pos >= 0
+    and screen_consent_pos < screen_fgs_pos,
     "MediaProjection consent must be requested before starting its foreground service",
 )
+vision_foreground_pos = vision.find('startAsForeground("Screen vision включён")')
+vision_projection_pos = vision.find("startProjection(resultCode, data)")
 require(
-    vision.find('startAsForeground("Screen vision включён")')
-    < vision.find("startProjection(resultCode, data)"),
+    vision_foreground_pos >= 0
+    and vision_projection_pos >= 0
+    and vision_foreground_pos < vision_projection_pos,
     "MediaProjection service must enter foreground before obtaining MediaProjection",
 )
+projection_callback_pos = vision.find("mediaProjection.registerCallback(")
+projection_display_pos = vision.find("mediaProjection.createVirtualDisplay(")
 require(
-    vision.find("mediaProjection.registerCallback(")
-    < vision.find("mediaProjection.createVirtualDisplay("),
+    projection_callback_pos >= 0
+    and projection_display_pos >= 0
+    and projection_callback_pos < projection_display_pos,
     "MediaProjection callback must be registered before createVirtualDisplay",
 )
 require(
