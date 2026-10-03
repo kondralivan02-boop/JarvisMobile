@@ -48,7 +48,7 @@ class MainActivity : Activity() {
         )
         setContentView(buildUi())
         requestRuntimePermissions()
-        append("Jarvis Mobile v0.1")
+        append("Jarvis Mobile ${BuildConfig.VERSION_NAME}")
         append("SECURITY MODE: ${ownerGate.mode}")
         append("DEVICE FP: ${ownerGate.deviceFingerprint()}")
         append(if (session == null) "OpenAI: not connected" else "OpenAI: saved session found")
