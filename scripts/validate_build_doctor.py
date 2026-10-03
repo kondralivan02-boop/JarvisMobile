@@ -152,6 +152,53 @@ for required in (
         "Bootstrap build contract changed unexpectedly: " + required,
     )
 
+bootstrap_manifest_text = (
+    bootstrap_manifest.read_text(encoding="utf-8")
+    if bootstrap_manifest.exists()
+    else ""
+)
+if bootstrap_manifest_text:
+    try:
+        bootstrap_root = ET.parse(bootstrap_manifest).getroot()
+        bootstrap_android_ns = "{http://schemas.android.com/apk/res/android}"
+        bootstrap_application = bootstrap_root.find("application")
+        bootstrap_permissions = bootstrap_root.findall("uses-permission")
+        bootstrap_services = (
+            bootstrap_application.findall("service")
+            if bootstrap_application is not None
+            else []
+        )
+        bootstrap_providers = (
+            bootstrap_application.findall("provider")
+            if bootstrap_application is not None
+            else []
+        )
+        bootstrap_activities = (
+            bootstrap_application.findall("activity")
+            if bootstrap_application is not None
+            else []
+        )
+        require(
+            not bootstrap_permissions,
+            "Bootstrap must not request Android permissions",
+        )
+        require(
+            not bootstrap_services and not bootstrap_providers,
+            "Bootstrap must not declare services or providers",
+        )
+        require(
+            len(bootstrap_activities) == 1
+            and bootstrap_activities[0].attrib.get(
+                bootstrap_android_ns + "name"
+            ) == ".MainActivity"
+            and bootstrap_activities[0].attrib.get(
+                bootstrap_android_ns + "exported"
+            ) == "true",
+            "Bootstrap must expose only its launcher MainActivity",
+        )
+    except ET.ParseError as error:
+        require(False, "Invalid bootstrap AndroidManifest.xml: " + str(error))
+
 workflow_text = workflow.read_text(encoding="utf-8") if workflow.exists() else ""
 require(
     ":bootstrap:assembleDebug" in workflow_text,
