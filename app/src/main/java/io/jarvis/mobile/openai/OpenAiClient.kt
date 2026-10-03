@@ -61,6 +61,7 @@ class OpenAiClient {
             .put("store", false)
             .put("stream", true)
             .put("instructions", ACTION_INSTRUCTIONS)
+            .put("text", JSONObject().put("format", actionPlanFormat()))
             .put("input", input)
             .toString()
 
@@ -109,6 +110,86 @@ class OpenAiClient {
     private fun readBody(conn: HttpURLConnection): String =
         (if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream)
             ?.bufferedReader()?.use { it.readText() }.orEmpty()
+
+    private fun actionPlanFormat(): JSONObject {
+        val variants = JSONArray()
+
+        fun add(type: String, vararg fields: Pair<String, String>) {
+            val properties = JSONObject()
+                .put(
+                    "type",
+                    JSONObject()
+                        .put("type", "string")
+                        .put("enum", JSONArray().put(type))
+                )
+            val required = JSONArray().put("type")
+
+            fields.forEach { (name, jsonType) ->
+                properties.put(name, JSONObject().put("type", jsonType))
+                required.put(name)
+            }
+
+            variants.put(
+                JSONObject()
+                    .put("type", "object")
+                    .put("properties", properties)
+                    .put("required", required)
+                    .put("additionalProperties", false)
+            )
+        }
+
+        add("open_app", "app" to "string")
+        add("home")
+        add("back")
+        add("recents")
+        add("notifications")
+        add("read_notifications")
+        add("open_notification", "query" to "string")
+        add("dismiss_notification", "query" to "string")
+        add("notification_access_settings")
+        add("quick_settings")
+        add("tap", "x" to "number", "y" to "number")
+        add(
+            "swipe",
+            "fromX" to "number",
+            "fromY" to "number",
+            "toX" to "number",
+            "toY" to "number",
+            "durationMs" to "integer"
+        )
+        add("click_text", "text" to "string")
+        add("type_text", "text" to "string")
+        add("set_volume", "percent" to "integer")
+        add("set_flashlight", "enabled" to "boolean")
+        add("media_play_pause")
+        add("media_next")
+        add("media_previous")
+        add("call_contact", "name" to "string")
+        add("call_number", "number" to "string")
+
+        val schema = JSONObject()
+            .put("type", "object")
+            .put(
+                "properties",
+                JSONObject()
+                    .put("reply", JSONObject().put("type", "string"))
+                    .put(
+                        "actions",
+                        JSONObject()
+                            .put("type", "array")
+                            .put("items", JSONObject().put("anyOf", variants))
+                    )
+            )
+            .put("required", JSONArray().put("reply").put("actions"))
+            .put("additionalProperties", false)
+
+        return JSONObject()
+            .put("type", "json_schema")
+            .put("name", "android_action_plan")
+            .put("description", "One safe Android action plan and a short spoken reply")
+            .put("strict", true)
+            .put("schema", schema)
+    }
 
     companion object {
         private const val ACTION_INSTRUCTIONS = """
