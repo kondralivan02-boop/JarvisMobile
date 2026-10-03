@@ -3,6 +3,7 @@ package io.jarvis.mobile.accessibility
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
+import android.graphics.Rect
 import android.os.Bundle
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -53,16 +54,63 @@ class JarvisAccessibilityService : AccessibilityService() {
         return clickNodeOrParent(target)
     }
 
+    fun clickViewId(viewId: String): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val target = root.findAccessibilityNodeInfosByViewId(viewId)
+            .firstOrNull { it.isVisibleToUser }
+            ?: return false
+        return clickNodeOrParent(target)
+    }
+
     fun typeText(text: String): Boolean {
         val root = rootInActiveWindow ?: return false
         val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
-        val args = Bundle().apply {
-            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
-        }
-        return focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        return setNodeText(focused, text)
     }
 
-    fun screenSummary(maxNodes: Int = 120): String {
+    fun typeTextByViewId(viewId: String, text: String): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val target = root.findAccessibilityNodeInfosByViewId(viewId)
+            .firstOrNull { it.isVisibleToUser && it.isEditable }
+            ?: return false
+        return setNodeText(target, text)
+    }
+
+    fun scrollForward(): Boolean =
+        findScrollableNode(rootInActiveWindow)
+            ?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+            ?: false
+
+    fun scrollBackward(): Boolean =
+        findScrollableNode(rootInActiveWindow)
+            ?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
+            ?: false
+
+    private fun setNodeText(node: AccessibilityNodeInfo, text: String): Boolean {
+        val args = Bundle().apply {
+            putCharSequence(
+                AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+                text
+            )
+        }
+        return node.performAction(
+            AccessibilityNodeInfo.ACTION_SET_TEXT,
+            args
+        )
+    }
+
+    private fun findScrollableNode(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+        if (node == null) return null
+        if (node.isVisibleToUser && node.isScrollable) return node
+
+        for (i in 0 until node.childCount) {
+            val found = findScrollableNode(node.getChild(i))
+            if (found != null) return found
+        }
+        return null
+    }
+
+    fun screenSummary(maxNodes: Int = 160): String {
         val root = rootInActiveWindow ?: return ""
         val out = StringBuilder()
         var seen = 0
@@ -72,14 +120,32 @@ class JarvisAccessibilityService : AccessibilityService() {
             seen++
             val text = node.text?.toString()?.trim().orEmpty()
             val desc = node.contentDescription?.toString()?.trim().orEmpty()
-            if (text.isNotEmpty() || desc.isNotEmpty() || node.isClickable || node.isEditable) {
+            val viewId = node.viewIdResourceName.orEmpty()
+            val bounds = Rect().also { node.getBoundsInScreen(it) }
+
+            if (
+                text.isNotEmpty() ||
+                desc.isNotEmpty() ||
+                viewId.isNotEmpty() ||
+                node.isClickable ||
+                node.isEditable ||
+                node.isScrollable
+            ) {
                 out.append(depth)
                     .append('|')
                     .append(node.className ?: "")
-                    .append("|text=").append(text.take(160))
-                    .append("|desc=").append(desc.take(160))
+                    .append("|pkg=").append(node.packageName ?: "")
+                    .append("|id=").append(viewId.take(180))
+                    .append("|text=").append(text.take(180))
+                    .append("|desc=").append(desc.take(180))
+                    .append("|bounds=")
+                    .append(bounds.left).append(',')
+                    .append(bounds.top).append(',')
+                    .append(bounds.right).append(',')
+                    .append(bounds.bottom)
                     .append("|clickable=").append(node.isClickable)
                     .append("|editable=").append(node.isEditable)
+                    .append("|scrollable=").append(node.isScrollable)
                     .append('\n')
             }
             for (i in 0 until node.childCount) walk(node.getChild(i), depth + 1)
