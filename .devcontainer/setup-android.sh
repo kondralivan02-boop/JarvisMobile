@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SDK_ROOT="${ANDROID_SDK_ROOT:-/workspaces/.android-sdk}"
+TOOLS_VERSION="15859902"
+TOOLS_ZIP="commandlinetools-linux-${TOOLS_VERSION}_latest.zip"
+TOOLS_URL="https://dl.google.com/android/repository/${TOOLS_ZIP}"
+TOOLS_SHA256="4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583"
+
+mkdir -p "$SDK_ROOT/cmdline-tools"
+TMP_DIR="$(mktemp -d)"
+trap 'rm -rf "$TMP_DIR"' EXIT
+
+curl --fail --location --retry 3   --output "$TMP_DIR/$TOOLS_ZIP"   "$TOOLS_URL"
+
+echo "$TOOLS_SHA256  $TMP_DIR/$TOOLS_ZIP" | sha256sum -c -
+
+unzip -q "$TMP_DIR/$TOOLS_ZIP" -d "$TMP_DIR/tools"
+rm -rf "$SDK_ROOT/cmdline-tools/latest"
+mv "$TMP_DIR/tools/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
+
+export PATH="$SDK_ROOT/cmdline-tools/latest/bin:$SDK_ROOT/platform-tools:$PATH"
+
+yes | sdkmanager --licenses >/dev/null || true
+sdkmanager   "platforms;android-37"   "build-tools;36.0.0"   "platform-tools"
+
+echo
+echo "Android SDK ready: $SDK_ROOT"
+echo "Bootstrap build:"
+echo "  ./gradlew --no-daemon :bootstrap:assembleDebug"
+echo "Full app compile:"
+echo "  ./gradlew --no-daemon :app:assembleDebug"
