@@ -21,6 +21,14 @@ sealed interface Action {
     data class SetTimer(val seconds: Int, val message: String) : Action
     data object ShowAlarms : Action
     data object ShowTimers : Action
+    data object OpenCalendar : Action
+    data class CreateCalendarEvent(
+        val title: String,
+        val startLocal: String,
+        val durationMinutes: Int,
+        val location: String,
+        val description: String
+    ) : Action
     data object MediaPlayPause : Action
     data object MediaNext : Action
     data object MediaPrevious : Action
