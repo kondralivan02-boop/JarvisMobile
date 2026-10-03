@@ -49,6 +49,7 @@ class MainActivity : Activity() {
     private var selectedModel: String? = null
     private var modelOptions: List<Pair<String, String>> = emptyList()
     private var pendingConfirmation: Action? = null
+    @Volatile
     private var pendingAttachment: AttachmentReader.Attachment? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -531,17 +532,13 @@ class MainActivity : Activity() {
                 val attachmentText =
                     (
                         attachment as?
-                            AttachmentReader
-                                .Attachment
-                                .Text
+                            AttachmentReader.Attachment.Text
                         )?.text
 
                 val attachmentImage =
                     (
                         attachment as?
-                            AttachmentReader
-                                .Attachment
-                                .Image
+                            AttachmentReader.Attachment.Image
                         )?.dataUrl
 
                 orchestrator.run(
