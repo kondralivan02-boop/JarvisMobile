@@ -21,18 +21,6 @@ jobs:
       - name: Validate build doctor
         run: python3 scripts/validate_build_doctor.py
 
-      - name: Validate action contract
-        run: python3 scripts/validate_action_contract.py
-
-      - name: Validate security contract
-        run: python3 scripts/validate_security_contract.py
-
-      - name: Validate attachment contract
-        run: python3 scripts/validate_attachment_contract.py
-
-      - name: Validate UI contract
-        run: python3 scripts/validate_ui_contract.py
-
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -71,6 +59,18 @@ jobs:
             JarvisBootstrap-debug.sha256
           if-no-files-found: error
           retention-days: 30
+
+      - name: Validate full-app action contract
+        run: python3 scripts/validate_action_contract.py
+
+      - name: Validate full-app security contract
+        run: python3 scripts/validate_security_contract.py
+
+      - name: Validate full-app attachment contract
+        run: python3 scripts/validate_attachment_contract.py
+
+      - name: Validate full-app UI contract
+        run: python3 scripts/validate_ui_contract.py
 
       - name: Compile full Jarvis app
         id: full_app
