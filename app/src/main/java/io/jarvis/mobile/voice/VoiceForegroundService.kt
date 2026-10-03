@@ -49,6 +49,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     private var pendingConfirmation: Action? = null
     private var running = false
     private var ttsReady = false
+    private var usingOnDeviceRecognizer = false
 
     override fun onCreate() {
         super.onCreate()
@@ -143,13 +144,51 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     }
 
     override fun onError(error: Int) {
-        if (!running || processing.get()) return
-        val delay = when (error) {
-            SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> 1_200L
-            SpeechRecognizer.ERROR_NO_MATCH,
-            SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> 500L
-            else -> 1_000L
+        if (!running || processing.get()) {
+            return
         }
+
+        if (
+            usingOnDeviceRecognizer &&
+            Build.VERSION.SDK_INT >= 31 &&
+            (
+                error ==
+                    SpeechRecognizer
+                        .ERROR_LANGUAGE_NOT_SUPPORTED ||
+                error ==
+                    SpeechRecognizer
+                        .ERROR_LANGUAGE_UNAVAILABLE
+                )
+        ) {
+            switchToSystemRecognizer()
+            return
+        }
+
+        if (
+            error ==
+            SpeechRecognizer
+                .ERROR_INSUFFICIENT_PERMISSIONS
+        ) {
+            updateNotification(
+                "Нет разрешения на микрофон"
+            )
+            return
+        }
+
+        val delay = when (error) {
+            SpeechRecognizer
+                .ERROR_RECOGNIZER_BUSY ->
+                1_200L
+
+            SpeechRecognizer.ERROR_NO_MATCH,
+            SpeechRecognizer
+                .ERROR_SPEECH_TIMEOUT ->
+                500L
+
+            else ->
+                1_000L
+        }
+
         scheduleListen(delay)
     }
 
@@ -326,17 +365,51 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     }
 
     private fun createRecognizer(): SpeechRecognizer {
-        return if (
+        val useOnDevice =
             Build.VERSION.SDK_INT >= 31 &&
+                SpeechRecognizer
+                    .isOnDeviceRecognitionAvailable(
+                        this
+                    )
+
+        usingOnDeviceRecognizer =
+            useOnDevice
+
+        return if (useOnDevice) {
             SpeechRecognizer
-                .isOnDeviceRecognitionAvailable(this)
-        ) {
-            SpeechRecognizer
-                .createOnDeviceSpeechRecognizer(this)
+                .createOnDeviceSpeechRecognizer(
+                    this
+                )
         } else {
             SpeechRecognizer
                 .createSpeechRecognizer(this)
         }
+    }
+
+    private fun switchToSystemRecognizer() {
+        runCatching {
+            recognizer.cancel()
+        }
+        runCatching {
+            recognizer.destroy()
+        }
+
+        usingOnDeviceRecognizer = false
+
+        recognizer =
+            SpeechRecognizer
+                .createSpeechRecognizer(this)
+                .apply {
+                    setRecognitionListener(
+                        this@VoiceForegroundService
+                    )
+                }
+
+        updateNotification(
+            "Локальный русский STT недоступен; " +
+                "использую системный"
+        )
+        scheduleListen(600L)
     }
 
     private fun listenNow() {
