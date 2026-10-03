@@ -295,7 +295,7 @@ require(
     "Codespaces Android command-line tools checksum changed unexpectedly",
 )
 require(
-    '"platforms;android-37"' in android_setup_text
+    '"platforms;android-37.0"' in android_setup_text
     and '"build-tools;36.0.0"' in android_setup_text,
     "Codespaces setup must install the project Android platform/build tools",
 )

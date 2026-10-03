@@ -32,7 +32,7 @@ mv "$TMP_DIR/tools/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
 export PATH="$SDK_ROOT/cmdline-tools/latest/bin:$SDK_ROOT/platform-tools:$PATH"
 
 yes | sdkmanager --licenses >/dev/null || true
-sdkmanager   "platforms;android-37"   "build-tools;36.0.0"   "platform-tools"
+sdkmanager   "platforms;android-37.0"   "build-tools;36.0.0"   "platform-tools"
 
 echo
 echo "Android SDK ready: $SDK_ROOT"

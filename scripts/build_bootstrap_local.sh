@@ -20,7 +20,7 @@ command -v sdkmanager >/dev/null
 sdkmanager --version
 
 echo "== Installed platform =="
-test -f "$SDK_ROOT/platforms/android-37/android.jar"
+test -f "$SDK_ROOT/platforms/android-37.0/android.jar"
 test -d "$SDK_ROOT/build-tools/36.0.0"
 
 echo "== Bootstrap compile =="
