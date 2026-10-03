@@ -38,8 +38,8 @@ jobs:
 
       - name: Build enrollment APK
         env:
-          JARVIS_OWNER_DEVICE_SHA256: ${{ vars.JARVIS_OWNER_DEVICE_SHA256 }}
-          JARVIS_OWNER_ACCOUNT_SHA256: ${{ vars.JARVIS_OWNER_ACCOUNT_SHA256 }}
+          JARVIS_OWNER_DEVICE_SHA256: ${{ secrets.JARVIS_OWNER_DEVICE_SHA256 }}
+          JARVIS_OWNER_ACCOUNT_SHA256: ${{ secrets.JARVIS_OWNER_ACCOUNT_SHA256 }}
         run: gradle --no-daemon --stacktrace :app:assembleDebug
 
       - name: Verify APK checksum
