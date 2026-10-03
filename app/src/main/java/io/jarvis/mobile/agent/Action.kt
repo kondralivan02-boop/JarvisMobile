@@ -16,6 +16,7 @@ sealed interface Action {
     data class ClickText(val text: String) : Action
     data class TypeText(val text: String) : Action
     data class SetVolume(val percent: Int) : Action
+    data class SetFlashlight(val enabled: Boolean) : Action
     data object MediaPlayPause : Action
     data object MediaNext : Action
     data object MediaPrevious : Action
