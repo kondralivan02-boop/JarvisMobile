@@ -25,6 +25,7 @@ class ActionEngine(private val context: Context) {
             Action.Notifications -> requireService().global(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)
                 .requireSuccess("Notifications")
             Action.ReadNotifications -> readNotifications()
+            is Action.OpenNotification -> openNotification(action.query)
             is Action.DismissNotification -> dismissNotification(action.query)
             Action.NotificationAccessSettings -> openNotificationAccessSettings()
             Action.QuickSettings -> requireService().global(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS)
@@ -54,6 +55,12 @@ class ActionEngine(private val context: Context) {
         val listener = JarvisNotificationListenerService.instance
             ?: error("Notification access is not enabled")
         return "ACTIVE_NOTIFICATIONS:\n" + listener.summary()
+    }
+
+    private fun openNotification(query: String): String {
+        val listener = JarvisNotificationListenerService.instance
+            ?: error("Notification access is not enabled")
+        return listener.openMatching(query)
     }
 
     private fun dismissNotification(query: String): String {
