@@ -530,16 +530,26 @@ class MainActivity : Activity() {
                     attachment?.name
 
                 val attachmentText =
-                    (
-                        attachment as?
-                            AttachmentReader.Attachment.Text
-                        )?.text
+                    when (attachment) {
+                        is AttachmentReader.Attachment.Text ->
+                            attachment.text
+                        is AttachmentReader.Attachment.Pdf ->
+                            "PDF rendered locally as first " +
+                                attachment.pageDataUrls.size +
+                                " page images."
+                        else ->
+                            null
+                    }
 
-                val attachmentImage =
-                    (
-                        attachment as?
-                            AttachmentReader.Attachment.Image
-                        )?.dataUrl
+                val attachmentImages =
+                    when (attachment) {
+                        is AttachmentReader.Attachment.Image ->
+                            listOf(attachment.dataUrl)
+                        is AttachmentReader.Attachment.Pdf ->
+                            attachment.pageDataUrls
+                        else ->
+                            emptyList()
+                    }
 
                 orchestrator.run(
                     session = fresh,
@@ -548,8 +558,8 @@ class MainActivity : Activity() {
                     conversation = history,
                     attachmentName = attachmentName,
                     attachmentText = attachmentText,
-                    attachmentImageDataUrl =
-                        attachmentImage
+                    attachmentImageDataUrls =
+                        attachmentImages
                 )
             }
                 .onSuccess { outcome ->
