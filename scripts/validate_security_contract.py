@@ -145,6 +145,20 @@ require(
     "Voice mode must pass Android-action execution policy to the orchestrator",
 )
 require(
+    "allowAndroidActions =" in orchestrator
+    and "owner authorization is no longer valid" in orchestrator,
+    "Confirmed actions must be re-authorized before execution",
+)
+require(
+    "ownerGate.canExecuteAndroidActions(s)" in main_activity,
+    "Text confirmation must re-check owner authorization",
+)
+require(
+    "allowConfirmedAction" in voice
+    and "ownerGate.canExecuteAndroidActions(" in voice,
+    "Voice confirmation must re-check owner authorization",
+)
+require(
     "createOnDeviceSpeechRecognizer" in voice,
     "Voice mode should prefer on-device speech recognition when available",
 )

@@ -15,7 +15,19 @@ class AgentOrchestrator(
         val confirmationText: String? = null
     )
 
-    fun executeConfirmed(action: Action): Result<String> = engine.execute(action)
+    fun executeConfirmed(
+        action: Action,
+        allowAndroidActions: Boolean
+    ): Result<String> {
+        if (!allowAndroidActions) {
+            return Result.failure(
+                SecurityException(
+                    "Confirmed Android action refused: owner authorization is no longer valid"
+                )
+            )
+        }
+        return engine.execute(action)
+    }
 
     fun run(
         session: OpenAiSession,

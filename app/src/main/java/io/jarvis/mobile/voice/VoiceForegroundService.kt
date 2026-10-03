@@ -241,7 +241,18 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             processing.set(true)
             updateNotification("Выполняю подтверждённое действие…")
             Thread {
-                val result = orchestrator.executeConfirmed(pending)
+                val activeSession =
+                    session ?: auth.existingSession()
+                val allowConfirmedAction =
+                    activeSession != null &&
+                        ownerGate.canExecuteAndroidActions(
+                            activeSession
+                        )
+                val result = orchestrator.executeConfirmed(
+                    pending,
+                    allowAndroidActions =
+                        allowConfirmedAction
+                )
                 if (result.isSuccess) {
                     speak("Подтверждено")
                 } else {

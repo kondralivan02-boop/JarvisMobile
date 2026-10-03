@@ -555,7 +555,11 @@ class MainActivity : Activity() {
             normalized in CONFIRM_WORDS
         ) {
             pendingConfirmation = null
-            orchestrator.executeConfirmed(pending)
+            orchestrator.executeConfirmed(
+                pending,
+                allowAndroidActions =
+                    ownerGate.canExecuteAndroidActions(s)
+            )
                 .onSuccess { result ->
                     append("ACTION: " + result)
                     voice.speak("Подтверждено")
