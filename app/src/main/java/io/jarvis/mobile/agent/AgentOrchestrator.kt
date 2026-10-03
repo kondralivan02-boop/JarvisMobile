@@ -152,6 +152,9 @@ class AgentOrchestrator(
         "dismiss_notification" -> Action.DismissNotification(o.getString("query"))
         "notification_access_settings" -> Action.NotificationAccessSettings
         "quick_settings" -> Action.QuickSettings
+        "lock_screen" -> Action.LockScreen
+        "power_dialog" -> Action.PowerDialog
+        "system_screenshot" -> Action.SystemScreenshot
         "internet_settings" -> Action.InternetSettings
         "bluetooth_settings" -> Action.BluetoothSettings
         "display_settings" -> Action.DisplaySettings
