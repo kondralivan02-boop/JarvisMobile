@@ -22,6 +22,7 @@ import android.widget.TextView
 import io.jarvis.mobile.agent.Action
 import io.jarvis.mobile.agent.ActionEngine
 import io.jarvis.mobile.agent.AgentOrchestrator
+import io.jarvis.mobile.files.AttachmentReader
 import io.jarvis.mobile.openai.OpenAiAuthManager
 import io.jarvis.mobile.openai.OpenAiClient
 import io.jarvis.mobile.openai.OpenAiSession
@@ -41,11 +42,14 @@ class MainActivity : Activity() {
     private lateinit var ownerGate: OwnerGate
     private lateinit var modelPreference: ModelPreference
     private lateinit var conversationStore: ConversationStore
+    private lateinit var attachmentReader: AttachmentReader
+    private lateinit var attachmentStatus: TextView
     private lateinit var modelSpinner: Spinner
     private var session: OpenAiSession? = null
     private var selectedModel: String? = null
     private var modelOptions: List<Pair<String, String>> = emptyList()
     private var pendingConfirmation: Action? = null
+    private var pendingAttachment: AttachmentReader.Attachment? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -53,6 +57,7 @@ class MainActivity : Activity() {
         ownerGate = OwnerGate(this)
         modelPreference = ModelPreference(this)
         conversationStore = ConversationStore(this)
+        attachmentReader = AttachmentReader(this)
         orchestrator = AgentOrchestrator(ActionEngine(this))
         session = auth.existingSession()
         selectedModel = null
@@ -110,6 +115,7 @@ class MainActivity : Activity() {
         controls.addView(button("🎙") { voice.listen() })
         controls.addView(button("Voice mode") { startVoiceMode() })
         controls.addView(button("Screen vision") { requestScreenVision() })
+        controls.addView(button("Файл") { pickAttachment() })
         root.addView(controls)
 
         val modelRow = LinearLayout(this).apply {
@@ -155,6 +161,14 @@ class MainActivity : Activity() {
         )
         root.addView(modelRow)
 
+        attachmentStatus = TextView(this).apply {
+            text = "Вложение: нет"
+            setTextColor(Color.GRAY)
+            textSize = 13f
+            setPadding(0, 8, 0, 8)
+        }
+        root.addView(attachmentStatus)
+
         val scroll = ScrollView(this)
         logView = TextView(this).apply {
             setTextColor(Color.LTGRAY)
@@ -187,6 +201,21 @@ class MainActivity : Activity() {
         setOnClickListener { click() }
     }
 
+    private fun pickAttachment() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+            )
+        }
+        startActivityForResult(
+            intent,
+            REQUEST_ATTACHMENT
+        )
+    }
+
     private fun requestScreenVision() {
         val manager = getSystemService(
             MediaProjectionManager::class.java
@@ -208,33 +237,100 @@ class MainActivity : Activity() {
             data
         )
 
-        if (requestCode != REQUEST_SCREEN_VISION) {
-            return
+        when (requestCode) {
+            REQUEST_ATTACHMENT -> {
+                if (
+                    resultCode != RESULT_OK ||
+                    data?.data == null
+                ) {
+                    return
+                }
+
+                val uri = data.data ?: return
+                val takeFlags = data.flags and
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+
+                if (takeFlags != 0) {
+                    runCatching {
+                        contentResolver
+                            .takePersistableUriPermission(
+                                uri,
+                                takeFlags
+                            )
+                    }
+                }
+
+                attachmentStatus.text =
+                    "Вложение: загрузка…"
+
+                Thread {
+                    runCatching {
+                        attachmentReader.read(uri)
+                    }
+                        .onSuccess { attachment ->
+                            pendingAttachment = attachment
+                            runOnUiThread {
+                                attachmentStatus.text =
+                                    "Вложение: " +
+                                        attachment.name
+                                append(
+                                    "FILE: " +
+                                        attachment.name
+                                )
+                            }
+                        }
+                        .onFailure { error ->
+                            pendingAttachment = null
+                            runOnUiThread {
+                                attachmentStatus.text =
+                                    "Вложение: ошибка"
+                                append(
+                                    "FILE ERROR: " +
+                                        (
+                                            error.message
+                                                ?: "unknown"
+                                            )
+                                )
+                            }
+                        }
+                }.start()
+            }
+
+            REQUEST_SCREEN_VISION -> {
+                if (
+                    resultCode != RESULT_OK ||
+                    data == null
+                ) {
+                    append(
+                        "SCREEN VISION: доступ не выдан"
+                    )
+                    return
+                }
+
+                val serviceIntent = Intent(
+                    this,
+                    ScreenCaptureService::class.java
+                )
+                    .setAction(
+                        ScreenCaptureService.ACTION_START
+                    )
+                    .putExtra(
+                        ScreenCaptureService.EXTRA_RESULT_CODE,
+                        resultCode
+                    )
+                    .putExtra(
+                        ScreenCaptureService.EXTRA_DATA,
+                        data
+                    )
+
+                startForegroundService(
+                    serviceIntent
+                )
+                append(
+                    "SCREEN VISION: сессия разрешена"
+                )
+            }
         }
-
-        if (resultCode != RESULT_OK || data == null) {
-            append("SCREEN VISION: доступ не выдан")
-            return
-        }
-
-        val serviceIntent = Intent(
-            this,
-            ScreenCaptureService::class.java
-        )
-            .setAction(
-                ScreenCaptureService.ACTION_START
-            )
-            .putExtra(
-                ScreenCaptureService.EXTRA_RESULT_CODE,
-                resultCode
-            )
-            .putExtra(
-                ScreenCaptureService.EXTRA_DATA,
-                data
-            )
-
-        startForegroundService(serviceIntent)
-        append("SCREEN VISION: сессия разрешена")
     }
 
     private fun startVoiceMode() {
@@ -432,6 +528,7 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQUEST_SCREEN_VISION = 42
+        private const val REQUEST_ATTACHMENT = 43
 
         private val CONFIRM_WORDS = setOf(
             "подтверждаю",
