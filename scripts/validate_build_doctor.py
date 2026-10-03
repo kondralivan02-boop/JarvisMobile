@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 from pathlib import Path
 import hashlib
+import json
+import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -126,15 +128,41 @@ local_bootstrap_text = (
     else ""
 )
 
+devcontainer_json = {}
+if devcontainer_text:
+    try:
+        devcontainer_json = json.loads(devcontainer_text)
+    except json.JSONDecodeError as error:
+        require(False, "Invalid devcontainer.json: " + str(error))
+
+container_env = devcontainer_json.get("containerEnv", {})
 require(
-    '"ANDROID_SDK_ROOT": "/workspaces/.android-sdk"' in devcontainer_text
-    and '"ANDROID_HOME": "/workspaces/.android-sdk"' in devcontainer_text,
+    container_env.get("ANDROID_SDK_ROOT") == "/workspaces/.android-sdk"
+    and container_env.get("ANDROID_HOME") == "/workspaces/.android-sdk",
     "Devcontainer must expose a stable Android SDK root",
 )
 require(
-    '"postCreateCommand": "bash .devcontainer/setup-android.sh"' in devcontainer_text,
+    devcontainer_json.get("postCreateCommand")
+    == "bash .devcontainer/setup-android.sh",
     "Devcontainer must install Android SDK during postCreate",
 )
+
+for shell_script in (android_setup, local_bootstrap):
+    require(shell_script.exists(), "Missing shell build helper: " + str(shell_script.relative_to(ROOT)))
+    if shell_script.exists():
+        check = subprocess.run(
+            ["bash", "-n", str(shell_script)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        require(
+            check.returncode == 0,
+            "Shell syntax error in "
+            + str(shell_script.relative_to(ROOT))
+            + ": "
+            + check.stderr.strip(),
+        )
 require(
     'TOOLS_VERSION="15859902"' in android_setup_text,
     "Codespaces Android command-line tools version changed unexpectedly",
