@@ -24,7 +24,7 @@ class AgentOrchestrator(
         conversation: List<Pair<String, String>> = emptyList(),
         attachmentName: String? = null,
         attachmentText: String? = null,
-        attachmentImageDataUrl: String? = null
+        attachmentImageDataUrls: List<String> = emptyList()
     ): Outcome {
         val results = mutableListOf<String>()
         var finalReply = ""
@@ -66,7 +66,7 @@ class AgentOrchestrator(
                         screenImageJpegBase64 = screenImage,
                         attachmentName = if (round == 0) attachmentName else null,
                         attachmentText = if (round == 0) attachmentText else null,
-                        attachmentImageDataUrl = if (round == 0) attachmentImageDataUrl else null
+                        attachmentImageDataUrls = if (round == 0) attachmentImageDataUrls else emptyList()
                     )
                 }.getOrElse {
                     client.askForActionPlan(
@@ -77,7 +77,7 @@ class AgentOrchestrator(
                         conversation = conversation,
                         attachmentName = if (round == 0) attachmentName else null,
                         attachmentText = if (round == 0) attachmentText else null,
-                        attachmentImageDataUrl = if (round == 0) attachmentImageDataUrl else null
+                        attachmentImageDataUrls = if (round == 0) attachmentImageDataUrls else emptyList()
                     )
                 }
             } else {
@@ -89,7 +89,7 @@ class AgentOrchestrator(
                     conversation = conversation,
                     attachmentName = if (round == 0) attachmentName else null,
                     attachmentText = if (round == 0) attachmentText else null,
-                    attachmentImageDataUrl = if (round == 0) attachmentImageDataUrl else null
+                    attachmentImageDataUrls = if (round == 0) attachmentImageDataUrls else emptyList()
                 )
             }
             val root = JSONObject(raw)
