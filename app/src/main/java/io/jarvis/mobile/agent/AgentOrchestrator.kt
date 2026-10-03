@@ -21,7 +21,10 @@ class AgentOrchestrator(
         session: OpenAiSession,
         model: String,
         userText: String,
-        conversation: List<Pair<String, String>> = emptyList()
+        conversation: List<Pair<String, String>> = emptyList(),
+        attachmentName: String? = null,
+        attachmentText: String? = null,
+        attachmentImageDataUrl: String? = null
     ): Outcome {
         val results = mutableListOf<String>()
         var finalReply = ""
@@ -60,7 +63,10 @@ class AgentOrchestrator(
                         userText = requestText,
                         screenSummary = screenSummary,
                         conversation = conversation,
-                        screenImageJpegBase64 = screenImage
+                        screenImageJpegBase64 = screenImage,
+                        attachmentName = if (round == 0) attachmentName else null,
+                        attachmentText = if (round == 0) attachmentText else null,
+                        attachmentImageDataUrl = if (round == 0) attachmentImageDataUrl else null
                     )
                 }.getOrElse {
                     client.askForActionPlan(
@@ -68,7 +74,10 @@ class AgentOrchestrator(
                         model = model,
                         userText = requestText,
                         screenSummary = screenSummary,
-                        conversation = conversation
+                        conversation = conversation,
+                        attachmentName = if (round == 0) attachmentName else null,
+                        attachmentText = if (round == 0) attachmentText else null,
+                        attachmentImageDataUrl = if (round == 0) attachmentImageDataUrl else null
                     )
                 }
             } else {
@@ -77,7 +86,10 @@ class AgentOrchestrator(
                     model = model,
                     userText = requestText,
                     screenSummary = screenSummary,
-                    conversation = conversation
+                    conversation = conversation,
+                    attachmentName = if (round == 0) attachmentName else null,
+                    attachmentText = if (round == 0) attachmentText else null,
+                    attachmentImageDataUrl = if (round == 0) attachmentImageDataUrl else null
                 )
             }
             val root = JSONObject(raw)
