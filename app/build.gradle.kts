@@ -13,8 +13,8 @@ android {
         applicationId = "io.jarvis.mobile"
         minSdk = 26
         targetSdk = 37
-        versionCode = 6
-        versionName = "0.6.0-dev"
+        versionCode = 7
+        versionName = "0.7.0-dev"
 
         buildConfigField(
             "String",
