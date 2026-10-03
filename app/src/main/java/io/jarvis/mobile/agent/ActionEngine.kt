@@ -1,6 +1,8 @@
 package io.jarvis.mobile.agent
 
 import android.accessibilityservice.AccessibilityService
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.hardware.camera2.CameraCharacteristics
@@ -52,6 +54,8 @@ class ActionEngine(private val context: Context) {
             ).requireSuccess("Swipe")
             is Action.ClickText -> requireService().clickText(action.text).requireSuccess("Click text")
             is Action.TypeText -> requireService().typeText(action.text).requireSuccess("Type text")
+            Action.ReadClipboard -> readClipboard()
+            is Action.SetClipboard -> setClipboard(action.text)
             is Action.SetVolume -> setVolume(action.percent)
             is Action.SetFlashlight -> setFlashlight(action.enabled)
             is Action.SetAlarm -> setAlarm(action.hour, action.minute, action.message)
@@ -203,6 +207,20 @@ class ActionEngine(private val context: Context) {
             Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         )
         return "Opened $label"
+    }
+
+    private fun readClipboard(): String {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val clip = clipboard.primaryClip ?: return "CLIPBOARD_EMPTY"
+        if (clip.itemCount == 0) return "CLIPBOARD_EMPTY"
+        val text = clip.getItemAt(0).coerceToText(context)?.toString().orEmpty()
+        return "CLIPBOARD:" + text.take(4_000)
+    }
+
+    private fun setClipboard(text: String): String {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("Jarvis Mobile", text.take(20_000)))
+        return "Clipboard updated"
     }
 
     private fun setFlashlight(enabled: Boolean): String {
