@@ -79,6 +79,9 @@ class MainActivity : Activity() {
         controls.addView(button("Accessibility") {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         })
+        controls.addView(button("Notif. access") {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        })
         controls.addView(button("🎙") { voice.listen() })
         root.addView(controls)
 
