@@ -3,6 +3,8 @@ package io.jarvis.mobile.agent
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.content.Intent
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.net.Uri
 import android.provider.ContactsContract
@@ -41,6 +43,7 @@ class ActionEngine(private val context: Context) {
             is Action.ClickText -> requireService().clickText(action.text).requireSuccess("Click text")
             is Action.TypeText -> requireService().typeText(action.text).requireSuccess("Type text")
             is Action.SetVolume -> setVolume(action.percent)
+            is Action.SetFlashlight -> setFlashlight(action.enabled)
             Action.MediaPlayPause -> mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, "Media play/pause")
             Action.MediaNext -> mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT, "Media next")
             Action.MediaPrevious -> mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS, "Media previous")
@@ -96,6 +99,17 @@ class ActionEngine(private val context: Context) {
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(launch)
         return "Opened ${match.loadLabel(pm)}"
+    }
+
+    private fun setFlashlight(enabled: Boolean): String {
+        val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+        val cameraId = cameraManager.cameraIdList.firstOrNull { id ->
+            val chars = cameraManager.getCameraCharacteristics(id)
+            chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+        } ?: error("No flashlight-capable camera found")
+
+        cameraManager.setTorchMode(cameraId, enabled)
+        return if (enabled) "Flashlight on" else "Flashlight off"
     }
 
     private fun setVolume(percent: Int): String {
