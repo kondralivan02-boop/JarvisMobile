@@ -22,6 +22,7 @@ import io.jarvis.mobile.openai.OpenAiClient
 import io.jarvis.mobile.openai.OpenAiSession
 import io.jarvis.mobile.security.OwnerGate
 import io.jarvis.mobile.voice.VoiceController
+import io.jarvis.mobile.voice.VoiceForegroundService
 
 class MainActivity : Activity() {
     private lateinit var logView: TextView
@@ -83,6 +84,7 @@ class MainActivity : Activity() {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         })
         controls.addView(button("🎙") { voice.listen() })
+        controls.addView(button("Voice mode") { startVoiceMode() })
         root.addView(controls)
 
         val scroll = ScrollView(this)
@@ -115,6 +117,19 @@ class MainActivity : Activity() {
     private fun button(text: String, click: () -> Unit): Button = Button(this).apply {
         this.text = text
         setOnClickListener { click() }
+    }
+
+    private fun startVoiceMode() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            append("VOICE MODE: нужно разрешение на микрофон")
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 11)
+            return
+        }
+
+        val intent = Intent(this, VoiceForegroundService::class.java)
+            .setAction(VoiceForegroundService.ACTION_START)
+        startForegroundService(intent)
+        append("VOICE MODE: включён, wake-phrase «Джарвис»")
     }
 
     private fun connectOpenAi() {
