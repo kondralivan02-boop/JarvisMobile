@@ -19,6 +19,8 @@ sealed interface Action {
     data class Swipe(val fromX: Float, val fromY: Float, val toX: Float, val toY: Float, val durationMs: Long = 450) : Action
     data class ClickText(val text: String) : Action
     data class TypeText(val text: String) : Action
+    data object ReadClipboard : Action
+    data class SetClipboard(val text: String) : Action
     data class SetVolume(val percent: Int) : Action
     data class SetFlashlight(val enabled: Boolean) : Action
     data class SetAlarm(val hour: Int, val minute: Int, val message: String) : Action
