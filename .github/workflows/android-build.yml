@@ -73,7 +73,6 @@ jobs:
 
       - name: Compile full Jarvis app
         id: full_app
-        continue-on-error: true
         env:
           JARVIS_OWNER_DEVICE_SHA256: ${{ secrets.JARVIS_OWNER_DEVICE_SHA256 }}
           JARVIS_OWNER_ACCOUNT_SHA256: ${{ secrets.JARVIS_OWNER_ACCOUNT_SHA256 }}
