@@ -110,6 +110,11 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
+        controls.addView(
+            button("Новый чат") {
+                newConversation()
+            }
+        )
         controls.addView(button("ChatGPT") { connectOpenAi() })
         controls.addView(button("Accessibility") {
             startActivity(
@@ -278,6 +283,16 @@ class MainActivity : Activity() {
     private fun button(text: String, click: () -> Unit): Button = Button(this).apply {
         this.text = text
         setOnClickListener { click() }
+    }
+
+    private fun newConversation() {
+        conversationStore.clear()
+        pendingConfirmation = null
+        pendingAttachment = null
+        attachmentStatus.text = "Вложение: нет"
+        input.setText("")
+        messageContainer.removeAllViews()
+        append("SYSTEM: Новый чат")
     }
 
     private fun pickAttachment() {
