@@ -116,6 +116,14 @@ class JarvisAccessibilityService : AccessibilityService() {
         return null
     }
 
+    fun describeViewId(viewId: String): String {
+        val root = rootInActiveWindow ?: return ""
+        val target = root.findAccessibilityNodeInfosByViewId(viewId)
+            .firstOrNull { it.isVisibleToUser }
+            ?: return ""
+        return describeNodeChain(target)
+    }
+
     fun describeNodeAt(x: Float, y: Float): String {
         val root = rootInActiveWindow ?: return ""
 
@@ -143,6 +151,42 @@ class JarvisAccessibilityService : AccessibilityService() {
         var node: AccessibilityNodeInfo? =
             best ?: return ""
 
+        val labels = linkedSetOf<String>()
+
+        repeat(5) {
+            val current = node ?: return@repeat
+
+            if (current.isPassword) {
+                labels += "[REDACTED]"
+            } else {
+                current.text
+                    ?.toString()
+                    ?.trim()
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { labels += it }
+
+                current.contentDescription
+                    ?.toString()
+                    ?.trim()
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { labels += it }
+
+                current.viewIdResourceName
+                    ?.trim()
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { labels += it }
+            }
+
+            node = current.parent
+        }
+
+        return labels
+            .joinToString(" | ")
+            .take(700)
+    }
+
+    private fun describeNodeChain(start: AccessibilityNodeInfo): String {
+        var node: AccessibilityNodeInfo? = start
         val labels = linkedSetOf<String>()
 
         repeat(5) {

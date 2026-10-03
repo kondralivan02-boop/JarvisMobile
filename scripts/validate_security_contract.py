@@ -74,6 +74,11 @@ require(
     "engine.confirmationText(action)" in orchestrator,
     "AgentOrchestrator must use engine-level confirmation policy",
 )
+require(
+    "describeViewId(action.viewId)" in engine
+    and "fun describeViewId(" in accessibility,
+    "View-ID safety must inspect the visible target and its labels",
+)
 for action_name in (
     "CallContact",
     "CallNumber",

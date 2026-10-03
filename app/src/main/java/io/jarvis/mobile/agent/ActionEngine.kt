@@ -126,7 +126,16 @@ class ActionEngine(private val context: Context) {
                 action.text
 
             is Action.ClickViewId ->
-                action.viewId
+                buildString {
+                    append(action.viewId)
+                    JarvisAccessibilityService.instance
+                        ?.describeViewId(action.viewId)
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let {
+                            append(" | ")
+                            append(it)
+                        }
+                }
 
             else ->
                 ""
