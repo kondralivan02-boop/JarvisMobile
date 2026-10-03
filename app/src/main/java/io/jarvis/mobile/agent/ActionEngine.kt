@@ -6,6 +6,7 @@ import android.content.Intent
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
+import android.os.Build
 import android.net.Uri
 import android.provider.AlarmClock
 import android.provider.CalendarContract
@@ -37,6 +38,10 @@ class ActionEngine(private val context: Context) {
             Action.NotificationAccessSettings -> openNotificationAccessSettings()
             Action.QuickSettings -> requireService().global(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS)
                 .requireSuccess("Quick settings")
+            Action.InternetSettings -> openInternetSettings()
+            Action.BluetoothSettings -> openSystemSettings(Settings.ACTION_BLUETOOTH_SETTINGS, "Bluetooth settings")
+            Action.DisplaySettings -> openSystemSettings(Settings.ACTION_DISPLAY_SETTINGS, "Display settings")
+            Action.SoundSettings -> openSystemSettings(Settings.ACTION_SOUND_SETTINGS, "Sound settings")
             is Action.Tap -> requireService().tap(action.x, action.y).requireSuccess("Tap")
             is Action.Swipe -> requireService().swipe(
                 action.fromX,
@@ -81,6 +86,22 @@ class ActionEngine(private val context: Context) {
         val listener = JarvisNotificationListenerService.instance
             ?: error("Notification access is not enabled")
         return listener.dismissMatching(query)
+    }
+
+    private fun openInternetSettings(): String {
+        val action = if (Build.VERSION.SDK_INT >= 29) {
+            Settings.Panel.ACTION_INTERNET_CONNECTIVITY
+        } else {
+            Settings.ACTION_WIRELESS_SETTINGS
+        }
+        return openSystemSettings(action, "Internet settings")
+    }
+
+    private fun openSystemSettings(action: String, label: String): String {
+        context.startActivity(
+            Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+        return "Opened $label"
     }
 
     private fun openNotificationAccessSettings(): String {
