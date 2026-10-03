@@ -76,7 +76,31 @@ class ActionEngine(private val context: Context) {
         }
     }
 
-    fun screenSummary(): String = JarvisAccessibilityService.instance?.screenSummary().orEmpty()
+    fun screenSummary(): String =
+        JarvisAccessibilityService.instance?.screenSummary().orEmpty()
+
+    fun confirmationText(action: Action): String? {
+        val target = when (action) {
+            is Action.Tap ->
+                JarvisAccessibilityService.instance
+                    ?.describeNodeAt(action.x, action.y)
+                    .orEmpty()
+
+            is Action.ClickText ->
+                action.text
+
+            is Action.ClickViewId ->
+                action.viewId
+
+            else ->
+                ""
+        }
+
+        return ActionSafetyPolicy.confirmationText(
+            action = action,
+            targetDescriptor = target
+        )
+    }
 
     private fun readNotifications(): String {
         val listener = JarvisNotificationListenerService.instance
