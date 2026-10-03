@@ -5,6 +5,7 @@ import org.json.JSONObject
 import java.io.BufferedReader
 import java.net.HttpURLConnection
 import java.net.URL
+import java.time.ZonedDateTime
 
 class OpenAiClient {
 
@@ -49,6 +50,8 @@ class OpenAiClient {
                 .put("role", "user")
                 .put("content", buildString {
                     append(userText)
+                    append("\n\nDEVICE_LOCAL_TIME: ")
+                    append(ZonedDateTime.now().toString())
                     if (screenSummary.isNotBlank()) {
                         append("\n\nCURRENT_ANDROID_SCREEN:\n")
                         append(screenSummary.take(12_000))
