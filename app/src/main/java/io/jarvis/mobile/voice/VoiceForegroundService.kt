@@ -1,0 +1,446 @@
+package io.jarvis.mobile.voice
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import io.jarvis.mobile.MainActivity
+import io.jarvis.mobile.agent.Action
+import io.jarvis.mobile.agent.ActionEngine
+import io.jarvis.mobile.agent.AgentOrchestrator
+import io.jarvis.mobile.openai.OpenAiAuthManager
+import io.jarvis.mobile.openai.OpenAiClient
+import io.jarvis.mobile.openai.OpenAiSession
+import io.jarvis.mobile.security.OwnerGate
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
+
+class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnInitListener {
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val processing = AtomicBoolean(false)
+
+    private lateinit var recognizer: SpeechRecognizer
+    private lateinit var tts: TextToSpeech
+    private lateinit var auth: OpenAiAuthManager
+    private lateinit var ownerGate: OwnerGate
+    private lateinit var orchestrator: AgentOrchestrator
+
+    private var session: OpenAiSession? = null
+    private var selectedModel: String? = null
+    private var pendingConfirmation: Action? = null
+    private var running = false
+    private var ttsReady = false
+
+    override fun onCreate() {
+        super.onCreate()
+
+        auth = OpenAiAuthManager(this)
+        ownerGate = OwnerGate(this)
+        orchestrator = AgentOrchestrator(ActionEngine(this))
+        session = auth.existingSession()
+
+        recognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
+            setRecognitionListener(this@VoiceForegroundService)
+        }
+
+        tts = TextToSpeech(this, this).apply {
+            setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) = Unit
+                override fun onError(utteranceId: String?) {
+                    scheduleListen(700L)
+                }
+                override fun onDone(utteranceId: String?) {
+                    scheduleListen(500L)
+                }
+            })
+        }
+
+        createNotificationChannel()
+        loadModelIfPossible()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action ?: ACTION_START) {
+            ACTION_STOP -> {
+                running = false
+                stopListening()
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+                return START_NOT_STICKY
+            }
+
+            ACTION_START -> {
+                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+
+                running = true
+                startAsForeground("Слушаю wake-phrase «Джарвис»")
+                scheduleListen(250L)
+            }
+        }
+
+        return START_NOT_STICKY
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onDestroy() {
+        running = false
+        mainHandler.removeCallbacksAndMessages(null)
+        runCatching { recognizer.cancel() }
+        recognizer.destroy()
+        tts.stop()
+        tts.shutdown()
+        super.onDestroy()
+    }
+
+    override fun onInit(status: Int) {
+        if (status == TextToSpeech.SUCCESS) {
+            ttsReady = true
+            tts.language = Locale("ru", "RU")
+        }
+    }
+
+    override fun onReadyForSpeech(params: android.os.Bundle?) {
+        updateNotification("Слушаю wake-phrase «Джарвис»")
+    }
+
+    override fun onBeginningOfSpeech() {
+        updateNotification("Слышу речь…")
+    }
+
+    override fun onRmsChanged(rmsdB: Float) = Unit
+    override fun onBufferReceived(buffer: ByteArray?) = Unit
+
+    override fun onEndOfSpeech() {
+        updateNotification("Распознаю…")
+    }
+
+    override fun onError(error: Int) {
+        if (!running || processing.get()) return
+        val delay = when (error) {
+            SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> 1_200L
+            SpeechRecognizer.ERROR_NO_MATCH,
+            SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> 500L
+            else -> 1_000L
+        }
+        scheduleListen(delay)
+    }
+
+    override fun onPartialResults(partialResults: android.os.Bundle?) = Unit
+    override fun onEvent(eventType: Int, params: android.os.Bundle?) = Unit
+
+    override fun onResults(results: android.os.Bundle?) {
+        if (!running || processing.get()) return
+
+        val text = results
+            ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+            ?.firstOrNull()
+            ?.trim()
+            .orEmpty()
+
+        if (text.isBlank()) {
+            scheduleListen(400L)
+            return
+        }
+
+        handleRecognizedText(text)
+    }
+
+    private fun handleRecognizedText(raw: String) {
+        val normalized = raw.lowercase(Locale.ROOT).trim()
+        val pending = pendingConfirmation
+
+        if (pending != null && normalized in CONFIRM_WORDS) {
+            pendingConfirmation = null
+            processing.set(true)
+            updateNotification("Выполняю подтверждённое действие…")
+            Thread {
+                val result = orchestrator.executeConfirmed(pending)
+                if (result.isSuccess) {
+                    speak("Подтверждено")
+                } else {
+                    speak("Не удалось выполнить действие")
+                }
+                processing.set(false)
+            }.start()
+            return
+        }
+
+        if (pending != null && normalized in CANCEL_WORDS) {
+            pendingConfirmation = null
+            speak("Отменено")
+            return
+        }
+
+        val command = stripWakePhrase(raw) ?: run {
+            scheduleListen(350L)
+            return
+        }
+
+        if (command.isBlank()) {
+            speak("Слушаю")
+            return
+        }
+
+        executeCommand(command)
+    }
+
+    private fun stripWakePhrase(text: String): String? {
+        val lower = text.lowercase(Locale.ROOT)
+        val indexRu = lower.indexOf("джарвис")
+        val indexEn = lower.indexOf("jarvis")
+        val index = listOf(indexRu, indexEn)
+            .filter { it >= 0 }
+            .minOrNull()
+            ?: return null
+
+        val wakeLength = if (index == indexRu && indexRu >= 0) "джарвис".length else "jarvis".length
+        return text
+            .substring((index + wakeLength).coerceAtMost(text.length))
+            .trim(' ', ',', '.', ':', ';', '-', '!')
+    }
+
+    private fun executeCommand(command: String) {
+        val current = session ?: run {
+            speak("Сначала войди в ChatGPT в приложении")
+            return
+        }
+
+        runCatching { ownerGate.requireAuthorized(current) }
+            .onFailure {
+                speak("Голосовой агент пока не активирован для этого устройства")
+                return
+            }
+
+        processing.set(true)
+        stopListening()
+        updateNotification("Выполняю: " + command.take(60))
+
+        Thread {
+            try {
+                val fresh = if (
+                    current.expiresAtEpochSeconds <=
+                    System.currentTimeMillis() / 1000L + 300L
+                ) {
+                    auth.refresh(current).also {
+                        session = it
+                    }
+                } else {
+                    current
+                }
+
+                val model = selectedModel ?: loadModelBlocking(fresh)
+                if (model == null) {
+                    speak("Не удалось выбрать модель")
+                    return@Thread
+                }
+
+                val outcome = orchestrator.run(fresh, model, command)
+                pendingConfirmation = outcome.pendingConfirmation
+
+                val confirmation = outcome.confirmationText
+                val reply = when {
+                    outcome.pendingConfirmation != null && !confirmation.isNullOrBlank() -> {
+                        val prefix = outcome.reply.takeIf { it.isNotBlank() }?.plus(". ").orEmpty()
+                        prefix + confirmation + ". Подтвердить?"
+                    }
+                    outcome.reply.isNotBlank() -> outcome.reply
+                    else -> "Готово"
+                }
+                speak(reply)
+            } catch (_: Throwable) {
+                speak("Не удалось выполнить команду")
+            } finally {
+                processing.set(false)
+            }
+        }.start()
+    }
+
+    private fun loadModelIfPossible() {
+        val current = session ?: return
+        Thread {
+            selectedModel = runCatching {
+                OpenAiClient().listModels(current.accessToken).firstOrNull()?.first
+            }.getOrNull()
+        }.start()
+    }
+
+    private fun loadModelBlocking(current: OpenAiSession): String? {
+        val existing = selectedModel
+        if (!existing.isNullOrBlank()) return existing
+
+        val loaded = runCatching {
+            OpenAiClient().listModels(current.accessToken).firstOrNull()?.first
+        }.getOrNull()
+
+        selectedModel = loaded
+        return loaded
+    }
+
+    private fun listenNow() {
+        if (!running || processing.get()) return
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            updateNotification("Распознавание речи недоступно")
+            return
+        }
+
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+            )
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+        }
+
+        runCatching {
+            recognizer.startListening(intent)
+        }.onFailure {
+            scheduleListen(1_000L)
+        }
+    }
+
+    private fun stopListening() {
+        runCatching { recognizer.cancel() }
+    }
+
+    private fun scheduleListen(delayMs: Long) {
+        if (!running) return
+        mainHandler.postDelayed(
+            {
+                if (running && !processing.get()) {
+                    listenNow()
+                }
+            },
+            delayMs
+        )
+    }
+
+    private fun speak(text: String) {
+        val clean = text.trim()
+        if (clean.isBlank()) {
+            scheduleListen(300L)
+            return
+        }
+
+        stopListening()
+        updateNotification(clean.take(80))
+
+        if (!ttsReady) {
+            scheduleListen(1_200L)
+            return
+        }
+
+        tts.speak(
+            clean,
+            TextToSpeech.QUEUE_FLUSH,
+            null,
+            "jarvis_voice_service_reply"
+        )
+    }
+
+    private fun startAsForeground(status: String) {
+        val notification = buildNotification(status)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            )
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun updateNotification(status: String) {
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.notify(NOTIFICATION_ID, buildNotification(status))
+    }
+
+    private fun buildNotification(status: String): Notification {
+        val openIntent = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val stopIntent = PendingIntent.getService(
+            this,
+            1,
+            Intent(this, VoiceForegroundService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        return Notification.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setContentTitle("Jarvis Mobile · Voice mode")
+            .setContentText(status)
+            .setContentIntent(openIntent)
+            .setOngoing(true)
+            .addAction(
+                Notification.Action.Builder(
+                    null,
+                    "Остановить",
+                    stopIntent
+                ).build()
+            )
+            .build()
+    }
+
+    private fun createNotificationChannel() {
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_ID,
+                "Jarvis voice mode",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Foreground microphone session for Jarvis Mobile"
+                setShowBadge(false)
+            }
+        )
+    }
+
+    companion object {
+        const val ACTION_START = "io.jarvis.mobile.voice.START"
+        const val ACTION_STOP = "io.jarvis.mobile.voice.STOP"
+
+        private const val CHANNEL_ID = "jarvis_voice_mode"
+        private const val NOTIFICATION_ID = 1001
+
+        private val CONFIRM_WORDS = setOf(
+            "подтверждаю",
+            "да подтверждаю",
+            "да, подтверждаю",
+            "подтвердить",
+            "confirm"
+        )
+
+        private val CANCEL_WORDS = setOf(
+            "отмена",
+            "отменить",
+            "не надо",
+            "cancel"
+        )
+    }
+}
