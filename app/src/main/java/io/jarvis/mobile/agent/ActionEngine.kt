@@ -43,6 +43,17 @@ class ActionEngine(private val context: Context) {
             Action.NotificationAccessSettings -> openNotificationAccessSettings()
             Action.QuickSettings -> requireService().global(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS)
                 .requireSuccess("Quick settings")
+            Action.LockScreen -> globalApi28(
+                AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN,
+                "Lock screen"
+            )
+            Action.PowerDialog -> requireService()
+                .global(AccessibilityService.GLOBAL_ACTION_POWER_DIALOG)
+                .requireSuccess("Power dialog")
+            Action.SystemScreenshot -> globalApi28(
+                AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT,
+                "System screenshot"
+            )
             Action.InternetSettings -> openInternetSettings()
             Action.BluetoothSettings -> openSystemSettings(Settings.ACTION_BLUETOOTH_SETTINGS, "Bluetooth settings")
             Action.DisplaySettings -> openSystemSettings(Settings.ACTION_DISPLAY_SETTINGS, "Display settings")
@@ -143,6 +154,18 @@ class ActionEngine(private val context: Context) {
         val listener = JarvisNotificationListenerService.instance
             ?: error("Notification access is not enabled")
         return listener.dismissMatching(query)
+    }
+
+    private fun globalApi28(
+        action: Int,
+        label: String
+    ): String {
+        require(Build.VERSION.SDK_INT >= 28) {
+            "$label requires Android 9 or newer"
+        }
+        return requireService()
+            .global(action)
+            .requireSuccess(label)
     }
 
     private fun openInternetSettings(): String {
