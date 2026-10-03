@@ -29,7 +29,9 @@ for required in (
     require(required in auth, "OpenAI auth contract missing: " + required)
 
 require(
-    '"client_id" to issuedClientId' in auth,
+    "exchangeCode(" in auth
+    and "clientId = issuedClientId" in auth
+    and '"client_id" to clientId' in auth,
     "Authorization-code exchange must use the issued client_id",
 )
 require(
