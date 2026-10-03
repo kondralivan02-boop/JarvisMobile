@@ -133,6 +133,25 @@ require('include(":bootstrap")' in settings_text, "Bootstrap module is not inclu
 for path in (bootstrap_build, bootstrap_manifest, bootstrap_activity):
     require(path.exists(), "Missing bootstrap file: " + str(path.relative_to(ROOT)))
 
+bootstrap_build_text = (
+    bootstrap_build.read_text(encoding="utf-8")
+    if bootstrap_build.exists()
+    else ""
+)
+for required in (
+    'namespace = "io.jarvis.mobile.bootstrap"',
+    'applicationId = "io.jarvis.mobile.bootstrap"',
+    "compileSdk = 37",
+    "minSdk = 26",
+    "targetSdk = 37",
+    "versionCode = 1",
+    'versionName = "0.1.0-bootstrap"',
+):
+    require(
+        required in bootstrap_build_text,
+        "Bootstrap build contract changed unexpectedly: " + required,
+    )
+
 workflow_text = workflow.read_text(encoding="utf-8") if workflow.exists() else ""
 require(
     ":bootstrap:assembleDebug" in workflow_text,
