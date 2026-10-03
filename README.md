@@ -1,6 +1,6 @@
 # Jarvis Mobile — personal Android/OpenAI assistant
 
-Version: 0.1.0
+Version: 0.2.0-dev
 
 Jarvis Mobile is an independent Android assistant prototype. It is **not** the official ChatGPT app and must not be presented as an OpenAI product.
 
@@ -15,7 +15,7 @@ Primary test device:
 - RAM Plus disabled
 - SELinux Enforcing / Samsung Knox present
 
-## Implemented in v0.1
+## Implemented
 
 - Native Kotlin Android app scaffold
 - `Continue with ChatGPT` OAuth/PKCE flow scaffold
@@ -29,9 +29,16 @@ Primary test device:
 - Click visible text and type into focused input
 - Launch installed apps by human-readable app label
 - Phone-number calling action
+- Local contact-name lookup for calls (contact data stays on-device)
+- Media play/pause, next/previous and media-volume actions
+- Explicit two-step confirmation before calls
+- Re-observe → one action → re-observe agent loop (max 6 steps)
 - Android speech recognition and Android text-to-speech
 - Agent action allow-list
 - Personal-use owner gate
+- Device binding combines Android-scoped ID with an EC key generated in Android Keystore
+- Returning ChatGPT sign-in verifies the same validated account subject
+- Refresh-token rotation is serialized before secure storage update
 
 ## Personal anti-sharing design
 
@@ -41,14 +48,14 @@ The application has two security modes.
 
 When `JARVIS_OWNER_DEVICE_SHA256` or `JARVIS_OWNER_ACCOUNT_SHA256` is not configured, the app can sign in and display:
 
-- `DEVICE FP` — a SHA-256 fingerprint derived from the Android-scoped device identifier
+- `DEVICE FP` — a SHA-256 fingerprint derived from the Android-scoped device identifier plus the installation’s Android Keystore public key
 - `ACCOUNT FP` — a SHA-256 fingerprint derived from the validated OpenAI account subject
 
 Android-control commands are blocked in this mode.
 
 ### Owner-locked build
 
-After both fingerprints are configured in the private repository build variables, the app only enables its agent when both the device and the ChatGPT account match. Copying the APK to another phone or using another ChatGPT account therefore leaves the agent locked.
+After both fingerprints are configured in the private GitHub Actions Secrets, the app only enables its agent when both the device and the ChatGPT account match. Copying the APK to another phone or using another ChatGPT account therefore leaves the agent locked.
 
 This is practical personal-use anti-sharing, not an absolute DRM guarantee against a determined attacker who can reverse-engineer and patch APK bytecode.
 
@@ -63,16 +70,14 @@ This is practical personal-use anti-sharing, not an absolute DRM guarantee again
 
 ## CI
 
-GitHub Actions currently builds an enrollment/debug APK and uploads it as the `JarvisMobile-enrollment` artifact. A persistent private signing key will be moved into GitHub Actions Secrets before the owner-locked release channel is enabled.
+GitHub Actions is configured for manual runs and version tags rather than every development commit. This avoids wasting runner attempts while the current GitHub runner is unavailable. A persistent private APK signing key still needs to be stored in GitHub Actions Secrets before the enrollment APK is installed, because enrollment and owner-locked updates must use the same signing identity.
 
-## Planned v0.2
+## Next development block
 
-- Serialize rotating refresh-token updates for concurrent requests
-- Confirmation gate for irreversible/high-impact actions
-- Contact-name lookup + call confirmation
-- Multi-step observe → act → observe loop
-- Media controls
 - Notification reader/action layer
 - Foreground voice service / wake phrase
+- Flashlight and other safe system actions
 - Better UI and local conversation store
 - Screen-capture/vision fallback when Accessibility tree is insufficient
+- Persistent release signing through GitHub Actions Secrets
+- First successful enrollment APK build and on-device test
