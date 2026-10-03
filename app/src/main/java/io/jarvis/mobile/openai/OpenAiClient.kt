@@ -123,6 +123,7 @@ Allowed actions:
 {"type":"recents"}
 {"type":"notifications"}
 {"type":"read_notifications"}
+{"type":"open_notification","query":"title, app or text fragment"}
 {"type":"dismiss_notification","query":"title, app or text fragment"}
 {"type":"notification_access_settings"}
 {"type":"quick_settings"}
@@ -136,7 +137,7 @@ Allowed actions:
 {"type":"media_previous"}
 {"type":"call_contact","name":"Иван"}
 {"type":"call_number","number":"+123"}
-Use read_notifications only when the user explicitly asks to inspect/read/check notifications. Use dismiss_notification only for a notification the user specifically asked to clear; Android will require a separate confirmation. If notification access is unavailable, use notification_access_settings. Never invent an Android action outside this allow-list. Prefer semantic actions (open_app, click_text, type_text) over screen coordinates.
+Use read_notifications only when the user explicitly asks to inspect/read/check notifications. Use open_notification only when the user explicitly asks to open a notification and the target can be identified from the notification summary. Use dismiss_notification only for a notification the user specifically asked to clear; Android will require a separate confirmation. If notification access is unavailable, use notification_access_settings. Never invent an Android action outside this allow-list. Prefer semantic actions (open_app, click_text, type_text) over screen coordinates.
 For a phone call, prefer call_contact when the user names a saved contact; use call_number only when the user provides a number. Never claim the call was placed. The Android app will require a separate explicit user confirmation before executing it. For any other irreversible or high-impact action not represented in the allow-list, return no action and explain that confirmation or a dedicated safe action is required.
 """
     }
