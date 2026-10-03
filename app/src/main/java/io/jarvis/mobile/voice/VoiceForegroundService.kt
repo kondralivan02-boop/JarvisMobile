@@ -61,8 +61,10 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         session = auth.existingSession()
         selectedModel = null
 
-        recognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
-            setRecognitionListener(this@VoiceForegroundService)
+        recognizer = createRecognizer().apply {
+            setRecognitionListener(
+                this@VoiceForegroundService
+            )
         }
 
         tts = TextToSpeech(this, this).apply {
@@ -323,6 +325,20 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         return picked.first
     }
 
+    private fun createRecognizer(): SpeechRecognizer {
+        return if (
+            Build.VERSION.SDK_INT >= 31 &&
+            SpeechRecognizer
+                .isOnDeviceRecognitionAvailable(this)
+        ) {
+            SpeechRecognizer
+                .createOnDeviceSpeechRecognizer(this)
+        } else {
+            SpeechRecognizer
+                .createSpeechRecognizer(this)
+        }
+    }
+
     private fun listenNow() {
         if (!running || processing.get()) return
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
@@ -336,8 +352,18 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
             )
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+            putExtra(
+                RecognizerIntent.EXTRA_PARTIAL_RESULTS,
+                false
+            )
+            putExtra(
+                RecognizerIntent.EXTRA_MAX_RESULTS,
+                3
+            )
+            putExtra(
+                RecognizerIntent.EXTRA_PREFER_OFFLINE,
+                true
+            )
         }
 
         runCatching {
