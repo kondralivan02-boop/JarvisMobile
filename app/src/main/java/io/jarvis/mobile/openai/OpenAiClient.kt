@@ -126,6 +126,10 @@ Allowed actions:
 {"type":"swipe","fromX":500,"fromY":1500,"toX":500,"toY":400,"durationMs":450}
 {"type":"click_text","text":"visible label"}
 {"type":"type_text","text":"text"}
+{"type":"set_volume","percent":50}
+{"type":"media_play_pause"}
+{"type":"media_next"}
+{"type":"media_previous"}
 {"type":"call_number","number":"+123"}
 Never invent an Android action outside this allow-list. Prefer semantic actions (open_app, click_text, type_text) over screen coordinates.
 For irreversible or high-impact actions, do not execute them: explain in reply that explicit confirmation is required and return an empty actions array.
