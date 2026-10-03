@@ -12,6 +12,9 @@ def require(ok: bool, message: str) -> None:
 
 wrapper = ROOT / "gradle/wrapper/gradle-wrapper.jar"
 props = ROOT / "gradle/wrapper/gradle-wrapper.properties"
+gradle_properties = ROOT / "gradle.properties"
+root_build = ROOT / "build.gradle.kts"
+app_build = ROOT / "app/build.gradle.kts"
 settings = ROOT / "settings.gradle.kts"
 workflow = ROOT / ".github/workflows/android-build.yml"
 bootstrap_build = ROOT / "bootstrap/build.gradle.kts"
@@ -39,6 +42,39 @@ require(
     "distributionSha256Sum=bbaeb2fef8710818cf0e261201dab964c572f92b942812df0c3620d62a529a01"
     in props_text,
     "Gradle 9.6 distribution checksum is missing",
+)
+
+
+gradle_properties_text = (
+    gradle_properties.read_text(encoding="utf-8")
+    if gradle_properties.exists()
+    else ""
+)
+root_build_text = (
+    root_build.read_text(encoding="utf-8")
+    if root_build.exists()
+    else ""
+)
+app_build_text = (
+    app_build.read_text(encoding="utf-8")
+    if app_build.exists()
+    else ""
+)
+
+require(
+    'id("com.android.application") version "9.4.1" apply false' in root_build_text,
+    "Root build must stay on Android Gradle Plugin 9.4.1 during first-APK stabilization",
+)
+require(
+    "android.builtInKotlin=false" not in gradle_properties_text.replace(" ", ""),
+    "AGP 9 built-in Kotlin must remain enabled",
+)
+require(
+    "org.jetbrains.kotlin.android" not in root_build_text
+    and "org.jetbrains.kotlin.android" not in app_build_text
+    and "kotlin-android" not in root_build_text
+    and "kotlin-android" not in app_build_text,
+    "Do not apply the legacy Kotlin Android plugin with AGP 9 built-in Kotlin",
 )
 
 settings_text = settings.read_text(encoding="utf-8") if settings.exists() else ""
