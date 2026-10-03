@@ -151,6 +151,10 @@ class OpenAiClient {
         add("dismiss_notification", "query" to "string")
         add("notification_access_settings")
         add("quick_settings")
+        add("internet_settings")
+        add("bluetooth_settings")
+        add("display_settings")
+        add("sound_settings")
         add("tap", "x" to "number", "y" to "number")
         add(
             "swipe",
@@ -224,6 +228,10 @@ Allowed actions:
 {"type":"dismiss_notification","query":"title, app or text fragment"}
 {"type":"notification_access_settings"}
 {"type":"quick_settings"}
+{"type":"internet_settings"}
+{"type":"bluetooth_settings"}
+{"type":"display_settings"}
+{"type":"sound_settings"}
 {"type":"tap","x":123,"y":456}
 {"type":"swipe","fromX":500,"fromY":1500,"toX":500,"toY":400,"durationMs":450}
 {"type":"click_text","text":"visible label"}
