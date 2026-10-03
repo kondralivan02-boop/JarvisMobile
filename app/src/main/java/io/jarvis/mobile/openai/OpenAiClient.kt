@@ -175,6 +175,9 @@ class OpenAiClient {
         add("dismiss_notification", "query" to "string")
         add("notification_access_settings")
         add("quick_settings")
+        add("lock_screen")
+        add("power_dialog")
+        add("system_screenshot")
         add("internet_settings")
         add("bluetooth_settings")
         add("display_settings")
@@ -260,6 +263,9 @@ Allowed actions:
 {"type":"dismiss_notification","query":"title, app or text fragment"}
 {"type":"notification_access_settings"}
 {"type":"quick_settings"}
+{"type":"lock_screen"}
+{"type":"power_dialog"}
+{"type":"system_screenshot"}
 {"type":"internet_settings"}
 {"type":"bluetooth_settings"}
 {"type":"display_settings"}
