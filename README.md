@@ -1,6 +1,6 @@
 # Jarvis Mobile — personal Android/OpenAI assistant
 
-Version: 0.3.0-dev
+Version: 0.4.0-dev
 
 Jarvis Mobile is an independent Android assistant prototype. It is **not** the official ChatGPT app and must not be presented as an OpenAI product.
 
@@ -47,6 +47,17 @@ Primary test device:
 - Native entry points for Internet, Bluetooth, display and sound settings
 - Clipboard read only on explicit request; local clipboard write
 - Source-level action-contract validation in CI (Action ↔ Engine ↔ parser ↔ strict schema)
+- Foreground voice mode with visible notification and wake phrase `Джарвис/Jarvis`
+- Persistent account model selector shared by text and voice modes
+- Encrypted local conversation history using Android Keystore
+- Accessibility observations now include package, view ID, bounds and scrollability
+- Semantic click/type by view ID and semantic scroll actions
+- Password fields are redacted from observations and blocked from automatic typing
+- Deterministic safety gate for risky universal UI clicks such as Send/Pay/Delete/Install
+- SMS compose flow using local contact resolution; final Send click remains confirmation-gated
+- Optional Android 14 MediaProjection screen-vision session with explicit user consent
+- Vision image input is sent to Responses only when Accessibility is insufficient or a UI action failed
+- Global lock-screen, power-dialog and system-screenshot actions
 
 ## Personal anti-sharing design
 
@@ -78,13 +89,13 @@ This is practical personal-use anti-sharing, not an absolute DRM guarantee again
 
 ## CI
 
-GitHub Actions is configured for manual runs and version tags rather than every development commit. This avoids wasting runner attempts while the current GitHub runner is unavailable. A persistent private APK signing key still needs to be stored in GitHub Actions Secrets before the enrollment APK is installed, because enrollment and owner-locked updates must use the same signing identity.
+GitHub Actions is configured for manual runs and version tags rather than every development commit. A runner probe on 2026-10-03 still failed before any job step started, so Android compilation remains externally blocked rather than failing inside project code. A persistent private APK signing key still needs to be stored in GitHub Actions Secrets before the enrollment APK is installed, because enrollment and owner-locked updates must use the same signing identity.
 
 ## Next development block
 
-- Foreground voice service / wake phrase
-- Better UI and local conversation store
 - File/document picker and safe URI handling
-- Screen-capture/vision fallback when Accessibility tree is insufficient
+- Better ChatGPT-like conversation UI
+- Dedicated low-power wake-word engine evaluation (current wake phrase uses Android SpeechRecognizer while Voice mode is active)
+- MediaProjection orientation/resize handling
 - Persistent release signing through GitHub Actions Secrets
 - First successful enrollment APK build and on-device test
