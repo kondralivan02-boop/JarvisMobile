@@ -8,11 +8,15 @@ import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.net.Uri
 import android.provider.AlarmClock
+import android.provider.CalendarContract
 import android.provider.ContactsContract
 import android.provider.Settings
 import android.view.KeyEvent
 import io.jarvis.mobile.accessibility.JarvisAccessibilityService
 import io.jarvis.mobile.notifications.JarvisNotificationListenerService
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 class ActionEngine(private val context: Context) {
 
@@ -49,6 +53,8 @@ class ActionEngine(private val context: Context) {
             is Action.SetTimer -> setTimer(action.seconds, action.message)
             Action.ShowAlarms -> showAlarmClock(AlarmClock.ACTION_SHOW_ALARMS, "alarms")
             Action.ShowTimers -> showAlarmClock(AlarmClock.ACTION_SHOW_TIMERS, "timers")
+            Action.OpenCalendar -> openCalendar()
+            is Action.CreateCalendarEvent -> createCalendarEvent(action)
             Action.MediaPlayPause -> mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, "Media play/pause")
             Action.MediaNext -> mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT, "Media next")
             Action.MediaPrevious -> mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS, "Media previous")
@@ -104,6 +110,47 @@ class ActionEngine(private val context: Context) {
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(launch)
         return "Opened ${match.loadLabel(pm)}"
+    }
+
+    private fun openCalendar(): String {
+        val uri = CalendarContract.CONTENT_URI.buildUpon()
+            .appendPath("time")
+            .appendPath(System.currentTimeMillis().toString())
+            .build()
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW, uri)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+        return "Opened calendar"
+    }
+
+    private fun createCalendarEvent(action: Action.CreateCalendarEvent): String {
+        val start = LocalDateTime.parse(
+            action.startLocal,
+            DateTimeFormatter.ISO_LOCAL_DATE_TIME
+        )
+        val startMs = start
+            .atZone(ZoneId.systemDefault())
+            .toInstant()
+            .toEpochMilli()
+        val duration = action.durationMinutes.coerceIn(1, 10_080)
+        val endMs = start
+            .plusMinutes(duration.toLong())
+            .atZone(ZoneId.systemDefault())
+            .toInstant()
+            .toEpochMilli()
+
+        val intent = Intent(Intent.ACTION_INSERT)
+            .setData(CalendarContract.Events.CONTENT_URI)
+            .putExtra(CalendarContract.Events.TITLE, action.title.take(160))
+            .putExtra(CalendarContract.Events.EVENT_LOCATION, action.location.take(240))
+            .putExtra(CalendarContract.Events.DESCRIPTION, action.description.take(500))
+            .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, startMs)
+            .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, endMs)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+        context.startActivity(intent)
+        return "Opened calendar event editor for " + action.title
     }
 
     private fun setAlarm(hour: Int, minute: Int, message: String): String {
