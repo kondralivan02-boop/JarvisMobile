@@ -11,6 +11,9 @@ sealed interface Action {
     data class DismissNotification(val query: String) : Action
     data object NotificationAccessSettings : Action
     data object QuickSettings : Action
+    data object LockScreen : Action
+    data object PowerDialog : Action
+    data object SystemScreenshot : Action
     data object InternetSettings : Action
     data object BluetoothSettings : Action
     data object DisplaySettings : Action
