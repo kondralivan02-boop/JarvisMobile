@@ -165,7 +165,11 @@ class OpenAiClient {
             "durationMs" to "integer"
         )
         add("click_text", "text" to "string")
+        add("click_view_id", "viewId" to "string")
         add("type_text", "text" to "string")
+        add("type_view_id", "viewId" to "string", "text" to "string")
+        add("scroll_forward")
+        add("scroll_backward")
         add("read_clipboard")
         add("set_clipboard", "text" to "string")
         add("set_volume", "percent" to "integer")
@@ -237,7 +241,11 @@ Allowed actions:
 {"type":"tap","x":123,"y":456}
 {"type":"swipe","fromX":500,"fromY":1500,"toX":500,"toY":400,"durationMs":450}
 {"type":"click_text","text":"visible label"}
+{"type":"click_view_id","viewId":"package:id/name"}
 {"type":"type_text","text":"text"}
+{"type":"type_view_id","viewId":"package:id/input","text":"text"}
+{"type":"scroll_forward"}
+{"type":"scroll_backward"}
 {"type":"read_clipboard"}
 {"type":"set_clipboard","text":"text"}
 {"type":"set_volume","percent":50}
@@ -253,7 +261,7 @@ Allowed actions:
 {"type":"media_previous"}
 {"type":"call_contact","name":"Иван"}
 {"type":"call_number","number":"+123"}
-Use read_clipboard only when the user explicitly asks to read, inspect, paste, summarize, or otherwise use the current clipboard. For create_calendar_event, startLocal must use ISO local date-time format such as 2026-10-03T18:30 and should be based on DEVICE_LOCAL_TIME. Use read_notifications only when the user explicitly asks to inspect/read/check notifications. Use open_notification only when the user explicitly asks to open a notification and the target can be identified from the notification summary. Use dismiss_notification only for a notification the user specifically asked to clear; Android will require a separate confirmation. If notification access is unavailable, use notification_access_settings. Never invent an Android action outside this allow-list. Prefer semantic actions (open_app, click_text, type_text) over screen coordinates.
+Use read_clipboard only when the user explicitly asks to read, inspect, paste, summarize, or otherwise use the current clipboard. For create_calendar_event, startLocal must use ISO local date-time format such as 2026-10-03T18:30 and should be based on DEVICE_LOCAL_TIME. Use read_notifications only when the user explicitly asks to inspect/read/check notifications. Use open_notification only when the user explicitly asks to open a notification and the target can be identified from the notification summary. Use dismiss_notification only for a notification the user specifically asked to clear; Android will require a separate confirmation. If notification access is unavailable, use notification_access_settings. Never invent an Android action outside this allow-list. Prefer semantic actions in this order when possible: open_app, click_view_id/type_view_id, click_text/type_text, scroll_forward/scroll_backward. Use raw tap/swipe coordinates only as a last fallback, using CURRENT_ANDROID_SCREEN bounds.
 For a phone call, prefer call_contact when the user names a saved contact; use call_number only when the user provides a number. Never claim the call was placed. The Android app will require a separate explicit user confirmation before executing it. For any other irreversible or high-impact action not represented in the allow-list, return no action and explain that confirmation or a dedicated safe action is required.
 """
     }
