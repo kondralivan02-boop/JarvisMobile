@@ -26,6 +26,7 @@ import io.jarvis.mobile.openai.OpenAiClient
 import io.jarvis.mobile.openai.OpenAiSession
 import io.jarvis.mobile.openai.ModelPreference
 import io.jarvis.mobile.security.OwnerGate
+import io.jarvis.mobile.storage.ConversationStore
 import io.jarvis.mobile.voice.VoiceController
 import io.jarvis.mobile.voice.VoiceForegroundService
 
@@ -37,6 +38,7 @@ class MainActivity : Activity() {
     private lateinit var voice: VoiceController
     private lateinit var ownerGate: OwnerGate
     private lateinit var modelPreference: ModelPreference
+    private lateinit var conversationStore: ConversationStore
     private lateinit var modelSpinner: Spinner
     private var session: OpenAiSession? = null
     private var selectedModel: String? = null
@@ -48,6 +50,7 @@ class MainActivity : Activity() {
         auth = OpenAiAuthManager(this)
         ownerGate = OwnerGate(this)
         modelPreference = ModelPreference(this)
+        conversationStore = ConversationStore(this)
         orchestrator = AgentOrchestrator(ActionEngine(this))
         session = auth.existingSession()
         selectedModel = null
@@ -66,6 +69,14 @@ class MainActivity : Activity() {
             append("ACCOUNT FP: ${ownerGate.accountFingerprint(it)}")
             append("OWNER STATUS: ${ownerGate.authorizationStatus(it)}")
             loadModels(it)
+        }
+        restoreConversationPreview()
+    }
+
+    private fun restoreConversationPreview() {
+        conversationStore.load(12).forEach { message ->
+            val prefix = if (message.role == "user") "YOU: " else "AI: "
+            append(prefix + message.text)
         }
     }
 
@@ -301,9 +312,17 @@ class MainActivity : Activity() {
                 val fresh = if (s.expiresAtEpochSeconds <= System.currentTimeMillis() / 1000L + 300L) {
                     auth.refresh(s).also { session = it }
                 } else s
-                orchestrator.run(fresh, model, trimmed)
+                val history = conversationStore.asPairs(16)
+                orchestrator.run(
+                    fresh,
+                    model,
+                    trimmed,
+                    history
+                )
             }
                 .onSuccess { outcome ->
+                    conversationStore.append("user", trimmed)
+                    conversationStore.append("assistant", outcome.reply)
                     runOnUiThread {
                         append("AI: ${outcome.reply}")
                         outcome.results.forEach { append("ACTION: $it") }
