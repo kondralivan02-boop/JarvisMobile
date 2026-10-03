@@ -17,6 +17,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Validate action contract
+        run: python3 scripts/validate_action_contract.py
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
