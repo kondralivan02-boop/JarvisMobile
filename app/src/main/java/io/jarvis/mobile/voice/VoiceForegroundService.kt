@@ -27,6 +27,7 @@ import io.jarvis.mobile.openai.OpenAiClient
 import io.jarvis.mobile.openai.OpenAiSession
 import io.jarvis.mobile.openai.ModelPreference
 import io.jarvis.mobile.security.OwnerGate
+import io.jarvis.mobile.storage.ConversationStore
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -41,6 +42,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     private lateinit var ownerGate: OwnerGate
     private lateinit var orchestrator: AgentOrchestrator
     private lateinit var modelPreference: ModelPreference
+    private lateinit var conversationStore: ConversationStore
 
     private var session: OpenAiSession? = null
     private var selectedModel: String? = null
@@ -54,6 +56,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         auth = OpenAiAuthManager(this)
         ownerGate = OwnerGate(this)
         modelPreference = ModelPreference(this)
+        conversationStore = ConversationStore(this)
         orchestrator = AgentOrchestrator(ActionEngine(this))
         session = auth.existingSession()
         selectedModel = null
@@ -257,7 +260,15 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                     return@Thread
                 }
 
-                val outcome = orchestrator.run(fresh, model, command)
+                val history = conversationStore.asPairs(16)
+                val outcome = orchestrator.run(
+                    fresh,
+                    model,
+                    command,
+                    history
+                )
+                conversationStore.append("user", command)
+                conversationStore.append("assistant", outcome.reply)
                 pendingConfirmation = outcome.pendingConfirmation
 
                 val confirmation = outcome.confirmationText
