@@ -15,5 +15,6 @@ sealed interface Action {
     data object MediaPlayPause : Action
     data object MediaNext : Action
     data object MediaPrevious : Action
+    data class CallContact(val name: String) : Action
     data class CallNumber(val number: String) : Action
 }
