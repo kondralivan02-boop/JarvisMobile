@@ -135,23 +135,41 @@ class JarvisAccessibilityService : AccessibilityService() {
         }
 
         walk(root)
-        val node = best ?: return ""
-        val text = if (node.isPassword) {
-            "[REDACTED]"
-        } else {
-            node.text?.toString()?.trim().orEmpty()
-        }
-        val desc = if (node.isPassword) {
-            "[REDACTED]"
-        } else {
-            node.contentDescription?.toString()?.trim().orEmpty()
-        }
-        val id = node.viewIdResourceName.orEmpty()
+        var node: AccessibilityNodeInfo? =
+            best ?: return ""
 
-        return listOf(text, desc, id)
-            .filter { it.isNotBlank() }
+        val labels = linkedSetOf<String>()
+
+        repeat(5) {
+            val current = node ?: return@repeat
+
+            if (current.isPassword) {
+                labels += "[REDACTED]"
+            } else {
+                current.text
+                    ?.toString()
+                    ?.trim()
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { labels += it }
+
+                current.contentDescription
+                    ?.toString()
+                    ?.trim()
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { labels += it }
+
+                current.viewIdResourceName
+                    ?.trim()
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { labels += it }
+            }
+
+            node = current.parent
+        }
+
+        return labels
             .joinToString(" | ")
-            .take(400)
+            .take(700)
     }
 
     fun screenSummary(maxNodes: Int = 160): String {
