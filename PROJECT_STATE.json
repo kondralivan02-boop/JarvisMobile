@@ -29,7 +29,9 @@
     "jdk": 17,
     "build_tools": "36.0.0",
     "wrapper_jar_sha256": "497c8c2a7e5031f6aa847f88104aa80a93532ec32ee17bdb8d1d2f67a194a9c7",
-    "gradle_bin_sha256": "bbaeb2fef8710818cf0e261201dab964c572f92b942812df0c3620d62a529a01"
+    "gradle_bin_sha256": "bbaeb2fef8710818cf0e261201dab964c572f92b942812df0c3620d62a529a01",
+    "android_platform_package": "platforms;android-37.0",
+    "full_jdk_verified_in_prior_work_session": "Temurin 17.0.20.1"
   },
   "build_status": {
     "apk_built": false,
@@ -46,7 +48,14 @@
       "artifacts": [],
       "interpretation": "GitHub-hosted job failed before Checkout or any repository code executed"
     },
-    "branch_push_trigger": "disabled_after_one_shot_probe"
+    "branch_push_trigger": "disabled_after_one_shot_probe",
+    "android_gradle_build_has_run": true,
+    "bootstrap_resource_processing_reached": true,
+    "last_bootstrap_build_exit_code": 1,
+    "last_bootstrap_failure_reason": "Not recovered: prior temporary Gradle log is unavailable in the current chat environment",
+    "prior_work_session_sdk_ready": true,
+    "prior_work_session_javac_verified": true,
+    "persistent_local_gradle_log": "build-logs/bootstrap-last.log"
   },
   "contracts": {
     "action_classes": 42,
@@ -59,7 +68,9 @@
     "build_doctor": "pass_static"
   },
   "next_steps": [
-    "Build :bootstrap:assembleDebug",
+    "Run bash scripts/build_bootstrap_local.sh in a working Android build environment",
+    "Read build-logs/bootstrap-last.log and fix only the confirmed bootstrap failure",
+    "Verify bootstrap-debug.apk checksum, signing and manifest",
     "Install bootstrap-debug.apk on SM-A525F",
     "Verify bootstrap launch",
     "Build :app:assembleDebug",
@@ -78,7 +89,6 @@
     "Do not embed OpenAI API keys",
     "Re-check current official OpenAI auth/API docs before changing endpoints/scopes"
   ],
-  "current_head": "765d16d90d307aa360a221299bd0650c9c61f809",
   "latest_stabilization": {
     "loopback_callback_exact_path": true,
     "loopback_jvm_smoke": "LOOPBACK_CALLBACK_TEST_OK",
@@ -86,6 +96,10 @@
     "confirmed_actions_reauthorize_owner": true,
     "voice_reloads_persisted_session_before_authorization": true,
     "local_bootstrap_runs_build_doctor_first": true,
-    "build_doctor_checks_manifest_components": true
-  }
+    "build_doctor_checks_manifest_components": true,
+    "android_platform_package_corrected": true,
+    "bootstrap_gradle_log_preserved": true
+  },
+  "last_updated": "2026-10-04",
+  "state_based_on_head": "99b71e90b55f18ea1c1dfecdd4447b8f4f21ad95"
 }

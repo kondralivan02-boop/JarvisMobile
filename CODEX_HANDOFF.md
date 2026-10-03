@@ -936,3 +936,19 @@ Additional verified fixes after the original handoff:
 - Build Doctor manifest-component checks;
 - local bootstrap path runs Build Doctor first;
 - fresh GitHub Actions probe `37151529021` still failed before any step with no artifacts.
+
+
+---
+
+## 33. Build continuation — 2026-10-04
+
+This section supersedes older build-status statements where they conflict.
+
+- Prior Work session installed verified Android command-line tools 15859902, Platform 37.0, Build Tools 36.0.0 and Platform Tools.
+- Full Temurin JDK 17.0.20.1 with working `javac` was verified.
+- A real `:bootstrap:assembleDebug` reached bootstrap Android resource-processing tasks and exited 1; the final error line was lost with the temporary environment and must be reproduced.
+- SDK package-name mismatch was confirmed: use `platforms;android-37.0` while keeping `compileSdk = 37` / `targetSdk = 37`.
+- SDK package/path fix committed as `2eafef732fb40315e7e33cbdff31662c9dbd63a7`.
+- Persistent local Gradle failure logging committed as `99b71e90b55f18ea1c1dfecdd4447b8f4f21ad95`; next local run writes `build-logs/bootstrap-last.log`.
+- GitHub Actions runner issue remains separate: latest known run `37151529021` failed before Checkout.
+- No successful bootstrap APK or device install is claimed yet.

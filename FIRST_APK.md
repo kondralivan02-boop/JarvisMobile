@@ -103,3 +103,25 @@ Verified on working branch at commit `88938af64895`:
 
 Until the first APK is installed and launched, do not add new product features
 to this branch.
+
+## Work continuation — 2026-10-04
+
+The older statements above saying that no usable Android SDK/build attempt existed are historical and are superseded by this section.
+
+Verified in the prior Work session:
+
+- Gradle 9.6.0 was downloaded and matched the pinned SHA-256.
+- Android command-line tools 15859902 were fully downloaded and matched the pinned SHA-256.
+- SDK Manager exposed the platform as `platforms;android-37.0`, not `platforms;android-37`.
+- Android Platform 37.0, Build Tools 36.0.0 and Platform Tools were installed.
+- A full Temurin JDK 17.0.20.1 was installed and `javac -version` succeeded.
+- A real `:bootstrap:assembleDebug` run reached Android bootstrap resource-processing tasks and then exited with code 1.
+- The final failure line was not recovered before the temporary Work environment ended, so no cause is guessed here.
+- No bootstrap APK has been proven to exist yet.
+
+Repository stabilization after that session:
+
+- commit `2eafef732fb40315e7e33cbdff31662c9dbd63a7` corrected the SDK package/path contract to `android-37.0` in devcontainer, CI, local build helper and Build Doctor;
+- commit `99b71e90b55f18ea1c1dfecdd4447b8f4f21ad95` made the local bootstrap helper preserve the Gradle failure log at `build-logs/bootstrap-last.log` while keeping the real Gradle exit status.
+
+Current next step: run `bash scripts/build_bootstrap_local.sh` in a working Android build environment, inspect the preserved log, and fix only the confirmed failure.

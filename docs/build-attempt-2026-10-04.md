@@ -22,3 +22,17 @@ Latest observed run remained `37151529021`, job `111286248565`, failed before Ch
 ## Next step
 
 Complete verified Android SDK installation and resolve Android Maven dependency access, then run `:bootstrap:assembleDebug` again. Gradle itself now has a verified local distribution, but local caches are transient. No product source or build configuration was changed. Feature freeze remains in force; no APK or device-test success is claimed.
+
+## Later continuation in Work — supersedes the incomplete SDK state above
+
+After the earlier attempt recorded above, the environment progressed further:
+
+- Android command-line tools 15859902 completed and matched SHA-256 `4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583`.
+- SDK Manager's actual platform package name was confirmed as `platforms;android-37.0`.
+- Android Platform 37.0, Build Tools 36.0.0 and Platform Tools were installed successfully.
+- The initial Java environment lacked `javac`; a full Temurin JDK 17.0.20.1 was then installed and `javac -version` succeeded.
+- `./gradlew --no-daemon --stacktrace :bootstrap:assembleDebug` was run again and reached bootstrap Android resource-processing tasks before exiting with code 1.
+- The temporary log `/tmp/jarvis-bootstrap-jdk.log` was not preserved across environments, so the final failure reason is still unknown and must be reproduced.
+- No successful APK build is claimed.
+
+The repository now uses `platforms;android-37.0` consistently and the local helper writes the next Gradle run to `build-logs/bootstrap-last.log` so the failure cannot be lost again.
