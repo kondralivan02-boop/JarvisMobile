@@ -56,7 +56,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         modelPreference = ModelPreference(this)
         orchestrator = AgentOrchestrator(ActionEngine(this))
         session = auth.existingSession()
-        selectedModel = modelPreference.get()
+        selectedModel = null
 
         recognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
             setRecognitionListener(this@VoiceForegroundService)
