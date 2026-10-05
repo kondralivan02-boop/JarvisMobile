@@ -26,7 +26,7 @@ class VoiceController(
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
         }
         onStatus("Слушаю…")
         recognizer.startListening(intent)
@@ -55,24 +55,23 @@ class VoiceController(
     override fun onEndOfSpeech() { onStatus("Обрабатываю…") }
     override fun onError(error: Int) {
         diagnostics.recordVoiceError(error)
+        if (error == SpeechRecognizer.ERROR_NO_MATCH) {
+            onStatus("Слушаю…")
+            return
+        }
         onStatus("Ошибка распознавания: $error")
     }
     override fun onEvent(eventType: Int, params: Bundle?) = Unit
 
-    override fun onPartialResults(partialResults: Bundle?) {
-        partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-            ?.firstOrNull()
-            ?.let { onStatus(it) }
-    }
+    override fun onPartialResults(partialResults: Bundle?) = Unit
 
     override fun onResults(results: Bundle?) {
         val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-            ?.firstOrNull().orEmpty()
-        if (text.isNotBlank()) {
-            diagnostics.recordVoiceSuccess()
-            onText(text)
-        } else {
-            onStatus("Не расслышал")
-        }
+            ?.firstOrNull()
+            ?.trim()
+            .orEmpty()
+        if (text.isBlank()) return
+        diagnostics.recordVoiceSuccess()
+        onText(text)
     }
 }
