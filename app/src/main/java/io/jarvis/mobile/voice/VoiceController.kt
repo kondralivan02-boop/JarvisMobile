@@ -7,6 +7,7 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import io.jarvis.mobile.diagnostics.RuntimeDiagnostics
 import java.util.Locale
 
 class VoiceController(
@@ -19,6 +20,7 @@ class VoiceController(
         setRecognitionListener(this@VoiceController)
     }
     private val tts = TextToSpeech(context, this)
+    private val diagnostics = RuntimeDiagnostics(context)
 
     fun listen() {
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -51,7 +53,10 @@ class VoiceController(
     override fun onRmsChanged(rmsdB: Float) = Unit
     override fun onBufferReceived(buffer: ByteArray?) = Unit
     override fun onEndOfSpeech() { onStatus("Обрабатываю…") }
-    override fun onError(error: Int) { onStatus("Ошибка распознавания: $error") }
+    override fun onError(error: Int) {
+        diagnostics.recordVoiceError(error)
+        onStatus("Ошибка распознавания: $error")
+    }
     override fun onEvent(eventType: Int, params: Bundle?) = Unit
 
     override fun onPartialResults(partialResults: Bundle?) {
@@ -63,6 +68,11 @@ class VoiceController(
     override fun onResults(results: Bundle?) {
         val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
             ?.firstOrNull().orEmpty()
-        if (text.isNotBlank()) onText(text) else onStatus("Не расслышал")
+        if (text.isNotBlank()) {
+            diagnostics.recordVoiceSuccess()
+            onText(text)
+        } else {
+            onStatus("Не расслышал")
+        }
     }
 }
