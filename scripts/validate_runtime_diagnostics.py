@@ -18,6 +18,7 @@ def require(condition: bool, message: str) -> None:
 
 diagnostics = read("app/src/main/java/io/jarvis/mobile/diagnostics/RuntimeDiagnostics.kt")
 voice = read("app/src/main/java/io/jarvis/mobile/voice/VoiceForegroundService.kt")
+controller = read("app/src/main/java/io/jarvis/mobile/voice/VoiceController.kt")
 main = read("app/src/main/java/io/jarvis/mobile/MainActivity.kt")
 
 require("class RuntimeDiagnostics" in diagnostics, "RuntimeDiagnostics must exist")
@@ -28,8 +29,26 @@ for token in ["RECORD_AUDIO", "JarvisAccessibilityService", "JarvisNotificationL
 require("ERROR_NO_MATCH" in diagnostics or "NO_MATCH" in diagnostics, "Diagnostics must name SpeechRecognizer error 7 / NO_MATCH")
 require("recordVoiceError" in diagnostics, "Diagnostics must record voice errors")
 require("recordVoiceError" in voice, "VoiceForegroundService must feed errors into diagnostics")
+for name, source in [("VoiceController", controller), ("VoiceForegroundService", voice)]:
+    require("diagnostics.recordVoiceError(error)" in source, f"{name} must record recognition errors")
+    require("diagnostics.recordVoiceSuccess()" in source, f"{name} must record nonempty recognition success")
+require("KEY_NO_MATCH" in diagnostics and "error == SpeechRecognizer.ERROR_NO_MATCH" in diagnostics,
+        "NO_MATCH must increment a separate counter")
+require("file.writeText(report)" in diagnostics, "Diagnostics must test internal report storage")
+for forbidden in ["requestPermissions(", "createScreenCaptureIntent(", "startActivity(",
+                  "engine.execute(", "accessToken", "session.subject", "Log."]:
+    require(forbidden not in diagnostics, f"Passive diagnostics must not use {forbidden}")
 require("RuntimeDiagnostics" in main, "MainActivity must expose runtime diagnostics")
 require("Self-test" in main or "SELF-TEST" in main, "UI must expose a Self-test control")
+self_test = main.partition("private fun runSelfTest()")[2].partition("private fun newConversation()")[0]
+require("Thread {" in self_test and "RuntimeDiagnostics(this).run()" in self_test,
+        "Self-test must run outside the UI thread")
+require("runOnUiThread" in self_test and "clipboard.setPrimaryClip" in self_test
+        and 'ClipData.newPlainText("Jarvis Self-test", report)' in self_test,
+        "Self-test must copy the full report to Clipboard")
+require('append("SELF-TEST: готово, лог скопирован в буфер")' in self_test
+        and "append(report)" not in self_test,
+        "Self-test UI must show only the completion message")
 
 if checks:
     print("RUNTIME DIAGNOSTICS CONTRACT: FAIL")

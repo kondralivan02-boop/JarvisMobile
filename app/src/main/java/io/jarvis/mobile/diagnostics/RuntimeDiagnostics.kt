@@ -33,12 +33,27 @@ class RuntimeDiagnostics(private val context: Context) {
         results += Result(if (JarvisAccessibilityService.instance != null) Status.PASS else Status.NOT_CONFIGURED, "JarvisAccessibilityService", if (JarvisAccessibilityService.instance != null) "connected" else "not connected/enabled")
         results += Result(if (JarvisNotificationListenerService.instance != null) Status.PASS else Status.NOT_CONFIGURED, "JarvisNotificationListenerService", if (JarvisNotificationListenerService.instance != null) "connected" else "not connected/enabled")
         results += Result(if (ScreenCaptureService.instance != null) Status.PASS else Status.BLOCKED, "ScreenCaptureService", if (ScreenCaptureService.instance != null) "active" else "requires current MediaProjection user consent")
-        results += Result(if (session != null) Status.PASS else Status.NOT_CONFIGURED, "OpenAI", if (session != null) "saved session present" else "not connected")
-        results += Result(if (ownerGate.mode == OwnerGate.Mode.LOCKED) Status.PASS else Status.BLOCKED, "OwnerGate", if (ownerGate.mode == OwnerGate.Mode.ENROLLMENT_ONLY) "ENROLLMENT_ONLY: Android actions intentionally blocked" else ownerGate.authorizationStatus(session))
+        val sessionExpired = session != null && session.expiresAtEpochSeconds <= System.currentTimeMillis() / 1000L
+        results += Result(when {
+            session == null -> Status.NOT_CONFIGURED
+            sessionExpired -> Status.BLOCKED
+            else -> Status.PASS
+        }, "OpenAI", when {
+            session == null -> "not connected"
+            sessionExpired -> "saved session expired; no refresh attempted"
+            else -> "saved session present"
+        })
+        val ownerStatus = runCatching { ownerGate.authorizationStatus(session) }
+            .getOrDefault("CHECK_FAILED")
+        results += Result(when (ownerStatus) {
+            "AUTHORIZED" -> Status.PASS
+            "CHECK_FAILED" -> Status.FAIL
+            else -> Status.BLOCKED
+        }, "OwnerGate", if (ownerGate.mode == OwnerGate.Mode.ENROLLMENT_ONLY) "ENROLLMENT_ONLY: Android actions intentionally blocked" else ownerStatus)
 
-        val noMatch = prefs.getLong(KEY_NO_MATCH, 0L)
-        val successes = prefs.getLong(KEY_SUCCESS, 0L)
-        val totalErrors = prefs.getLong(KEY_ERRORS, 0L)
+        val (noMatch, successes, totalErrors) = synchronized(VOICE_LOCK) {
+            Triple(prefs.getLong(KEY_NO_MATCH, 0L), prefs.getLong(KEY_SUCCESS, 0L), prefs.getLong(KEY_ERRORS, 0L))
+        }
         results += Result(if (successes + totalErrors > 0) Status.PASS else Status.NOT_CONFIGURED, "Voice telemetry", "success=$successes errors=$totalErrors ERROR_NO_MATCH(7)=$noMatch")
 
         val reportBody = buildReport(ownerGate, results)
@@ -64,8 +79,8 @@ class RuntimeDiagnostics(private val context: Context) {
         file.writeText(report)
         check(file.isFile && file.length() > 0L) { "report file is empty" }
         Result(Status.PASS, "Diagnostic storage", "report saved to internal diagnostics directory")
-    }.getOrElse { error ->
-        Result(Status.FAIL, "Diagnostic storage", error.message ?: error.javaClass.simpleName)
+    }.getOrElse {
+        Result(Status.FAIL, "Diagnostic storage", "cannot write internal diagnostic report")
     }
 
     private fun permissionResult(label: String, permission: String): Result {
@@ -73,13 +88,13 @@ class RuntimeDiagnostics(private val context: Context) {
         return Result(if (granted) Status.PASS else Status.BLOCKED, label, if (granted) "granted" else "permission not granted")
     }
 
-    fun recordVoiceError(error: Int) {
+    fun recordVoiceError(error: Int) = synchronized(VOICE_LOCK) {
         val editor = prefs.edit().putLong(KEY_ERRORS, prefs.getLong(KEY_ERRORS, 0L) + 1L)
         if (error == SpeechRecognizer.ERROR_NO_MATCH) editor.putLong(KEY_NO_MATCH, prefs.getLong(KEY_NO_MATCH, 0L) + 1L)
         editor.apply()
     }
 
-    fun recordVoiceSuccess() {
+    fun recordVoiceSuccess() = synchronized(VOICE_LOCK) {
         prefs.edit().putLong(KEY_SUCCESS, prefs.getLong(KEY_SUCCESS, 0L) + 1L).apply()
     }
 
@@ -87,6 +102,7 @@ class RuntimeDiagnostics(private val context: Context) {
     private fun fileTimestamp(): String = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
 
     companion object {
+        private val VOICE_LOCK = Any()
         private const val PREFS = "jarvis_runtime_diagnostics"
         private const val KEY_ERRORS = "voice_errors"
         private const val KEY_NO_MATCH = "voice_no_match"

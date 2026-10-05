@@ -22,6 +22,7 @@ import io.jarvis.mobile.MainActivity
 import io.jarvis.mobile.agent.Action
 import io.jarvis.mobile.agent.ActionEngine
 import io.jarvis.mobile.agent.AgentOrchestrator
+import io.jarvis.mobile.diagnostics.RuntimeDiagnostics
 import io.jarvis.mobile.openai.OpenAiAuthManager
 import io.jarvis.mobile.openai.OpenAiClient
 import io.jarvis.mobile.openai.OpenAiSession
@@ -35,6 +36,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val processing = AtomicBoolean(false)
+    private val diagnostics by lazy { RuntimeDiagnostics(this) }
 
     private lateinit var recognizer: SpeechRecognizer
     private lateinit var tts: TextToSpeech
@@ -146,6 +148,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     }
 
     override fun onError(error: Int) {
+        diagnostics.recordVoiceError(error)
         if (!running || processing.get()) {
             return
         }
@@ -214,6 +217,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             return
         }
 
+        diagnostics.recordVoiceSuccess()
         handleRecognizedText(text)
     }
 

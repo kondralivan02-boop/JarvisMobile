@@ -161,7 +161,7 @@ class AgentOrchestrator(
                 )
             }
 
-            val execution = engine.execute(action)
+            val execution = executeConfirmed(action, allowAndroidActions = allowAndroidActions)
             val resultText = execution.fold(
                 onSuccess = { it },
                 onFailure = { "ERROR: " + (it.message ?: "unknown Android action failure") }

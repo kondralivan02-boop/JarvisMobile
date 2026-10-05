@@ -154,7 +154,11 @@ class ScreenCaptureService : Service() {
             manager.getMediaProjection(
                 resultCode,
                 data
-            )
+            ) ?: run {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+                return
+            }
 
         val callback =
             object : MediaProjection.Callback() {

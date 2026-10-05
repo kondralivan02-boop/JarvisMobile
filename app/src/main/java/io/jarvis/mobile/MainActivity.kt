@@ -3,6 +3,8 @@ package io.jarvis.mobile
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -17,6 +19,7 @@ import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -25,6 +28,7 @@ import android.widget.TextView
 import io.jarvis.mobile.agent.Action
 import io.jarvis.mobile.agent.ActionEngine
 import io.jarvis.mobile.agent.AgentOrchestrator
+import io.jarvis.mobile.diagnostics.RuntimeDiagnostics
 import io.jarvis.mobile.files.AttachmentReader
 import io.jarvis.mobile.openai.OpenAiAuthManager
 import io.jarvis.mobile.openai.OpenAiClient
@@ -116,6 +120,7 @@ class MainActivity : Activity() {
             }
         )
         controls.addView(button("ChatGPT") { connectOpenAi() })
+        controls.addView(button("Self-test") { runSelfTest() })
         controls.addView(button("Accessibility") {
             startActivity(
                 Intent(
@@ -220,7 +225,7 @@ class MainActivity : Activity() {
 
         conversationScroll.addView(
             messageContainer,
-            ScrollView.LayoutParams(
+            FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             )
@@ -283,6 +288,22 @@ class MainActivity : Activity() {
     private fun button(text: String, click: () -> Unit): Button = Button(this).apply {
         this.text = text
         setOnClickListener { click() }
+    }
+
+    private fun runSelfTest() {
+        Thread {
+            runCatching { RuntimeDiagnostics(this).run() }
+                .onSuccess { report ->
+                    runOnUiThread {
+                        val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("Jarvis Self-test", report))
+                        append("SELF-TEST: готово, лог скопирован в буфер")
+                    }
+                }
+                .onFailure {
+                    runOnUiThread { append("SELF-TEST: ошибка диагностики") }
+                }
+        }.start()
     }
 
     private fun newConversation() {
