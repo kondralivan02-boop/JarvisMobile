@@ -37,6 +37,12 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     private val mainHandler = Handler(Looper.getMainLooper())
     private val processing = AtomicBoolean(false)
     private val diagnostics by lazy { RuntimeDiagnostics(this) }
+    private val listenRunnable = Runnable {
+        if (running && !processing.get()) listenNow()
+    }
+    @Volatile
+    private var recognitionActive = false
+    private var consecutiveNoMatch = 0
 
     private lateinit var recognizer: SpeechRecognizer
     private lateinit var tts: TextToSpeech
@@ -149,8 +155,13 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
 
     override fun onError(error: Int) {
         diagnostics.recordVoiceError(error)
-        if (!running || processing.get()) {
+        if (!recognitionActive || !running || processing.get()) {
             return
+        }
+        recognitionActive = false
+
+        if (error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+            updateNotification("Ошибка распознавания: $error")
         }
 
         if (
@@ -185,7 +196,17 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 .ERROR_RECOGNIZER_BUSY ->
                 1_200L
 
-            SpeechRecognizer.ERROR_NO_MATCH,
+            SpeechRecognizer.ERROR_NO_MATCH -> {
+                awaitingCommand = false
+                commandDeadlineMs = 0L
+                consecutiveNoMatch = (consecutiveNoMatch + 1).coerceAtMost(3)
+                when (consecutiveNoMatch) {
+                    1 -> 750L
+                    2 -> 1_500L
+                    else -> 2_500L
+                }
+            }
+
             SpeechRecognizer
                 .ERROR_SPEECH_TIMEOUT -> {
                 awaitingCommand = false
@@ -204,7 +225,9 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     override fun onEvent(eventType: Int, params: android.os.Bundle?) = Unit
 
     override fun onResults(results: android.os.Bundle?) {
-        if (!running || processing.get()) return
+        if (!recognitionActive || !running || processing.get()) return
+        recognitionActive = false
+        mainHandler.removeCallbacks(listenRunnable)
 
         val text = results
             ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
@@ -213,10 +236,11 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             .orEmpty()
 
         if (text.isBlank()) {
-            scheduleListen(400L)
+            scheduleListen(750L)
             return
         }
 
+        consecutiveNoMatch = 0
         diagnostics.recordVoiceSuccess()
         handleRecognizedText(text)
     }
@@ -468,7 +492,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     }
 
     private fun listenNow() {
-        if (!running || processing.get()) return
+        if (!running || processing.get() || recognitionActive) return
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             updateNotification("Распознавание речи недоступно")
             return
@@ -495,26 +519,26 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         }
 
         runCatching {
+            recognitionActive = true
             recognizer.startListening(intent)
         }.onFailure {
+            recognitionActive = false
+            diagnostics.recordVoiceError(SpeechRecognizer.ERROR_CLIENT)
+            updateNotification("Ошибка распознавания: ${SpeechRecognizer.ERROR_CLIENT}")
             scheduleListen(1_000L)
         }
     }
 
     private fun stopListening() {
+        recognitionActive = false
+        mainHandler.removeCallbacks(listenRunnable)
         runCatching { recognizer.cancel() }
     }
 
     private fun scheduleListen(delayMs: Long) {
         if (!running) return
-        mainHandler.postDelayed(
-            {
-                if (running && !processing.get()) {
-                    listenNow()
-                }
-            },
-            delayMs
-        )
+        mainHandler.removeCallbacks(listenRunnable)
+        mainHandler.postDelayed(listenRunnable, delayMs)
     }
 
     private fun speak(text: String) {

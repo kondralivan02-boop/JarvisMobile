@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""Source contracts for the existing recognition callbacks; no device claims."""
+from pathlib import Path
+import re
+import sys
+
+root = Path(__file__).resolve().parents[1]
+errors = []
+
+def require(condition, message):
+    if not condition:
+        errors.append(message)
+
+def method(source, name):
+    parameters = r'error: Int' if name == 'onError' else r'[^\n]*'
+    match = re.search(r'override fun ' + name + r'\(' + parameters + r'\)\s*(?:= Unit|\{)', source)
+    if not match:
+        return ''
+    start = match.end()
+    if match.group().endswith('= Unit'):
+        return '= Unit'
+    depth = 1
+    for end in range(start, len(source)):
+        depth += (source[end] == '{') - (source[end] == '}')
+        if depth == 0:
+            return source[start:end]
+    return ''
+
+for name, sink in [('VoiceController', 'onText(text)'),
+                   ('VoiceForegroundService', 'handleRecognizedText(text)')]:
+    source = (root / f'app/src/main/java/io/jarvis/mobile/voice/{name}.kt').read_text()
+    partial = method(source, 'onPartialResults')
+    final = method(source, 'onResults')
+    error = method(source, 'onError')
+    require(partial == '= Unit', f'{name}: ignore partial results, including blank partials')
+    require('.trim()' in final, f'{name}: trim final result')
+    blank = final.find('text.isBlank()')
+    success = final.find('diagnostics.recordVoiceSuccess()')
+    require(0 <= blank < success < final.find(sink), f'{name}: blank final must return before success and dispatch')
+    require(final.count(sink) == 1 and final.count('recordVoiceSuccess()') == 1,
+            f'{name}: final has one success and dispatch site')
+    require('!recognitionActive' in final and 'recognitionActive = false' in final,
+            f'{name}: consume recognition session before handling final')
+    require('consecutiveNoMatch = 0' in final, f'{name}: successful final resets NO_MATCH streak')
+    require('diagnostics.recordVoiceError(error)' in error, f'{name}: preserve all error telemetry')
+    require('SpeechRecognizer.ERROR_NO_MATCH' in error and 'consecutiveNoMatch' in error,
+            f'{name}: handle NO_MATCH separately')
+    for delay in ('750L', '1_500L', '2_500L'):
+        require(delay in error, f'{name}: missing NO_MATCH delay {delay}')
+    require('postDelayed' in source and 'removeCallbacks' in source,
+            f'{name}: retry must use a cancellable Handler task')
+    require('"ru-RU"' in source, f'{name}: preserve Russian recognition')
+
+main = (root / 'app/src/main/java/io/jarvis/mobile/MainActivity.kt').read_text()
+require('append("VOICE: $status")' not in main, 'Voice status must not append conversation messages')
+if errors:
+    print('VOICE LIFECYCLE CONTRACT: FAIL\n' + '\n'.join(errors))
+    sys.exit(1)
+print('VOICE LIFECYCLE CONTRACT: PASS')

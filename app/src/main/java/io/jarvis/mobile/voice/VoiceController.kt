@@ -3,6 +3,8 @@ package io.jarvis.mobile.voice
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -21,15 +23,33 @@ class VoiceController(
     }
     private val tts = TextToSpeech(context, this)
     private val diagnostics = RuntimeDiagnostics(context)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val retryListening = Runnable { startRecognition() }
+    private var recognitionActive = false
+    private var consecutiveNoMatch = 0
+    private var destroyed = false
 
     fun listen() {
+        if (recognitionActive || destroyed) return
+        mainHandler.removeCallbacks(retryListening)
+        consecutiveNoMatch = 0
+        onStatus("Слушаю…")
+        startRecognition()
+    }
+
+    private fun startRecognition() {
+        if (recognitionActive || destroyed) return
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
         }
-        onStatus("Слушаю…")
-        recognizer.startListening(intent)
+        recognitionActive = true
+        runCatching { recognizer.startListening(intent) }.onFailure {
+            recognitionActive = false
+            diagnostics.recordVoiceError(SpeechRecognizer.ERROR_CLIENT)
+            onStatus("Ошибка распознавания: ${SpeechRecognizer.ERROR_CLIENT}")
+        }
     }
 
     fun speak(text: String) {
@@ -38,6 +58,9 @@ class VoiceController(
     }
 
     fun destroy() {
+        destroyed = true
+        recognitionActive = false
+        mainHandler.removeCallbacks(retryListening)
         recognizer.destroy()
         tts.shutdown()
     }
@@ -55,24 +78,34 @@ class VoiceController(
     override fun onEndOfSpeech() { onStatus("Обрабатываю…") }
     override fun onError(error: Int) {
         diagnostics.recordVoiceError(error)
+        if (!recognitionActive || destroyed) return
+        recognitionActive = false
+        if (error == SpeechRecognizer.ERROR_NO_MATCH) {
+            consecutiveNoMatch = (consecutiveNoMatch + 1).coerceAtMost(3)
+            val delay = when (consecutiveNoMatch) {
+                1 -> 750L
+                2 -> 1_500L
+                else -> 2_500L
+            }
+            mainHandler.removeCallbacks(retryListening)
+            mainHandler.postDelayed(retryListening, delay)
+            return
+        }
         onStatus("Ошибка распознавания: $error")
     }
     override fun onEvent(eventType: Int, params: Bundle?) = Unit
 
-    override fun onPartialResults(partialResults: Bundle?) {
-        partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-            ?.firstOrNull()
-            ?.let { onStatus(it) }
-    }
+    override fun onPartialResults(partialResults: Bundle?) = Unit
 
     override fun onResults(results: Bundle?) {
+        if (!recognitionActive || destroyed) return
+        recognitionActive = false
+        mainHandler.removeCallbacks(retryListening)
         val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-            ?.firstOrNull().orEmpty()
-        if (text.isNotBlank()) {
-            diagnostics.recordVoiceSuccess()
-            onText(text)
-        } else {
-            onStatus("Не расслышал")
-        }
+            ?.firstOrNull()?.trim().orEmpty()
+        if (text.isBlank()) return
+        consecutiveNoMatch = 0
+        diagnostics.recordVoiceSuccess()
+        onText(text)
     }
 }

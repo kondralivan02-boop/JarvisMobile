@@ -53,6 +53,7 @@ class MainActivity : Activity() {
     private lateinit var attachmentReader: AttachmentReader
     private lateinit var attachmentStatus: TextView
     private lateinit var modelSpinner: Spinner
+    private var voiceStatus: TextView? = null
     private var session: OpenAiSession? = null
     private var selectedModel: String? = null
     private var modelOptions: List<Pair<String, String>> = emptyList()
@@ -73,7 +74,10 @@ class MainActivity : Activity() {
         voice = VoiceController(
             context = this,
             onText = { text -> runOnUiThread { input.setText(text); send(text) } },
-            onStatus = { status -> runOnUiThread { append("VOICE: $status") } }
+            onStatus = { status ->
+                val clean = status.trim()
+                if (clean.isNotEmpty()) runOnUiThread { voiceStatus?.text = clean }
+            }
         )
         setContentView(buildUi())
         requestRuntimePermissions()
@@ -159,6 +163,12 @@ class MainActivity : Activity() {
                 ViewGroup.LayoutParams.WRAP_CONTENT
             )
         )
+
+        voiceStatus = TextView(this).apply {
+            setTextColor(Color.LTGRAY)
+            textSize = 13f
+        }
+        root.addView(voiceStatus)
 
         val modelRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
