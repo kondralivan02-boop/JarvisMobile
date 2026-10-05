@@ -22,7 +22,6 @@ import io.jarvis.mobile.MainActivity
 import io.jarvis.mobile.agent.Action
 import io.jarvis.mobile.agent.ActionEngine
 import io.jarvis.mobile.agent.AgentOrchestrator
-import io.jarvis.mobile.diagnostics.RuntimeDiagnostics
 import io.jarvis.mobile.openai.OpenAiAuthManager
 import io.jarvis.mobile.openai.OpenAiClient
 import io.jarvis.mobile.openai.OpenAiSession
@@ -44,7 +43,6 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     private lateinit var orchestrator: AgentOrchestrator
     private lateinit var modelPreference: ModelPreference
     private lateinit var conversationStore: ConversationStore
-    private lateinit var diagnostics: RuntimeDiagnostics
 
     private var session: OpenAiSession? = null
     private var selectedModel: String? = null
@@ -63,19 +61,24 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         modelPreference = ModelPreference(this)
         conversationStore = ConversationStore(this)
         orchestrator = AgentOrchestrator(ActionEngine(this))
-        diagnostics = RuntimeDiagnostics(this)
         session = auth.existingSession()
         selectedModel = null
 
         recognizer = createRecognizer().apply {
-            setRecognitionListener(this@VoiceForegroundService)
+            setRecognitionListener(
+                this@VoiceForegroundService
+            )
         }
 
         tts = TextToSpeech(this, this).apply {
             setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) = Unit
-                override fun onError(utteranceId: String?) { scheduleListen(700L) }
-                override fun onDone(utteranceId: String?) { scheduleListen(500L) }
+                override fun onError(utteranceId: String?) {
+                    scheduleListen(700L)
+                }
+                override fun onDone(utteranceId: String?) {
+                    scheduleListen(500L)
+                }
             })
         }
 
@@ -92,16 +95,19 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 stopSelf()
                 return START_NOT_STICKY
             }
+
             ACTION_START -> {
                 if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                     stopSelf()
                     return START_NOT_STICKY
                 }
+
                 running = true
                 startAsForeground("Слушаю wake-phrase «Джарвис»")
                 scheduleListen(250L)
             }
         }
+
         return START_NOT_STICKY
     }
 
@@ -127,38 +133,67 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     override fun onReadyForSpeech(params: android.os.Bundle?) {
         updateNotification("Слушаю wake-phrase «Джарвис»")
     }
-    override fun onBeginningOfSpeech() { updateNotification("Слышу речь…") }
+
+    override fun onBeginningOfSpeech() {
+        updateNotification("Слышу речь…")
+    }
+
     override fun onRmsChanged(rmsdB: Float) = Unit
     override fun onBufferReceived(buffer: ByteArray?) = Unit
-    override fun onEndOfSpeech() { updateNotification("Распознаю…") }
+
+    override fun onEndOfSpeech() {
+        updateNotification("Распознаю…")
+    }
 
     override fun onError(error: Int) {
-        if (!running || processing.get()) return
-        diagnostics.recordVoiceError(error)
+        if (!running || processing.get()) {
+            return
+        }
 
-        if (usingOnDeviceRecognizer && Build.VERSION.SDK_INT >= 31 &&
-            (error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
-                error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE)
+        if (
+            usingOnDeviceRecognizer &&
+            Build.VERSION.SDK_INT >= 31 &&
+            (
+                error ==
+                    SpeechRecognizer
+                        .ERROR_LANGUAGE_NOT_SUPPORTED ||
+                error ==
+                    SpeechRecognizer
+                        .ERROR_LANGUAGE_UNAVAILABLE
+                )
         ) {
             switchToSystemRecognizer()
             return
         }
 
-        if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
-            updateNotification("Нет разрешения на микрофон")
+        if (
+            error ==
+            SpeechRecognizer
+                .ERROR_INSUFFICIENT_PERMISSIONS
+        ) {
+            updateNotification(
+                "Нет разрешения на микрофон"
+            )
             return
         }
 
         val delay = when (error) {
-            SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> 1_200L
+            SpeechRecognizer
+                .ERROR_RECOGNIZER_BUSY ->
+                1_200L
+
             SpeechRecognizer.ERROR_NO_MATCH,
-            SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
+            SpeechRecognizer
+                .ERROR_SPEECH_TIMEOUT -> {
                 awaitingCommand = false
                 commandDeadlineMs = 0L
                 500L
             }
-            else -> 1_000L
+
+            else ->
+                1_000L
         }
+
         scheduleListen(delay)
     }
 
@@ -167,25 +202,34 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
 
     override fun onResults(results: android.os.Bundle?) {
         if (!running || processing.get()) return
+
         val text = results
             ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-            ?.firstOrNull()?.trim().orEmpty()
+            ?.firstOrNull()
+            ?.trim()
+            .orEmpty()
+
         if (text.isBlank()) {
             scheduleListen(400L)
             return
         }
-        diagnostics.recordVoiceSuccess()
+
         handleRecognizedText(text)
     }
 
     private fun handleRecognizedText(raw: String) {
-        val normalized = raw.lowercase(Locale.ROOT).trim()
+        val normalized =
+            raw.lowercase(Locale.ROOT).trim()
         val pending = pendingConfirmation
 
         if (awaitingCommand) {
-            val stillValid = System.currentTimeMillis() <= commandDeadlineMs
+            val stillValid =
+                System.currentTimeMillis() <=
+                    commandDeadlineMs
+
             awaitingCommand = false
             commandDeadlineMs = 0L
+
             if (stillValid && raw.isNotBlank()) {
                 executeCommand(raw.trim())
                 return
@@ -197,16 +241,29 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             processing.set(true)
             updateNotification("Выполняю подтверждённое действие…")
             Thread {
-                val activeSession = auth.existingSession()?.also { session = it }
-                if (activeSession == null) session = null
-                val allowConfirmedAction = activeSession != null &&
-                    ownerGate.canExecuteAndroidActions(activeSession)
+                val activeSession =
+                    auth.existingSession()
+                        ?.also {
+                            session = it
+                        }
+                if (activeSession == null) {
+                    session = null
+                }
+                val allowConfirmedAction =
+                    activeSession != null &&
+                        ownerGate.canExecuteAndroidActions(
+                            activeSession
+                        )
                 val result = orchestrator.executeConfirmed(
                     pending,
-                    allowAndroidActions = allowConfirmedAction
+                    allowAndroidActions =
+                        allowConfirmedAction
                 )
-                if (result.isSuccess) speak("Подтверждено")
-                else speak("Не удалось выполнить действие")
+                if (result.isSuccess) {
+                    speak("Подтверждено")
+                } else {
+                    speak("Не удалось выполнить действие")
+                }
                 processing.set(false)
             }.start()
             return
@@ -225,10 +282,13 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
 
         if (command.isBlank()) {
             awaitingCommand = true
-            commandDeadlineMs = System.currentTimeMillis() + COMMAND_WINDOW_MS
+            commandDeadlineMs =
+                System.currentTimeMillis() +
+                    COMMAND_WINDOW_MS
             speak("Слушаю")
             return
         }
+
         executeCommand(command)
     }
 
@@ -236,23 +296,36 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         val lower = text.lowercase(Locale.ROOT)
         val indexRu = lower.indexOf("джарвис")
         val indexEn = lower.indexOf("jarvis")
-        val index = listOf(indexRu, indexEn).filter { it >= 0 }.minOrNull() ?: return null
+        val index = listOf(indexRu, indexEn)
+            .filter { it >= 0 }
+            .minOrNull()
+            ?: return null
+
         val wakeLength = if (index == indexRu && indexRu >= 0) "джарвис".length else "jarvis".length
-        return text.substring((index + wakeLength).coerceAtMost(text.length))
+        return text
+            .substring((index + wakeLength).coerceAtMost(text.length))
             .trim(' ', ',', '.', ':', ';', '-', '!')
     }
 
     private fun executeCommand(command: String) {
-        val current = auth.existingSession()?.also { session = it } ?: run {
-            session = null
-            speak("Сначала войди в ChatGPT в приложении")
-            return
-        }
+        val current =
+            auth.existingSession()
+                ?.also {
+                    session = it
+                }
+                ?: run {
+                    session = null
+                    speak(
+                        "Сначала войди в ChatGPT в приложении"
+                    )
+                    return
+                }
 
-        runCatching { ownerGate.requireAssistantAccess(current) }.onFailure {
-            speak("Голосовой агент пока не активирован для этого устройства")
-            return
-        }
+        runCatching { ownerGate.requireAssistantAccess(current) }
+            .onFailure {
+                speak("Голосовой агент пока не активирован для этого устройства")
+                return
+            }
 
         processing.set(true)
         stopListening()
@@ -260,9 +333,16 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
 
         Thread {
             try {
-                val fresh = if (current.expiresAtEpochSeconds <= System.currentTimeMillis() / 1000L + 300L) {
-                    auth.refresh(current).also { session = it }
-                } else current
+                val fresh = if (
+                    current.expiresAtEpochSeconds <=
+                    System.currentTimeMillis() / 1000L + 300L
+                ) {
+                    auth.refresh(current).also {
+                        session = it
+                    }
+                } else {
+                    current
+                }
 
                 val model = selectedModel ?: loadModelBlocking(fresh)
                 if (model == null) {
@@ -276,7 +356,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                     model = model,
                     userText = command,
                     conversation = history,
-                    allowAndroidActions = ownerGate.canExecuteAndroidActions(fresh)
+                    allowAndroidActions =
+                        ownerGate.canExecuteAndroidActions(fresh)
                 )
                 conversationStore.append("user", command)
                 conversationStore.append("assistant", outcome.reply)
@@ -302,13 +383,21 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
 
     private fun loadModelIfPossible() {
         val current = session ?: return
-        Thread { selectedModel = runCatching { chooseAvailableModel(current) }.getOrNull() }.start()
+        Thread {
+            selectedModel = runCatching {
+                chooseAvailableModel(current)
+            }.getOrNull()
+        }.start()
     }
 
     private fun loadModelBlocking(current: OpenAiSession): String? {
         val existing = selectedModel
         if (!existing.isNullOrBlank()) return existing
-        val loaded = runCatching { chooseAvailableModel(current) }.getOrNull()
+
+        val loaded = runCatching {
+            chooseAvailableModel(current)
+        }.getOrNull()
+
         selectedModel = loaded
         return loaded
     }
@@ -319,6 +408,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             modelPreference.set(null)
             return null
         }
+
         val saved = modelPreference.get()
         val picked = models.firstOrNull { it.first == saved } ?: models.first()
         modelPreference.set(picked.first)
@@ -326,21 +416,50 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     }
 
     private fun createRecognizer(): SpeechRecognizer {
-        val useOnDevice = Build.VERSION.SDK_INT >= 31 &&
-            SpeechRecognizer.isOnDeviceRecognitionAvailable(this)
-        usingOnDeviceRecognizer = useOnDevice
-        return if (useOnDevice) SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
-        else SpeechRecognizer.createSpeechRecognizer(this)
+        val useOnDevice =
+            Build.VERSION.SDK_INT >= 31 &&
+                SpeechRecognizer
+                    .isOnDeviceRecognitionAvailable(
+                        this
+                    )
+
+        usingOnDeviceRecognizer =
+            useOnDevice
+
+        return if (useOnDevice) {
+            SpeechRecognizer
+                .createOnDeviceSpeechRecognizer(
+                    this
+                )
+        } else {
+            SpeechRecognizer
+                .createSpeechRecognizer(this)
+        }
     }
 
     private fun switchToSystemRecognizer() {
-        runCatching { recognizer.cancel() }
-        runCatching { recognizer.destroy() }
-        usingOnDeviceRecognizer = false
-        recognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
-            setRecognitionListener(this@VoiceForegroundService)
+        runCatching {
+            recognizer.cancel()
         }
-        updateNotification("Локальный русский STT недоступен; использую системный")
+        runCatching {
+            recognizer.destroy()
+        }
+
+        usingOnDeviceRecognizer = false
+
+        recognizer =
+            SpeechRecognizer
+                .createSpeechRecognizer(this)
+                .apply {
+                    setRecognitionListener(
+                        this@VoiceForegroundService
+                    )
+                }
+
+        updateNotification(
+            "Локальный русский STT недоступен; " +
+                "использую системный"
+        )
         scheduleListen(600L)
     }
 
@@ -350,21 +469,48 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             updateNotification("Распознавание речи недоступно")
             return
         }
+
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+            )
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            putExtra(
+                RecognizerIntent.EXTRA_PARTIAL_RESULTS,
+                false
+            )
+            putExtra(
+                RecognizerIntent.EXTRA_MAX_RESULTS,
+                3
+            )
+            putExtra(
+                RecognizerIntent.EXTRA_PREFER_OFFLINE,
+                true
+            )
         }
-        runCatching { recognizer.startListening(intent) }.onFailure { scheduleListen(1_000L) }
+
+        runCatching {
+            recognizer.startListening(intent)
+        }.onFailure {
+            scheduleListen(1_000L)
+        }
     }
 
-    private fun stopListening() { runCatching { recognizer.cancel() } }
+    private fun stopListening() {
+        runCatching { recognizer.cancel() }
+    }
 
     private fun scheduleListen(delayMs: Long) {
         if (!running) return
-        mainHandler.postDelayed({ if (running && !processing.get()) listenNow() }, delayMs)
+        mainHandler.postDelayed(
+            {
+                if (running && !processing.get()) {
+                    listenNow()
+                }
+            },
+            delayMs
+        )
     }
 
     private fun speak(text: String) {
@@ -373,48 +519,80 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             scheduleListen(300L)
             return
         }
+
         stopListening()
         updateNotification(clean.take(80))
+
         if (!ttsReady) {
             scheduleListen(1_200L)
             return
         }
-        tts.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "jarvis_voice_service_reply")
+
+        tts.speak(
+            clean,
+            TextToSpeech.QUEUE_FLUSH,
+            null,
+            "jarvis_voice_service_reply"
+        )
     }
 
     private fun startAsForeground(status: String) {
         val notification = buildNotification(status)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
-        } else startForeground(NOTIFICATION_ID, notification)
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            )
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
     }
 
     private fun updateNotification(status: String) {
-        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(status))
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.notify(NOTIFICATION_ID, buildNotification(status))
     }
 
     private fun buildNotification(status: String): Notification {
         val openIntent = PendingIntent.getActivity(
-            this, 0, Intent(this, MainActivity::class.java),
+            this,
+            0,
+            Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+
         val stopIntent = PendingIntent.getService(
-            this, 1, Intent(this, VoiceForegroundService::class.java).setAction(ACTION_STOP),
+            this,
+            1,
+            Intent(this, VoiceForegroundService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+
         return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle("Jarvis Mobile · Voice mode")
             .setContentText(status)
             .setContentIntent(openIntent)
             .setOngoing(true)
-            .addAction(Notification.Action.Builder(null, "Остановить", stopIntent).build())
+            .addAction(
+                Notification.Action.Builder(
+                    null,
+                    "Остановить",
+                    stopIntent
+                ).build()
+            )
             .build()
     }
 
     private fun createNotificationChannel() {
-        getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "Jarvis voice mode", NotificationManager.IMPORTANCE_LOW).apply {
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_ID,
+                "Jarvis voice mode",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
                 description = "Foreground microphone session for Jarvis Mobile"
                 setShowBadge(false)
             }
@@ -424,10 +602,24 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     companion object {
         const val ACTION_START = "io.jarvis.mobile.voice.START"
         const val ACTION_STOP = "io.jarvis.mobile.voice.STOP"
+
         private const val CHANNEL_ID = "jarvis_voice_mode"
         private const val NOTIFICATION_ID = 1001
         private const val COMMAND_WINDOW_MS = 10_000L
-        private val CONFIRM_WORDS = setOf("подтверждаю", "да подтверждаю", "да, подтверждаю", "подтвердить", "confirm")
-        private val CANCEL_WORDS = setOf("отмена", "отменить", "не надо", "cancel")
+
+        private val CONFIRM_WORDS = setOf(
+            "подтверждаю",
+            "да подтверждаю",
+            "да, подтверждаю",
+            "подтвердить",
+            "confirm"
+        )
+
+        private val CANCEL_WORDS = setOf(
+            "отмена",
+            "отменить",
+            "не надо",
+            "cancel"
+        )
     }
 }
