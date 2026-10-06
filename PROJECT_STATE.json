@@ -30,8 +30,8 @@
     "runtime_build_entrypoint": "scripts/build_runtime_self_test.sh"
   },
   "build_status": {
-    "current_head_gradle_verified": true,
-    "current_head_apk_produced": true,
+    "current_head_gradle_verified": false,
+    "current_head_apk_produced": false,
     "github_actions_is_current_build_path": false,
     "github_actions_blocker": "runner allocation/account limitation; failed probe had runner_id=0 and no steps",
     "preferred_build_path": "Codex/remote Android environment",
@@ -109,7 +109,8 @@
       "system_avail_mb": 694,
       "low_memory": false,
       "agent_busy": false
-    }
+    },
+    "mi_fitness_notification_behavior": "User confirms it is manually swipe-clearable but returns because the app reposts/maintains it"
   },
   "latest_runtime_changes": {
     "shared_agent_execution_gate": true,
@@ -137,24 +138,26 @@
     "notification_preflight_failure_user_reply": true,
     "notification_cross_field_query_matching": true,
     "notification_match_normalization": true,
-    "notification_extended_text_matching": true
+    "notification_extended_text_matching": true,
+    "notification_removed_callback_tracking": true,
+    "notification_repost_detection": true,
+    "same_key_repost_detection": true
   },
   "next_steps": [
-    "Re-enable Jarvis Accessibility after the a61beb24 update",
-    "Confirm Self-Test shows PASS | JarvisAccessibilityService | connected",
-    "Retest 'Удали уведомление «Mi Fitness — Подключено»' while the notification is visibly present",
-    "If clearable, require confirmation then verify disappearance; if non-clearable, refuse before confirmation",
-    "Retest one normal clearable notification end-to-end",
+    "Build current feature/runtime-self-test HEAD",
+    "Install the resulting APK and confirm build=<exact SHA>",
+    "Retest 'Удали уведомление «Mi Fitness — Подключено»'",
+    "Expected: confirmation is allowed because the item is clearable; Jarvis verifies the original removal event and, if Mi Fitness recreates it, reports that the app reposted the notification instead of treating the dismissal as a failure",
+    "Retest a normal clearable notification that does not repost and confirm the simpler success result",
     "Retest notification open truthfulness with Accessibility evidence",
     "Retest camera multi-step flow and duplicate OpenApp suppression"
   ],
   "critical_warnings": [
-    "The a61beb24 APK is build-verified but not yet device-verified",
-    "Notification queries may span title and body text; device test must confirm cross-field matching",
+    "Current HEAD is not yet build-verified",
+    "A clearable notification can be successfully dismissed and then immediately reposted by its app; do not confuse repost with failed dismissal",
     "Notification open success still requires observed-screen evidence",
-    "Do not claim notification dismissal succeeded until the notification key disappears",
     "Do not use GitHub Actions as the current build path"
   ],
   "last_updated": "2026-10-07",
-  "state_based_on_head_before_this_state_commit": "5c8b06f3d722ea303af0a27ef12cdf9445965612"
+  "state_based_on_head_before_this_state_commit": "51a23671eace5a97633e04e870215d328e5d927b"
 }
