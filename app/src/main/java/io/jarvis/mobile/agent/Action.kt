@@ -42,6 +42,7 @@ sealed interface Action {
         val location: String,
         val description: String
     ) : Action
+    data class MediaPlayApp(val appName: String) : Action
     data object MediaPlayPause : Action
     data object MediaNext : Action
     data object MediaPrevious : Action
