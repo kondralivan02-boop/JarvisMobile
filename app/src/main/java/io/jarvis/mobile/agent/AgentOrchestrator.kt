@@ -115,10 +115,11 @@ class AgentOrchestrator(
                         conversation = conversation,
                         attachmentName = if (round == 0) attachmentName else null,
                         attachmentText = if (round == 0) attachmentText else null,
-                        attachmentImageDataUrls = if (round == 0) attachmentImageDataUrls else emptyList()
+                        attachmentImageDataUrls = if (round == 0) attachmentImageDataUrls else emptyList(),
+                        onHttpAttempt = recordOpenAiRequest
                     )
                 }
-    
+
             } catch (error: OpenAiHttpException) {
                 if (error.statusCode == 429) {
                     val retryAfter =
@@ -139,6 +140,8 @@ class AgentOrchestrator(
                 }
                 throw error
             }
+
+            val root = JSONObject(raw)
             val plannedReply = root.optString("reply", "")
             val actions = root.optJSONArray("actions")
 
