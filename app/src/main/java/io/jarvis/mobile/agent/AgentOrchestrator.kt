@@ -44,6 +44,7 @@ class AgentOrchestrator(
         val results = mutableListOf<String>()
         var finalReply = ""
         var previousResult: String? = null
+        var previousAction: Action? = null
         var openAiRequestCount = 0
         var executedActions = 0
 
@@ -194,6 +195,21 @@ class AgentOrchestrator(
                         openAiRequestCount
                 )
 
+            if (
+                isRedundantOpenApp(
+                    action = action,
+                    previousAction = previousAction,
+                    previousResult = previousResult
+                )
+            ) {
+                val skipped =
+                    "SKIPPED_DUPLICATE_OPEN_APP: " +
+                        (action as Action.OpenApp).appName
+                results += skipped
+                previousResult = skipped
+                continue
+            }
+
             if (executedActions >= MAX_ANDROID_ACTIONS) {
                 results += "STOPPED: maximum Android actions reached"
                 return Outcome(
@@ -237,6 +253,7 @@ class AgentOrchestrator(
             )
             results += resultText
             previousResult = resultText
+            previousAction = action
             executedActions += 1
 
             Thread.sleep(
@@ -255,6 +272,29 @@ class AgentOrchestrator(
             openAiRequestCount =
                 openAiRequestCount
         )
+    }
+
+    private fun isRedundantOpenApp(
+        action: Action,
+        previousAction: Action?,
+        previousResult: String?
+    ): Boolean {
+        if (action !is Action.OpenApp) return false
+        val previous =
+            previousAction as? Action.OpenApp
+                ?: return false
+        if (
+            previous.appName.equals(
+                action.appName,
+                ignoreCase = true
+            ).not()
+        ) {
+            return false
+        }
+
+        return previousResult
+            ?.startsWith("Opened ") ==
+            true
     }
 
     private fun shouldRetryWithoutVision(
