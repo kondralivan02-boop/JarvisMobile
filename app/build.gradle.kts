@@ -7,13 +7,20 @@ fun envOrProperty(name: String): String =
 
 val ownerDeviceSha256 = envOrProperty("JARVIS_OWNER_DEVICE_SHA256")
 val ownerAccountSha256 = envOrProperty("JARVIS_OWNER_ACCOUNT_SHA256")
+val buildRef = envOrProperty("JARVIS_BUILD_REF").ifBlank { "unknown" }
 val sha256Hex = Regex("^[0-9a-fA-F]{64}$")
+val gitSha = Regex("^[0-9a-fA-F]{40}$")
 
 require(
     (ownerDeviceSha256.isBlank() && ownerAccountSha256.isBlank()) ||
         (sha256Hex.matches(ownerDeviceSha256) && sha256Hex.matches(ownerAccountSha256))
 ) {
     "Owner binding must provide either no hashes (enrollment) or both 64-character SHA-256 hex hashes"
+}
+require(
+    buildRef == "unknown" || gitSha.matches(buildRef)
+) {
+    "JARVIS_BUILD_REF must be a 40-character git SHA when provided"
 }
 
 android {
@@ -36,6 +43,11 @@ android {
             "String",
             "OWNER_ACCOUNT_SHA256",
             "\"${ownerAccountSha256.lowercase()}\""
+        )
+        buildConfigField(
+            "String",
+            "BUILD_REF",
+            "\"${buildRef.lowercase()}\""
         )
     }
 
