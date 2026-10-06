@@ -40,6 +40,7 @@ python3 scripts/validate_voice_lifecycle.py
 python3 scripts/validate_runtime_diagnostics.py
 python3 scripts/validate_action_contract.py
 python3 scripts/validate_agent_truthfulness.py
+python3 scripts/validate_agent_step_budget.py
 python3 scripts/validate_local_fast_path.py
 python3 scripts/validate_rate_limit_policy.py
 python3 scripts/validate_runtime_performance.py
