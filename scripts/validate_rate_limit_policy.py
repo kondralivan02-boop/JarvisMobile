@@ -8,6 +8,8 @@ client = (ROOT / "app/src/main/java/io/jarvis/mobile/openai/OpenAiClient.kt").re
 auth = (ROOT / "app/src/main/java/io/jarvis/mobile/openai/OpenAiAuthManager.kt").read_text(encoding="utf-8")
 orch = (ROOT / "app/src/main/java/io/jarvis/mobile/agent/AgentOrchestrator.kt").read_text(encoding="utf-8")
 main = (ROOT / "app/src/main/java/io/jarvis/mobile/MainActivity.kt").read_text(encoding="utf-8")
+voice = (ROOT / "app/src/main/java/io/jarvis/mobile/voice/VoiceForegroundService.kt").read_text(encoding="utf-8")
+metrics = (ROOT / "app/src/main/java/io/jarvis/mobile/diagnostics/OpenAiCommandMetrics.kt").read_text(encoding="utf-8")
 
 errors = []
 
@@ -34,6 +36,12 @@ require("openAiRequestCount" in orch, "agent outcome must expose per-command req
 require("onHttpAttempt = recordOpenAiRequest" in orch, "actual HTTP attempts must be counted")
 require("MAX_AGENT_STEPS = 4" in orch, "debug action loop must be capped at four model rounds")
 require("SYSTEM: OpenAI requests: " in main, "UI must expose per-command OpenAI request count")
+require("AtomicInteger" in metrics and "AtomicLong" in metrics,
+        "OpenAI command metrics must be process-safe")
+require("OpenAiCommandMetrics.record" in main,
+        "UI commands must record OpenAI request counts")
+require("OpenAiCommandMetrics.record" in voice,
+        "Voice commands must record OpenAI request counts")
 
 if errors:
     print("RATE LIMIT POLICY CONTRACT: FAIL")
