@@ -802,6 +802,16 @@ class MainActivity : Activity() {
                             )
                         }
 
+                        if (
+                            outcome.openAiRequestCount >
+                            0
+                        ) {
+                            append(
+                                "SYSTEM: OpenAI requests: " +
+                                    outcome.openAiRequestCount
+                            )
+                        }
+
                         pendingConfirmation =
                             outcome.pendingConfirmation
 
