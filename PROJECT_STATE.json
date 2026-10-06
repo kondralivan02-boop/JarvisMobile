@@ -107,28 +107,35 @@
     "openai_request_count_per_command": true,
     "max_android_actions": 4,
     "final_planner_verification_round": 1,
-    "blank_assistant_bubbles_suppressed": true
+    "blank_assistant_bubbles_suppressed": true,
+    "notification_summary_clearable_flag": true,
+    "notification_dismiss_verification": true,
+    "notification_open_truthful_dispatch_result": true,
+    "duplicate_open_app_suppression": true
   },
   "next_steps": [
-    "Use the currently installed verified dc18404c APK for notification read/open/dismiss device tests",
-    "Verify read_notifications returns real notification data without opening arbitrary UI",
-    "Verify open_notification opens only a specifically identified notification",
-    "Verify dismiss_notification always requires local confirmation before removal",
-    "Then test SMS compose, calls with confirmation, Screen Vision and multi-step agent stress",
-    "Keep VKX cold-start playback deferred unless it becomes a real priority",
-    "Build the later build-identity-stamped branch before the next APK handoff"
+    "Build current feature/runtime-self-test HEAD in Codex/remote Android SDK using scripts/build_runtime_self_test.sh",
+    "Fix only concrete validator/compiler/build errors and rerun the same script",
+    "Record exact built commit, APK path, size, SHA-256 and apksigner result",
+    "Install the resulting APK on SM-A525F as an update",
+    "Confirm Self-Test exposes build=<exact git SHA>",
+    "Test read_notifications against real active notifications",
+    "Test open_notification and verify the destination screen before success is claimed",
+    "Test dismiss_notification on a clearable item: require confirmation and verify the notification disappears",
+    "Test dismiss_notification on a non-clearable ongoing item and confirm Jarvis refuses truthfully",
+    "Retest camera multi-step flow and confirm duplicate OpenApp is suppressed",
+    "Then continue SMS compose, calls with confirmation, Screen Vision and multi-step agent stress"
   ],
   "critical_warnings": [
-    "Do not claim current HEAD builds until Gradle succeeds in a real Android environment",
-    "The verified installed APK is still a4e46c953b2f8329f61a569cdfdac2561ee06a1c; later UI/step-budget commits are not yet device verified",
+    "Current HEAD is not yet build-verified",
+    "Do not claim notification open succeeded from PendingIntent dispatch alone; verify the observed screen",
+    "Do not claim notification dismissal succeeded until the notification key disappears",
+    "Do not dismiss non-clearable notifications",
     "Never execute more than four Android actions for one agent command; the extra planner round is completion-only",
     "Do not immediately retry HTTP 429; honor Retry-After or bounded exponential backoff with jitter",
-    "Do not run vision-to-no-vision fallback for 429, auth failures, network failures or server failures",
-    "Do not claim playback succeeded unless target playback state or real device evidence confirms it",
     "Do not use GitHub Actions as the current build path",
-    "Do not commit tokens, signing material, API keys or owner-binding secrets",
-    "Do not modify main or stabilize/first-apk during routine runtime stabilization"
+    "Do not commit tokens, signing material, API keys or owner-binding secrets"
   ],
   "last_updated": "2026-10-06",
-  "state_based_on_head_before_this_state_commit": "89cb3ba01994c4fd38a4e3c41d3c811d956431ff"
+  "state_based_on_head_before_this_state_commit": "2d50422d1418c800076deedad303e57ac96f4ca1"
 }
