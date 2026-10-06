@@ -122,8 +122,7 @@ class JarvisNotificationListenerService : NotificationListenerService() {
         val reposted =
             activeNotifications
                 ?.any { candidate ->
-                    candidate.key != key &&
-                        matches(candidate, query)
+                    matches(candidate, query)
                 }
                 ?: false
 
