@@ -4,11 +4,20 @@ import android.app.Notification
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 class JarvisNotificationListenerService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         instance = this
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        sbn?.key?.let { key ->
+            removedAtMillis[key] =
+                System.currentTimeMillis()
+        }
+        super.onNotificationRemoved(sbn)
     }
 
     override fun onListenerDisconnected() {
@@ -80,24 +89,54 @@ class JarvisNotificationListenerService : NotificationListenerService() {
         }
 
         val key = target.key
+        val packageName = target.packageName
+        removedAtMillis.remove(key)
         cancelNotification(key)
 
         val deadline =
             System.currentTimeMillis() +
                 DISMISS_VERIFY_TIMEOUT_MS
 
+        var removed = false
+
         while (System.currentTimeMillis() < deadline) {
-            if (!isActive(key)) {
-                return "Dismissed notification from " +
-                    target.packageName
+            if (
+                removedAtMillis.containsKey(key) ||
+                !isActive(key)
+            ) {
+                removed = true
+                break
             }
             Thread.sleep(DISMISS_VERIFY_POLL_MS)
         }
 
-        error(
-            "Notification dismissal was not confirmed: " +
-                target.packageName
-        )
+        if (!removed) {
+            error(
+                "Notification dismissal was not confirmed: " +
+                    packageName
+            )
+        }
+
+        Thread.sleep(REPOST_SETTLE_DELAY_MS)
+
+        val reposted =
+            activeNotifications
+                ?.any { candidate ->
+                    candidate.key != key &&
+                        matches(candidate, query)
+                }
+                ?: false
+
+        removedAtMillis.remove(key)
+
+        return if (reposted) {
+            "Dismissed notification from " +
+                packageName +
+                " but the app reposted a matching notification"
+        } else {
+            "Dismissed notification from " +
+                packageName
+        }
     }
 
     private fun isActive(key: String): Boolean =
@@ -181,6 +220,11 @@ class JarvisNotificationListenerService : NotificationListenerService() {
             1_500L
         private const val DISMISS_VERIFY_POLL_MS =
             100L
+        private const val REPOST_SETTLE_DELAY_MS =
+            500L
+
+        private val removedAtMillis =
+            ConcurrentHashMap<String, Long>()
 
         @Volatile
         var instance: JarvisNotificationListenerService? = null
