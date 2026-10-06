@@ -46,6 +46,8 @@ class JarvisNotificationListenerService : NotificationListenerService() {
                 append(title.take(180))
                 append("|text=")
                 append(text.take(300))
+                append("|clearable=")
+                append(sbn.isClearable)
             }
         }.joinToString("\n")
     }
@@ -55,40 +57,99 @@ class JarvisNotificationListenerService : NotificationListenerService() {
         val intent = target.notification.contentIntent
             ?: error("Notification cannot be opened")
         intent.send()
-        return "Opened notification from " + target.packageName
+        return "Notification open request sent for " +
+            target.packageName
     }
 
     fun dismissMatching(query: String): String {
         val target = findUnique(query)
-        cancelNotification(target.key)
-        return "Dismissed notification from " + target.packageName
+        require(target.isClearable) {
+            "Notification is not clearable: " +
+                target.packageName
+        }
+
+        val key = target.key
+        cancelNotification(key)
+
+        val deadline =
+            System.currentTimeMillis() +
+                DISMISS_VERIFY_TIMEOUT_MS
+
+        while (System.currentTimeMillis() < deadline) {
+            if (!isActive(key)) {
+                return "Dismissed notification from " +
+                    target.packageName
+            }
+            Thread.sleep(DISMISS_VERIFY_POLL_MS)
+        }
+
+        error(
+            "Notification dismissal was not confirmed: " +
+                target.packageName
+        )
     }
+
+    private fun isActive(key: String): Boolean =
+        activeNotifications
+            ?.any { it.key == key }
+            ?: false
 
     private fun findUnique(query: String): StatusBarNotification {
         val needle = query.trim()
-        require(needle.isNotBlank()) { "Notification query is empty" }
+        require(needle.isNotBlank()) {
+            "Notification query is empty"
+        }
 
         val matches = activeNotifications
             ?.filter { matches(it, needle) }
             .orEmpty()
 
-        require(matches.isNotEmpty()) { "Notification not found: $needle" }
+        require(matches.isNotEmpty()) {
+            "Notification not found: $needle"
+        }
         require(matches.size == 1) {
-            "Notification query is ambiguous; matches=" + matches.size
+            "Notification query is ambiguous; matches=" +
+                matches.size
         }
         return matches.single()
     }
 
-    private fun matches(sbn: StatusBarNotification, query: String): Boolean {
+    private fun matches(
+        sbn: StatusBarNotification,
+        query: String
+    ): Boolean {
         val extras = sbn.notification.extras
-        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
-        val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
-        return sbn.packageName.contains(query, ignoreCase = true) ||
-            title.contains(query, ignoreCase = true) ||
-            text.contains(query, ignoreCase = true)
+        val title =
+            extras
+                .getCharSequence(Notification.EXTRA_TITLE)
+                ?.toString()
+                .orEmpty()
+        val text =
+            extras
+                .getCharSequence(Notification.EXTRA_TEXT)
+                ?.toString()
+                .orEmpty()
+
+        return sbn.packageName.contains(
+            query,
+            ignoreCase = true
+        ) ||
+            title.contains(
+                query,
+                ignoreCase = true
+            ) ||
+            text.contains(
+                query,
+                ignoreCase = true
+            )
     }
 
     companion object {
+        private const val DISMISS_VERIFY_TIMEOUT_MS =
+            1_500L
+        private const val DISMISS_VERIFY_POLL_MS =
+            100L
+
         @Volatile
         var instance: JarvisNotificationListenerService? = null
             private set
