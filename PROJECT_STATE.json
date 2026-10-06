@@ -1,12 +1,10 @@
 {
   "project": "JarvisMobile",
   "repository": "kondralivan02-boop/JarvisMobile",
-  "handoff_date": "2026-10-03",
-  "source_state_head_before_handoff": "c7031681d85e6524de0881cc42e038be1c4b95af",
-  "working_branch": "stabilize/first-apk",
+  "working_branch": "feature/runtime-self-test",
   "default_branch": "main",
-  "current_milestone": "first_installable_apk",
-  "freeze_new_features": true,
+  "current_milestone": "runtime_stabilization",
+  "freeze_unrelated_features": true,
   "app": {
     "namespace": "io.jarvis.mobile",
     "application_id": "io.jarvis.mobile",
@@ -20,93 +18,77 @@
     "model": "Samsung Galaxy A52 SM-A525F",
     "android": 14,
     "one_ui": "6.1",
-    "ram_gb": 4,
-    "ram_plus": "off"
+    "ram_gb": 4
   },
   "toolchain": {
     "agp": "9.4.1",
     "gradle": "9.6.0",
     "jdk": 17,
     "build_tools": "36.0.0",
-    "wrapper_jar_sha256": "497c8c2a7e5031f6aa847f88104aa80a93532ec32ee17bdb8d1d2f67a194a9c7",
-    "gradle_bin_sha256": "bbaeb2fef8710818cf0e261201dab964c572f92b942812df0c3620d62a529a01",
     "android_platform_package": "platforms;android-37.0",
-    "full_jdk_verified_in_prior_work_session": "Temurin 17.0.20.1"
+    "sdk_setup": ".devcontainer/setup-android.sh",
+    "runtime_build_entrypoint": "scripts/build_runtime_self_test.sh"
   },
   "build_status": {
-    "apk_built": false,
-    "bootstrap_module_present": true,
-    "github_actions_external_blocker": "jobs fail before first step; steps=null",
-    "codespaces_devcontainer_present": true,
-    "latest_runner_probe": {
-      "run_id": 37151529021,
-      "job_id": 111286248565,
-      "probe_commit": "5b83296aab89ff43eeff7bde1ff493a10b10549a",
-      "conclusion": "failure",
-      "steps": null,
-      "artifacts": [],
-      "interpretation": "GitHub-hosted job failed before Checkout or any repository code executed"
-    },
-    "branch_push_trigger": "disabled_after_one_shot_probe",
-    "android_gradle_build_has_run": true,
-    "bootstrap_resource_processing_reached": true,
-    "last_bootstrap_build_exit_code": 1,
-    "last_bootstrap_failure_reason": "Not recovered: prior temporary Gradle log is unavailable in the current chat environment",
-    "prior_work_session_sdk_ready": true,
-    "prior_work_session_javac_verified": true,
-    "persistent_local_gradle_log": "build-logs/bootstrap-last.log",
-    "bootstrap_gradle_tasks_executed": true,
-    "bootstrap_java_compile_completion_confirmed": false,
-    "apk_postbuild_verifier": "scripts/verify_bootstrap_apk.sh",
-    "ci_bootstrap_log_artifact": "JarvisMobile-bootstrap-gradle-log"
+    "current_head_gradle_verified": false,
+    "current_head_apk_produced": false,
+    "github_actions_is_current_build_path": false,
+    "github_actions_blocker": "runner allocation/account limitation; failed probe had runner_id=0 and no steps",
+    "preferred_build_path": "Codex/remote Android environment",
+    "last_known_owner_bound_apk_commit": "b72d3b3ef940782c1ba227185276c1c496990884",
+    "last_known_owner_bound_apk_sha256": "beac99fe84079fc1f08b06408114f19b80e94fcec675d37c823dc971a18a8e2a"
   },
   "contracts": {
-    "action_classes": 42,
-    "parser_types": 42,
-    "strict_schema_types": 42,
+    "action_classes": 43,
+    "parser_types": 43,
+    "strict_schema_types": 43,
     "action_contract": "pass_static",
+    "runtime_performance_contract": "pass_static",
+    "agent_truthfulness_contract": "present_requires_execution",
     "security_contract": "pass_static",
     "attachment_contract": "pass_static",
-    "ui_contract": "pass_static",
-    "build_doctor": "pass_static"
+    "ui_contract": "pass_static"
+  },
+  "confirmed_device_results": {
+    "owner_gate": "LOCKED_AUTHORIZED",
+    "auth_refresh": "PASS_on_real_device",
+    "simple_android_actions": "PASS",
+    "alarm_timer_calendar": "PASS",
+    "flashlight_volume": "PASS",
+    "notification_read": "PASS",
+    "media_pause_resume_active_session": "PASS",
+    "media_named_app_cold_start": "OPEN_ISSUE",
+    "phone_wide_lag_after_jarvis_activity": "OPEN_REGRESSION",
+    "dns_api_openai_failure_observed": true
+  },
+  "latest_runtime_changes": {
+    "shared_agent_execution_gate": true,
+    "accessibility_event_reduction": true,
+    "bounded_visible_conversation_messages": 80,
+    "passive_memory_and_agent_busy_diagnostics": true,
+    "voice_service_running_diagnostic": true,
+    "targeted_media_play_app_action": true,
+    "media_playback_state_verification": true,
+    "suppress_success_reply_after_failed_android_action": true
   },
   "next_steps": [
-    "Run bash scripts/build_bootstrap_local.sh in a working Android build environment",
-    "Read build-logs/bootstrap-last.log and fix only the confirmed bootstrap failure",
-    "Verify bootstrap-debug.apk checksum, signing and manifest",
-    "Install bootstrap-debug.apk on SM-A525F",
-    "Verify bootstrap launch",
-    "Build :app:assembleDebug",
-    "Fix real compiler errors only",
-    "Install full enrollment APK",
-    "Smoke-test OpenAI sign-in/model/text/voice with Android actions disabled",
-    "Create fresh persistent signing identity before enrollment-to-locked update chain",
-    "Configure owner device/account hashes",
-    "Install owner-locked build as update",
-    "Resume feature work only after first APK milestone passes"
+    "Build current feature/runtime-self-test HEAD in Codex/remote Android SDK using scripts/build_runtime_self_test.sh",
+    "Fix only concrete validator/compiler/build errors and rerun the same script",
+    "Record exact built commit, APK path, size, SHA-256 and apksigner result",
+    "Install the resulting APK on SM-A525F",
+    "Test phone-wide lag/resource regression under repeated commands",
+    "Cold-start VKX and request music playback; require actual audio and truthful Jarvis result",
+    "If cold-start media fails, use exact action error/runtime evidence to implement the narrow fallback",
+    "Then continue media next/previous, notification actions, SMS/calls, Screen Vision and agent stress testing"
   ],
   "critical_warnings": [
-    "Do not reuse previously exposed signing key; treat it as permanently compromised",
-    "Do not add product features before first APK",
-    "Do not claim Android compilation succeeded until a real assembleDebug succeeds",
-    "Do not embed OpenAI API keys",
-    "Re-check current official OpenAI auth/API docs before changing endpoints/scopes"
+    "Do not claim current HEAD builds until Gradle succeeds in a real Android environment",
+    "Do not claim phone lag is fixed until the new APK is installed and tested",
+    "Do not claim playback succeeded unless target playback state or real device evidence confirms it",
+    "Do not use GitHub Actions as the current build path",
+    "Do not commit tokens, signing material, API keys or owner-binding secrets",
+    "Do not modify main or stabilize/first-apk during routine runtime stabilization"
   ],
-  "latest_stabilization": {
-    "loopback_callback_exact_path": true,
-    "loopback_jvm_smoke": "LOOPBACK_CALLBACK_TEST_OK",
-    "enrollment_action_reply_explicit": true,
-    "confirmed_actions_reauthorize_owner": true,
-    "voice_reloads_persisted_session_before_authorization": true,
-    "local_bootstrap_runs_build_doctor_first": true,
-    "build_doctor_checks_manifest_components": true,
-    "android_platform_package_corrected": true,
-    "bootstrap_gradle_log_preserved": true,
-    "full_jdk17_runtime_compiler_preflight": true,
-    "sdk_download_transient_retry": true,
-    "ci_gradle_pipefail_explicit": true,
-    "bootstrap_apk_signature_manifest_verifier": true
-  },
-  "last_updated": "2026-10-04",
-  "state_based_on_head": "f2c8acbedfccb5807686925838a0492520c0ddca"
+  "last_updated": "2026-10-06",
+  "state_based_on_head_before_this_state_commit": "0a5184342659a10908a962a5cc26582ac771e506"
 }
