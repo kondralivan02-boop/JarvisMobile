@@ -66,6 +66,24 @@ class RuntimeDiagnostics(private val context: Context) {
             "running=" + VoiceForegroundService.serviceRunning
         )
 
+        val openAiMetrics =
+            OpenAiCommandMetrics.snapshot()
+        results += Result(
+            if (openAiMetrics.commands > 0L) {
+                Status.PASS
+            } else {
+                Status.NOT_CONFIGURED
+            },
+            "OpenAI telemetry",
+            "commands=" + openAiMetrics.commands +
+                " last_requests=" +
+                openAiMetrics.lastRequests +
+                " max_requests=" +
+                openAiMetrics.maxRequests +
+                " rate_limits_429=" +
+                openAiMetrics.rateLimits429
+        )
+
         val activityManager =
             context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val memoryInfo = ActivityManager.MemoryInfo().also {
