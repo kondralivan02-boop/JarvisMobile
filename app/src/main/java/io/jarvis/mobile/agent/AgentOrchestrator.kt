@@ -162,6 +162,45 @@ class AgentOrchestrator(
                         ?.startsWith("ERROR:") ==
                         true
 
+                val notificationOpenNeedsVerification =
+                    previousAction is Action.OpenNotification &&
+                        previousResult
+                            ?.startsWith(
+                                "Notification open request sent for "
+                            ) ==
+                            true
+
+                if (
+                    notificationOpenNeedsVerification &&
+                    !notificationOpenVerified(
+                        previousResult = previousResult,
+                        screenSummary = screenSummary
+                    )
+                ) {
+                    results +=
+                        "UNVERIFIED_NOTIFICATION_OPEN: " +
+                            if (screenSummary.isBlank()) {
+                                "accessibility unavailable"
+                            } else {
+                                "target package not observed"
+                            }
+
+                    return Outcome(
+                        reply =
+                            if (screenSummary.isBlank()) {
+                                "Запрос на открытие уведомления отправлен, " +
+                                    "но проверить открытие не удалось: " +
+                                    "Accessibility недоступен."
+                            } else {
+                                "Запрос на открытие уведомления отправлен, " +
+                                    "но целевой экран не подтверждён."
+                            },
+                        results = results,
+                        openAiRequestCount =
+                            openAiRequestCount
+                    )
+                }
+
                 finalReply = if (previousFailed) {
                     "Не удалось выполнить действие"
                 } else {
@@ -233,6 +272,32 @@ class AgentOrchestrator(
                 )
             }
 
+            val preflight =
+                engine.preflightConfirmation(action)
+
+            if (preflight.isFailure) {
+                val message =
+                    preflight.exceptionOrNull()
+                        ?.message
+                        .orEmpty()
+                results +=
+                    "PREFLIGHT_ERROR: " +
+                        message.ifBlank {
+                            "unknown preflight failure"
+                        }
+
+                return Outcome(
+                    reply =
+                        preflightFailureReply(
+                            action = action,
+                            message = message
+                        ),
+                    results = results,
+                    openAiRequestCount =
+                        openAiRequestCount
+                )
+            }
+
             val confirmation = engine.confirmationText(action)
             if (confirmation != null) {
                 results += "CONFIRMATION_REQUIRED: " + confirmation
@@ -272,6 +337,62 @@ class AgentOrchestrator(
             openAiRequestCount =
                 openAiRequestCount
         )
+    }
+
+    private fun notificationOpenVerified(
+        previousResult: String?,
+        screenSummary: String
+    ): Boolean {
+        val prefix =
+            "Notification open request sent for "
+        val packageName =
+            previousResult
+                ?.takeIf { it.startsWith(prefix) }
+                ?.removePrefix(prefix)
+                ?.trim()
+                .orEmpty()
+
+        if (
+            packageName.isBlank() ||
+            screenSummary.isBlank()
+        ) {
+            return false
+        }
+
+        return screenSummary.contains(
+            "pkg=" + packageName,
+            ignoreCase = true
+        )
+    }
+
+    private fun preflightFailureReply(
+        action: Action,
+        message: String
+    ): String {
+        if (action !is Action.DismissNotification) {
+            return "Не удалось подготовить действие"
+        }
+
+        return when {
+            message.startsWith(
+                "Notification not found:"
+            ) ->
+                "Уведомление уже отсутствует или не найдено."
+
+            message.startsWith(
+                "Notification query is ambiguous"
+            ) ->
+                "Нашлось несколько подходящих уведомлений. " +
+                    "Нужно указать точнее."
+
+            message.startsWith(
+                "Notification is not clearable:"
+            ) ->
+                "Android пометил это уведомление как неснимаемое."
+
+            else ->
+                "Не удалось подготовить удаление уведомления."
+        }
     }
 
     private fun isRedundantOpenApp(
