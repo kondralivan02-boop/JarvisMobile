@@ -93,13 +93,23 @@
     "fifth_android_action_blocked": "PASS",
     "pending_confirmation_cancelled_by_new_command": "PASS",
     "blank_assistant_bubble_fix": "PASS",
-    "build_identity": "PASS_49328de5_exact_sha_visible",
+    "build_identity": "PASS_a61beb24_exact_sha_visible",
     "notification_open_dispatch": "PASS_content_intent_sent_but_success_claim_unverified_when_accessibility_disabled",
     "notification_dismiss_verified_clearable": "PASS_screenshot_notification_removed_after_confirmation",
     "notification_dismiss_mi_fitness": "BUG_query_spanned_title_and_text_but_matcher_checked_each_field_separately",
     "accessibility_after_update": "NOT_CONFIGURED_again",
     "notification_open_mi_fitness": "UNVERIFIED_target_package_not_observed",
-    "accessibility": "PASS_connected"
+    "accessibility": "PASS_connected",
+    "accessibility_after_a61beb24_update": "NOT_CONFIGURED",
+    "notification_listener_after_a61beb24_update": "PASS",
+    "owner_gate_after_a61beb24_update": "AUTHORIZED",
+    "runtime_after_a61beb24_update": {
+      "process_pss_mb": 95,
+      "heap_used_mb": 5,
+      "system_avail_mb": 694,
+      "low_memory": false,
+      "agent_busy": false
+    }
   },
   "latest_runtime_changes": {
     "shared_agent_execution_gate": true,
@@ -130,14 +140,13 @@
     "notification_extended_text_matching": true
   },
   "next_steps": [
-    "Install the verified a61beb24 APK on SM-A525F as an update",
-    "Confirm Self-Test shows build=a61beb24a2ac3b6363df3dd4a69544d505473112",
-    "Re-enable Jarvis Accessibility if Android disables it after update",
+    "Re-enable Jarvis Accessibility after the a61beb24 update",
+    "Confirm Self-Test shows PASS | JarvisAccessibilityService | connected",
     "Retest 'Удали уведомление «Mi Fitness — Подключено»' while the notification is visibly present",
-    "Expected: cross-field title+text query resolves; if clearable, request confirmation; if non-clearable, refuse before confirmation",
-    "Retest one normal clearable notification end-to-end and verify disappearance",
-    "Retest 'Открой уведомление «Mi Fitness»' and keep success unverified unless target package is observed",
-    "Retest camera multi-step flow and confirm duplicate OpenApp suppression"
+    "If clearable, require confirmation then verify disappearance; if non-clearable, refuse before confirmation",
+    "Retest one normal clearable notification end-to-end",
+    "Retest notification open truthfulness with Accessibility evidence",
+    "Retest camera multi-step flow and duplicate OpenApp suppression"
   ],
   "critical_warnings": [
     "The a61beb24 APK is build-verified but not yet device-verified",
@@ -147,5 +156,5 @@
     "Do not use GitHub Actions as the current build path"
   ],
   "last_updated": "2026-10-07",
-  "state_based_on_head_before_this_state_commit": "a61beb24a2ac3b6363df3dd4a69544d505473112"
+  "state_based_on_head_before_this_state_commit": "5c8b06f3d722ea303af0a27ef12cdf9445965612"
 }
