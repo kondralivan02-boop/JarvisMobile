@@ -216,7 +216,10 @@ class ActionEngine(private val context: Context) {
             0
         )
         val match = apps.firstOrNull {
-            it.loadLabel(pm).toString().contains(name, ignoreCase = true)
+            appNameMatches(
+                it.loadLabel(pm).toString(),
+                name
+            )
         } ?: error("App not found: $name")
 
         val launch = pm.getLaunchIntentForPackage(match.activityInfo.packageName)
@@ -224,6 +227,25 @@ class ActionEngine(private val context: Context) {
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(launch)
         return "Opened ${match.loadLabel(pm)}"
+    }
+
+    private fun appNameMatches(
+        label: String,
+        query: String
+    ): Boolean {
+        if (label.contains(query, ignoreCase = true)) {
+            return true
+        }
+
+        val compactLabel = label
+            .lowercase()
+            .filter { it.isLetterOrDigit() }
+        val compactQuery = query
+            .lowercase()
+            .filter { it.isLetterOrDigit() }
+
+        return compactQuery.isNotBlank() &&
+            compactLabel.contains(compactQuery)
     }
 
     private fun openCalendar(): String {
@@ -339,7 +361,10 @@ class ActionEngine(private val context: Context) {
             0
         )
         val match = apps.firstOrNull {
-            it.loadLabel(pm).toString().contains(name, ignoreCase = true)
+            appNameMatches(
+                it.loadLabel(pm).toString(),
+                name
+            )
         } ?: error("App not found: $name")
 
         val packageName = match.activityInfo.packageName
