@@ -23,11 +23,11 @@ Runtime stabilization on the real Samsung Galaxy A52 / Android 14 test device.
 
 The latest verified APK was built from:
 
-`02a9a4be1253acfe1ac2a2e0f9438ce9ebc5f2fd`
+`a4e46c953b2f8329f61a569cdfdac2561ee06a1c`
 
 with SHA-256:
 
-`e6fa99446e49a266a6e145c742532a5d7882f3668675b69070d57c506711618a`
+`0035cd3a6315e29623f9236de37acd716300ff8ce8eab44da988dc56e7556d8e`
 
 That APK passed the current basic device regression:
 - Accessibility connected;
@@ -37,6 +37,14 @@ That APK passed the current basic device regression:
 - action truthfulness correctly reported named-app media cold-start failure instead of claiming playback success.
 
 Cold-start VKX playback is now deliberately deferred. Do not spend time on app-specific playback fallback unless it becomes a priority again.
+
+Additional real-device results on the verified APK:
+- a single request `Открой камеру и сделай снимок` completed as a multi-step agent flow;
+- an unrecognized coordinate tap correctly stopped at local confirmation;
+- after `подтверждаю`, the camera actually took the photo;
+- a five-action request stopped after four model/action rounds and did not execute the fifth action;
+- Self-Test reached `commands=11 last_requests=4 max_requests=4 rate_limits_429=0`;
+- latest observed runtime load was about 84 MB PSS, 9 MB heap, no low-memory condition.
 
 ## New changes awaiting build verification
 
@@ -71,11 +79,14 @@ The new policy:
 - preserve typed 429 metadata across auth refresh paths;
 - count actual action-plan HTTP attempts per command;
 - expose the count in the UI and Self-Test OpenAI telemetry;
-- temporarily cap the agent loop at 4 model rounds instead of 6.
+- keep a hard budget of 4 executed Android actions per command;
+- reserve one extra planner round only for completion verification after those actions;
+- if that final round requests another action, stop locally before executing it.
 
 Relevant new validators:
 - `scripts/validate_local_fast_path.py`
 - `scripts/validate_rate_limit_policy.py`
+- `scripts/validate_agent_step_budget.py`
 
 Refresh JVM tests were extended to verify typed 429 propagation across proactive-refresh and 401-refresh paths.
 
@@ -160,8 +171,11 @@ Test in this order:
    - `Покажи уведомления`
 5. Confirm these use the local fast path and do not consume OpenAI action-plan requests.
 6. Run one command that genuinely requires the model and verify the UI reports `SYSTEM: OpenAI requests: N`.
-7. If a 429 is observed, capture the exact action/result telemetry. There must be no immediate vision-to-no-vision duplicate request.
-8. Continue notification open/dismiss, SMS compose, calls with confirmation, Screen Vision, and multi-step agent stress tests.
+7. Verify a four-action task can use the reserved final planner round to report completion instead of falsely reporting a step-limit failure.
+8. Verify a five-action task executes no more than four Android actions; the fifth must be blocked locally.
+9. Verify confirmation-only turns no longer render an empty assistant bubble.
+10. If a 429 is observed, capture the exact action/result telemetry. There must be no immediate vision-to-no-vision duplicate request.
+11. Continue notification open/dismiss, SMS compose, calls with confirmation, Screen Vision, and multi-step agent stress tests.
 
 ## Safety invariants
 
