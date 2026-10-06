@@ -90,6 +90,20 @@ Relevant new validators:
 
 Refresh JVM tests were extended to verify typed 429 propagation across proactive-refresh and 401-refresh paths.
 
+## Notification hardening awaiting build verification
+
+The current branch now also hardens notification actions:
+
+- notification summaries expose `clearable=true/false`;
+- dismiss refuses non-clearable ongoing notifications;
+- dismiss is not reported successful until the target notification key disappears from the active set;
+- open_notification now reports only that Android accepted the content intent; the planner must inspect the observed screen before claiming the notification actually opened;
+- immediate duplicate relaunch of the same successfully opened app is suppressed, preventing the camera flow from wasting an Android-action slot by reopening Camera twice.
+
+New validators:
+- `scripts/validate_notification_contract.py`
+- `scripts/validate_agent_navigation.py`
+
 ## Build path
 
 GitHub Actions is not the current build path.
