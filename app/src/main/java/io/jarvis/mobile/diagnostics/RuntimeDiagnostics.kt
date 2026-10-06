@@ -113,6 +113,7 @@ class RuntimeDiagnostics(private val context: Context) {
         appendLine("JARVIS RUNTIME SELF-TEST")
         appendLine("timestamp=${timestamp()}")
         appendLine("app=${BuildConfig.VERSION_NAME}")
+        appendLine("build=${BuildConfig.BUILD_REF}")
         appendLine("android=${Build.VERSION.RELEASE} sdk=${Build.VERSION.SDK_INT}")
         appendLine("security=${ownerGate.mode}")
         appendLine("NOTE: diagnostic is passive; it does not grant permissions or execute actions")
