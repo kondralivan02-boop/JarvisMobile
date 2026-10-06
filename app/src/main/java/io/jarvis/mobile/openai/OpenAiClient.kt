@@ -5,22 +5,72 @@ import org.json.JSONObject
 import java.io.BufferedReader
 import java.net.HttpURLConnection
 import java.net.URL
+import java.time.Duration
+import java.time.Instant
 import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import kotlin.math.ceil
+import kotlin.random.Random
 
-class OpenAiHttpException(val statusCode: Int, val tokenExpired: Boolean, val oauthError: String? = null) :
-    java.io.IOException("OpenAI HTTP $statusCode")
+class OpenAiHttpException(
+    val statusCode: Int,
+    val tokenExpired: Boolean,
+    val oauthError: String? = null,
+    val errorCode: String? = null,
+    val errorType: String? = null,
+    val retryAfterMillis: Long? = null
+) : java.io.IOException("OpenAI HTTP $statusCode") {
+    fun isRetryableRateLimit(): Boolean {
+        if (statusCode != 429) return false
+        if (errorCode in NON_RETRYABLE_RATE_LIMIT_CODES) return false
+        if (errorType in NON_RETRYABLE_RATE_LIMIT_TYPES) return false
+        return true
+    }
+
+    companion object {
+        private val NON_RETRYABLE_RATE_LIMIT_CODES = setOf(
+            "credit_balance_exhausted",
+            "organization_usage_limit_exceeded",
+            "organization_spend_limit_exceeded",
+            "project_spend_limit_exceeded",
+            "insufficient_quota"
+        )
+
+        private val NON_RETRYABLE_RATE_LIMIT_TYPES = setOf(
+            "insufficient_quota"
+        )
+    }
+}
 
 class OpenAiClient(private val auth: OpenAiAuthManager) {
 
     fun listModels(session: OpenAiSession): List<Pair<String, String>> =
         auth.withFreshSession(session) { active -> listModels(active.accessToken) }
 
-    private fun httpFailure(status: Int, body: String): OpenAiHttpException {
+    private fun httpFailure(
+        status: Int,
+        body: String,
+        retryAfterMillis: Long? = null
+    ): OpenAiHttpException {
         val parsed = runCatching { JSONObject(body) }.getOrNull()
         val error = parsed?.optJSONObject("error") ?: parsed
-        val expired = error?.optString("code") == "token_expired" ||
-            error?.optString("type") == "token_expired"
-        return OpenAiHttpException(status, expired)
+        val errorCode =
+            error?.optString("code")
+                ?.takeIf { it.isNotBlank() }
+        val errorType =
+            error?.optString("type")
+                ?.takeIf { it.isNotBlank() }
+        val expired =
+            errorCode == "token_expired" ||
+                errorType == "token_expired"
+
+        return OpenAiHttpException(
+            statusCode = status,
+            tokenExpired = expired,
+            errorCode = errorCode,
+            errorType = errorType,
+            retryAfterMillis = retryAfterMillis
+        )
     }
 
     private fun listModels(accessToken: String): List<Pair<String, String>> {
@@ -57,7 +107,8 @@ class OpenAiClient(private val auth: OpenAiAuthManager) {
         screenImageJpegBase64: String? = null,
         attachmentName: String? = null,
         attachmentText: String? = null,
-        attachmentImageDataUrls: List<String> = emptyList()
+        attachmentImageDataUrls: List<String> = emptyList(),
+        onHttpAttempt: (() -> Unit)? = null
     ): String {
         val input = JSONArray()
         conversation.takeLast(8).forEach { (role, text) ->
@@ -129,28 +180,164 @@ class OpenAiClient(private val auth: OpenAiAuthManager) {
             .put("input", input)
             .toString()
 
-        return auth.withFreshSession(session) { active -> postActionPlan(body, active.accessToken) }
+        return auth.withFreshSession(session) { active ->
+            postActionPlan(
+                body = body,
+                accessToken = active.accessToken,
+                onHttpAttempt = onHttpAttempt
+            )
+        }
     }
 
-    private fun postActionPlan(body: String, accessToken: String): String {
-        val conn = URL("https://api.openai.com/v1/responses").openConnection() as HttpURLConnection
+    private fun postActionPlan(
+        body: String,
+        accessToken: String,
+        onHttpAttempt: (() -> Unit)?
+    ): String {
+        var rateLimitRetries = 0
+        var totalWaitMillis = 0L
+
+        while (true) {
+            onHttpAttempt?.invoke()
+
+            try {
+                return postActionPlanOnce(
+                    body = body,
+                    accessToken = accessToken
+                )
+            } catch (error: OpenAiHttpException) {
+                if (
+                    !error.isRetryableRateLimit() ||
+                    rateLimitRetries >= MAX_RATE_LIMIT_RETRIES
+                ) {
+                    throw error
+                }
+
+                val retryDelay =
+                    error.retryAfterMillis
+                        ?: rateLimitBackoffMillis(
+                            rateLimitRetries
+                        )
+
+                if (
+                    retryDelay <= 0L ||
+                    retryDelay > MAX_SINGLE_RATE_LIMIT_DELAY_MS ||
+                    totalWaitMillis + retryDelay >
+                        MAX_RATE_LIMIT_TOTAL_WAIT_MS
+                ) {
+                    throw error
+                }
+
+                Thread.sleep(retryDelay)
+                totalWaitMillis += retryDelay
+                rateLimitRetries += 1
+            }
+        }
+    }
+
+    private fun postActionPlanOnce(
+        body: String,
+        accessToken: String
+    ): String {
+        val conn =
+            URL("https://api.openai.com/v1/responses")
+                .openConnection() as HttpURLConnection
         try {
             conn.requestMethod = "POST"
             conn.doOutput = true
             conn.connectTimeout = 20_000
             conn.readTimeout = 120_000
-            conn.setRequestProperty("Authorization", "Bearer $accessToken")
-            conn.setRequestProperty("Content-Type", "application/json")
-            conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-            if (conn.responseCode !in 200..299) {
-                val error = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                conn.getHeaderField("x-request-id") // May be inspected without exposing the response body.
-                throw httpFailure(conn.responseCode, error)
+            conn.setRequestProperty(
+                "Authorization",
+                "Bearer $accessToken"
+            )
+            conn.setRequestProperty(
+                "Content-Type",
+                "application/json"
+            )
+            conn.outputStream.use {
+                it.write(
+                    body.toByteArray(Charsets.UTF_8)
+                )
             }
-            return readSseText(conn.inputStream.bufferedReader())
+
+            if (conn.responseCode !in 200..299) {
+                val errorBody =
+                    conn.errorStream
+                        ?.bufferedReader()
+                        ?.use { it.readText() }
+                        .orEmpty()
+
+                val retryAfterMillis =
+                    parseRetryAfterMillis(
+                        conn.getHeaderField("Retry-After")
+                    )
+
+                conn.getHeaderField("x-request-id")
+
+                throw httpFailure(
+                    status = conn.responseCode,
+                    body = errorBody,
+                    retryAfterMillis =
+                        retryAfterMillis
+                )
+            }
+
+            return readSseText(
+                conn.inputStream.bufferedReader()
+            )
         } finally {
             conn.disconnect()
         }
+    }
+
+    private fun parseRetryAfterMillis(
+        raw: String?
+    ): Long? {
+        val value = raw?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: return null
+
+        value.toDoubleOrNull()
+            ?.takeIf { it >= 0.0 }
+            ?.let {
+                return ceil(it * 1_000.0)
+                    .toLong()
+            }
+
+        return runCatching {
+            val target =
+                ZonedDateTime.parse(
+                    value,
+                    DateTimeFormatter.RFC_1123_DATE_TIME
+                )
+                    .toInstant()
+
+            Duration.between(
+                Instant.now(),
+                target
+            )
+                .toMillis()
+                .coerceAtLeast(0L)
+        }.getOrNull()
+    }
+
+    private fun rateLimitBackoffMillis(
+        retryIndex: Int
+    ): Long {
+        val exponential =
+            RATE_LIMIT_BACKOFF_BASE_MS *
+                (1L shl retryIndex.coerceAtMost(4))
+        val jitter =
+            Random.nextLong(
+                0L,
+                RATE_LIMIT_BACKOFF_JITTER_MS + 1L
+            )
+
+        return (exponential + jitter)
+            .coerceAtMost(
+                MAX_SINGLE_RATE_LIMIT_DELAY_MS
+            )
     }
 
     private fun readSseText(reader: BufferedReader): String {
@@ -298,6 +485,12 @@ class OpenAiClient(private val auth: OpenAiAuthManager) {
     companion object {
         private const val MAX_ATTACHMENT_TEXT_CHARS = 300_000
         private const val MAX_ATTACHMENT_IMAGES = 4
+
+        private const val MAX_RATE_LIMIT_RETRIES = 2
+        private const val RATE_LIMIT_BACKOFF_BASE_MS = 750L
+        private const val RATE_LIMIT_BACKOFF_JITTER_MS = 250L
+        private const val MAX_SINGLE_RATE_LIMIT_DELAY_MS = 8_000L
+        private const val MAX_RATE_LIMIT_TOTAL_WAIT_MS = 12_000L
 
         private const val ACTION_INSTRUCTIONS = """
 You are the decision engine for an Android assistant. Return ONLY one compact JSON object, no markdown.
