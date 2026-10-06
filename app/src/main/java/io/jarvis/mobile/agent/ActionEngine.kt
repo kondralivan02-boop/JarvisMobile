@@ -2,12 +2,15 @@ package io.jarvis.mobile.agent
 
 import android.accessibilityservice.AccessibilityService
 import android.content.ClipData
+import android.content.ComponentName
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
 import android.os.Build
 import android.net.Uri
 import android.provider.AlarmClock
@@ -82,6 +85,7 @@ class ActionEngine(private val context: Context) {
             Action.ShowTimers -> showAlarmClock(AlarmClock.ACTION_SHOW_TIMERS, "timers")
             Action.OpenCalendar -> openCalendar()
             is Action.CreateCalendarEvent -> createCalendarEvent(action)
+            is Action.MediaPlayApp -> playMediaApp(action.appName)
             Action.MediaPlayPause -> mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, "Media play/pause")
             Action.MediaNext -> mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT, "Media next")
             Action.MediaPrevious -> mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS, "Media previous")
@@ -328,6 +332,70 @@ class ActionEngine(private val context: Context) {
         return "Media volume $clamped%"
     }
 
+    private fun playMediaApp(name: String): String {
+        val pm = context.packageManager
+        val apps = pm.queryIntentActivities(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),
+            0
+        )
+        val match = apps.firstOrNull {
+            it.loadLabel(pm).toString().contains(name, ignoreCase = true)
+        } ?: error("App not found: $name")
+
+        val packageName = match.activityInfo.packageName
+        val appLabel = match.loadLabel(pm).toString()
+        val sessionManager =
+            context.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
+        val listenerComponent =
+            ComponentName(context, JarvisNotificationListenerService::class.java)
+
+        fun controller() =
+            sessionManager
+                .getActiveSessions(listenerComponent)
+                .firstOrNull { it.packageName == packageName }
+
+        var mediaController = runCatching { controller() }
+            .getOrElse {
+                error("Notification access is required for targeted media control")
+            }
+
+        if (mediaController == null) {
+            val launch = pm.getLaunchIntentForPackage(packageName)
+                ?: error("Cannot launch: $name")
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(launch)
+
+            val deadline = System.currentTimeMillis() + MEDIA_SESSION_START_TIMEOUT_MS
+            while (
+                mediaController == null &&
+                System.currentTimeMillis() < deadline
+            ) {
+                Thread.sleep(MEDIA_SESSION_POLL_MS)
+                mediaController = runCatching { controller() }.getOrNull()
+            }
+        }
+
+        val active = mediaController
+            ?: error("Opened $appLabel but no media session became available")
+
+        if (active.playbackState?.state == PlaybackState.STATE_PLAYING) {
+            return "Media already playing in $appLabel"
+        }
+
+        active.transportControls.play()
+
+        val deadline = System.currentTimeMillis() + MEDIA_PLAY_VERIFY_TIMEOUT_MS
+        while (System.currentTimeMillis() < deadline) {
+            Thread.sleep(MEDIA_SESSION_POLL_MS)
+            val state = runCatching { controller()?.playbackState?.state }.getOrNull()
+            if (state == PlaybackState.STATE_PLAYING) {
+                return "Media playing in $appLabel"
+            }
+        }
+
+        error("Playback was not confirmed in $appLabel")
+    }
+
     private fun mediaKey(keyCode: Int, label: String): String {
         val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
@@ -375,4 +443,10 @@ class ActionEngine(private val context: Context) {
         if (!this) error("$label action was rejected")
         return "$label OK"
     }
+    companion object {
+        private const val MEDIA_SESSION_START_TIMEOUT_MS = 2_500L
+        private const val MEDIA_PLAY_VERIFY_TIMEOUT_MS = 1_500L
+        private const val MEDIA_SESSION_POLL_MS = 120L
+    }
+
 }
