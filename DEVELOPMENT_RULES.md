@@ -9,44 +9,55 @@ These are project rules, not optional style suggestions.
 - On `го` / continue: act immediately when tools are available.
 - Report errors with cause and actual fix.
 - Prefer verification over confident guessing.
+- Separate repository/static evidence from build/runtime/device evidence.
 
 ## Git
 
-- Working stabilization branch: `stabilize/first-apk`.
-- Keep `main` intact until stabilization milestone is complete.
-- Prefer atomic multi-file commits using one tree/commit.
-- Do not scatter partially-related edits across many unrelated commits when one atomic change is safer.
+- Current runtime stabilization branch: `feature/runtime-self-test`.
+- Keep `main` and `stabilize/first-apk` intact unless the user explicitly changes the integration plan.
+- Use fast-forward-safe work; no force-push/rebase of shared project history.
+- Prefer small, coherent commits and validate the resulting HEAD.
 
-## Current freeze
+## Current stabilization scope
 
-Until first APK is installed and launched:
+The first APK milestone has passed. Current work is runtime stabilization on a real Android device.
 
-- no new actions;
-- no new UI features;
-- no new wake-word engine;
-- no commercialization work;
-- no architecture rewrites unless required by actual compiler/runtime evidence.
+Priorities:
 
-Allowed work:
+1. regressions/crashes/ANRs and phone-wide lag attributable to Jarvis;
+2. truthful action completion (never claim an Android action succeeded merely because an event was dispatched);
+3. deterministic action execution and media/session correctness;
+4. auth/session refresh reliability;
+5. voice stability and resource usage;
+6. safe notification/SMS/call/calendar flows;
+7. Screen Vision and multi-step agent reliability;
+8. local fast-path/latency telemetry;
+9. network/VPN diagnostics;
+10. release hardening/signing.
 
-- build fixes;
-- compiler fixes;
-- crash fixes;
-- manifest/resource fixes;
-- smoke-test fixes;
-- CI/devcontainer fixes;
-- security/test corrections;
-- documentation.
+Avoid unrelated feature expansion while a known runtime regression is open.
 
 ## Truth hierarchy
 
 1. Real compiler/runtime/device result.
 2. Current repository code.
-3. Contract tests.
+3. Contract/validator/JVM test result.
 4. Documentation.
 5. Assumptions.
 
-Static PASS is never equivalent to successful Android compilation.
+Static PASS is never equivalent to successful Android compilation or a successful device action.
+A dispatched Android/media event is not proof that target state changed.
+
+## Build and verification
+
+For a prepared Linux/Codex environment:
+
+```bash
+bash .devcontainer/setup-android.sh
+bash scripts/build_runtime_self_test.sh
+```
+
+Before declaring a change ready for device testing, require the strongest available evidence from the environment: validators/tests, Gradle compile/build, and `git diff --check`. If Android SDK/Gradle execution is unavailable, state that limitation explicitly.
 
 ## Safety
 
@@ -54,7 +65,8 @@ Static PASS is never equivalent to successful Android compilation.
 - Keep high-impact actions confirmation-gated locally.
 - Enrollment mode may test assistant communication but must not execute Android actions.
 - Never reuse the previously exposed signing key.
-- Never commit signing secrets/tokens/passwords/API keys.
+- Never commit signing secrets/tokens/passwords/API keys or owner-binding secrets.
+- Preserve OwnerGate authorization checks around Android actions.
 
 ## External APIs
 
@@ -64,4 +76,3 @@ Before changing auth/scopes/endpoints or relying on new Android restrictions:
 
 - check current official documentation;
 - record the source/decision in repo docs when material.
-
