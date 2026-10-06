@@ -29,6 +29,7 @@ import io.jarvis.mobile.agent.Action
 import io.jarvis.mobile.agent.ActionEngine
 import io.jarvis.mobile.agent.AgentOrchestrator
 import io.jarvis.mobile.agent.AgentExecutionGate
+import io.jarvis.mobile.agent.LocalCommandRouter
 import io.jarvis.mobile.diagnostics.RuntimeDiagnostics
 import io.jarvis.mobile.files.AttachmentReader
 import io.jarvis.mobile.openai.OpenAiAuthManager
@@ -635,6 +636,75 @@ class MainActivity : Activity() {
                     "подтверждения действие отменено " +
                     "новой командой"
             )
+        }
+
+        val localMatch =
+            if (attachment == null) {
+                LocalCommandRouter.match(command)
+            } else {
+                null
+            }
+
+        if (localMatch != null) {
+            if (!AgentExecutionGate.tryAcquire()) {
+                append("SYSTEM: Предыдущая команда ещё выполняется")
+                return
+            }
+
+            pendingAttachment = null
+            attachmentStatus.text = "Вложение: нет"
+
+            Thread {
+                try {
+                    val execution =
+                        orchestrator.executeConfirmed(
+                            localMatch.action,
+                            allowAndroidActions =
+                                ownerGate.canExecuteAndroidActions(s)
+                        )
+
+                    val reply = execution.fold(
+                        onSuccess = {
+                            localMatch.successReply
+                        },
+                        onFailure = {
+                            "Не удалось выполнить действие"
+                        }
+                    )
+
+                    conversationStore.append(
+                        "user",
+                        command
+                    )
+                    conversationStore.append(
+                        "assistant",
+                        reply
+                    )
+
+                    runOnUiThread {
+                        append("AI: " + reply)
+
+                        execution
+                            .onSuccess { result ->
+                                append("ACTION: " + result)
+                            }
+                            .onFailure { error ->
+                                append(
+                                    "ACTION ERROR: " +
+                                        (
+                                            error.message
+                                                ?: "unknown"
+                                            )
+                                )
+                            }
+
+                        voice.speak(reply)
+                    }
+                } finally {
+                    AgentExecutionGate.release()
+                }
+            }.start()
+            return
         }
 
         val model = selectedModel ?: run {
