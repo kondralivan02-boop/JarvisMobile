@@ -28,6 +28,7 @@ devcontainer = ROOT / ".devcontainer/devcontainer.json"
 android_setup = ROOT / ".devcontainer/setup-android.sh"
 local_bootstrap = ROOT / "scripts/build_bootstrap_local.sh"
 verify_bootstrap = ROOT / "scripts/verify_bootstrap_apk.sh"
+runtime_build = ROOT / "scripts/build_runtime_self_test.sh"
 
 require(wrapper.exists(), "Missing gradle-wrapper.jar")
 
@@ -87,6 +88,12 @@ require(
     and 'ownerDeviceSha256.lowercase()' in app_build_text
     and 'ownerAccountSha256.lowercase()' in app_build_text,
     "Owner binding hashes must be validated and normalized before BuildConfig generation",
+)
+require(
+    'JARVIS_BUILD_REF' in app_build_text
+    and '"BUILD_REF"' in app_build_text
+    and 'Regex("^[0-9a-fA-F]{40}$")' in app_build_text,
+    "Runtime build identity must be validated and embedded in BuildConfig",
 )
 
 settings_text = settings.read_text(encoding="utf-8") if settings.exists() else ""
@@ -266,6 +273,11 @@ verify_bootstrap_text = (
     if verify_bootstrap.exists()
     else ""
 )
+runtime_build_text = (
+    runtime_build.read_text(encoding="utf-8")
+    if runtime_build.exists()
+    else ""
+)
 
 devcontainer_json = {}
 if devcontainer_text:
@@ -356,6 +368,11 @@ require(
     and "PIPESTATUS[0]" in local_bootstrap_text,
     "Local bootstrap build must preserve the Gradle failure log and exit status",
 )
+require(
+    'export JARVIS_BUILD_REF="$(git rev-parse HEAD)"' in runtime_build_text,
+    "Runtime owner-bound build must stamp the exact git HEAD into the APK",
+)
+
 for required in (
     "apksigner",
     "apkanalyzer",
