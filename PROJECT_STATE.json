@@ -110,7 +110,10 @@
       "low_memory": false,
       "agent_busy": false
     },
-    "mi_fitness_notification_behavior": "User confirms it is manually swipe-clearable but returns because the app reposts/maintains it"
+    "mi_fitness_notification_behavior": "User confirms it is manually swipe-clearable but returns because the app reposts/maintains it",
+    "notification_dismiss_vk_music": "PASS_confirmation_then_verified_dismissal_on_a61beb24",
+    "notification_find_remote_codex": "FAIL_not_found_for_full_query_and_text_only_on_a61beb24",
+    "notification_matcher_interpretation": "Cross-field matcher is not globally broken because VK Music matched and dismissed; Remote/Codex item was not present in NotificationListener active set under either exact text query at test time, or its accessible notification text differed from the visible/remembered wording."
   },
   "latest_runtime_changes": {
     "shared_agent_execution_gate": true,
@@ -144,13 +147,12 @@
     "same_key_repost_detection": true
   },
   "next_steps": [
-    "Build current feature/runtime-self-test HEAD",
-    "Install the resulting APK and confirm build=<exact SHA>",
-    "Retest 'Удали уведомление «Mi Fitness — Подключено»'",
-    "Expected: confirmation is allowed because the item is clearable; Jarvis verifies the original removal event and, if Mi Fitness recreates it, reports that the app reposted the notification instead of treating the dismissal as a failure",
-    "Retest a normal clearable notification that does not repost and confirm the simpler success result",
-    "Retest notification open truthfulness with Accessibility evidence",
-    "Retest camera multi-step flow and duplicate OpenApp suppression"
+    "On the currently installed a61beb24 build, run 'Прочитай мои уведомления' while the Remote/Codex notification is visibly present",
+    "Capture Jarvis' ACTIVE_NOTIFICATIONS-derived spoken/text list and compare the exact Remote title/body exposed by NotificationListener",
+    "If the Remote item is absent from that list while visible in the shade, inspect Android grouping/summary/ongoing notification behavior before changing matcher logic",
+    "If the Remote item is present with different text, target the exact exposed title/body and retest dismissal",
+    "Do not rebuild solely for this Remote miss until the active notification payload is observed",
+    "After this diagnosis, build the newer repost-detection branch and continue Mi Fitness repost testing"
   ],
   "critical_warnings": [
     "Current HEAD is not yet build-verified",
