@@ -39,6 +39,12 @@ for forbidden in ["requestPermissions(", "createScreenCaptureIntent(", "startAct
                   "engine.execute(", "accessToken", "session.subject", "Log."]:
     require(forbidden not in diagnostics, f"Passive diagnostics must not use {forbidden}")
 require("RuntimeDiagnostics" in main, "MainActivity must expose runtime diagnostics")
+require('"Runtime load"' in diagnostics and "Debug.getPss()" in diagnostics,
+        "Self-test must report passive process memory telemetry")
+require('"Voice mode"' in diagnostics and "VoiceForegroundService.serviceRunning" in diagnostics,
+        "Self-test must report whether persistent voice mode is active")
+require("AgentExecutionGate.isBusy()" in diagnostics,
+        "Self-test must report whether an agent execution is in flight")
 require("Self-test" in main or "SELF-TEST" in main, "UI must expose a Self-test control")
 self_test = main.partition("private fun runSelfTest()")[2].partition("private fun newConversation()")[0]
 require("Thread {" in self_test and "RuntimeDiagnostics(this).run()" in self_test,
