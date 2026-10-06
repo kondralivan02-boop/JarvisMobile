@@ -637,13 +637,13 @@ class MainActivity : Activity() {
             return
         }
 
-        pendingAttachment = null
-        attachmentStatus.text = "Вложение: нет"
-
         if (!agentRequestInFlight.compareAndSet(false, true)) {
             append("SYSTEM: Предыдущая команда ещё выполняется")
             return
         }
+
+        pendingAttachment = null
+        attachmentStatus.text = "Вложение: нет"
 
         Thread {
             try {
