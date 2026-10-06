@@ -112,12 +112,23 @@ class AgentOrchestrator(
                 )
             }
             val root = JSONObject(raw)
-            finalReply = root.optString("reply", finalReply)
+            val plannedReply = root.optString("reply", "")
             val actions = root.optJSONArray("actions")
 
             if (actions == null || actions.length() == 0) {
+                finalReply = plannedReply.ifBlank {
+                    if (
+                        previousResult
+                            ?.startsWith("ERROR:") ==
+                        true
+                    ) {
+                        "Не удалось выполнить действие"
+                    } else {
+                        "Готово"
+                    }
+                }
                 return Outcome(
-                    reply = finalReply.ifBlank { "Готово" },
+                    reply = finalReply,
                     results = results
                 )
             }
@@ -140,18 +151,9 @@ class AgentOrchestrator(
             if (!allowAndroidActions) {
                 results += "ACTIONS_DISABLED: enrollment build"
                 return Outcome(
-                    reply = buildString {
-                        finalReply
-                            .takeIf { it.isNotBlank() }
-                            ?.let {
-                                append(it)
-                                append(". ")
-                            }
-                        append(
-                            "Android action was not executed: " +
-                                "this enrollment build keeps device control disabled"
-                        )
-                    },
+                    reply =
+                        "Android action was not executed: " +
+                            "this enrollment build keeps device control disabled",
                     results = results
                 )
             }
@@ -160,7 +162,7 @@ class AgentOrchestrator(
             if (confirmation != null) {
                 results += "CONFIRMATION_REQUIRED: " + confirmation
                 return Outcome(
-                    reply = finalReply,
+                    reply = "",
                     results = results,
                     pendingConfirmation = action,
                     confirmationText = confirmation
@@ -186,7 +188,7 @@ class AgentOrchestrator(
 
         results += "STOPPED: maximum agent steps reached"
         return Outcome(
-            reply = finalReply.ifBlank { "Остановился после максимального числа шагов" },
+            reply = "Остановился после максимального числа шагов без подтверждённого завершения",
             results = results
         )
     }
