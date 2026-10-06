@@ -54,6 +54,11 @@ require(
     and "messageContainer.removeViewAt(0)" in text,
     "Rendered conversation history must remain bounded",
 )
+require(
+    'if (outcome.reply.isNotBlank())' in text
+    and 'conversationStore.append(\n                            "assistant",' in text,
+    "Blank planner replies must not create empty assistant bubbles or history entries",
+)
 
 if errors:
     print("\n".join(errors), file=sys.stderr)
