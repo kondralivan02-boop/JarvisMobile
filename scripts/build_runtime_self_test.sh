@@ -8,6 +8,7 @@ export PATH="$SDK_ROOT/cmdline-tools/latest/bin:$SDK_ROOT/platform-tools:$PATH"
 
 DEVICE_HASH="${JARVIS_OWNER_DEVICE_SHA256:-}"
 ACCOUNT_HASH="${JARVIS_OWNER_ACCOUNT_SHA256:-}"
+export JARVIS_BUILD_REF="$(git rev-parse HEAD)"
 
 [[ "$DEVICE_HASH" =~ ^[0-9a-fA-F]{64}$ ]] || {
   echo "JARVIS_OWNER_DEVICE_SHA256 must be set to a 64-hex SHA-256 fingerprint" >&2
