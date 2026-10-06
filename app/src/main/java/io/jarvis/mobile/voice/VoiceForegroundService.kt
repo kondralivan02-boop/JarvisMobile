@@ -22,6 +22,7 @@ import io.jarvis.mobile.MainActivity
 import io.jarvis.mobile.agent.Action
 import io.jarvis.mobile.agent.ActionEngine
 import io.jarvis.mobile.agent.AgentOrchestrator
+import io.jarvis.mobile.agent.AgentExecutionGate
 import io.jarvis.mobile.diagnostics.RuntimeDiagnostics
 import io.jarvis.mobile.openai.OpenAiAuthManager
 import io.jarvis.mobile.openai.OpenAiClient
@@ -355,6 +356,11 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 return
             }
 
+        if (!AgentExecutionGate.tryAcquire()) {
+            speak("Предыдущая команда ещё выполняется")
+            return
+        }
+
         processing.set(true)
         stopListening()
         updateNotification("Выполняю: " + command.take(60))
@@ -398,6 +404,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 } else "Не удалось выполнить команду")
             } finally {
                 processing.set(false)
+                AgentExecutionGate.release()
             }
         }.start()
     }
