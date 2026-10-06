@@ -39,6 +39,7 @@ import io.jarvis.mobile.storage.ConversationStore
 import io.jarvis.mobile.voice.VoiceController
 import io.jarvis.mobile.voice.VoiceForegroundService
 import io.jarvis.mobile.vision.ScreenCaptureService
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : Activity() {
     private lateinit var conversationScroll: ScrollView
@@ -60,6 +61,7 @@ class MainActivity : Activity() {
     private var pendingConfirmation: Action? = null
     @Volatile
     private var pendingAttachment: AttachmentReader.Attachment? = null
+    private val agentRequestInFlight = AtomicBoolean(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -638,8 +640,14 @@ class MainActivity : Activity() {
         pendingAttachment = null
         attachmentStatus.text = "Вложение: нет"
 
+        if (!agentRequestInFlight.compareAndSet(false, true)) {
+            append("SYSTEM: Предыдущая команда ещё выполняется")
+            return
+        }
+
         Thread {
-            runCatching {
+            try {
+                runCatching {
                 val fresh = s
 
                 val history =
@@ -770,6 +778,9 @@ class MainActivity : Activity() {
                         )
                     }
                 }
+            } finally {
+                agentRequestInFlight.set(false)
+            }
         }.start()
     }
 
