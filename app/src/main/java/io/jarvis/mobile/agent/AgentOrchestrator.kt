@@ -116,17 +116,17 @@ class AgentOrchestrator(
             val actions = root.optJSONArray("actions")
 
             if (actions == null || actions.length() == 0) {
-                finalReply = plannedReply.ifBlank {
-                    if (
-                        previousResult
-                            ?.startsWith("ERROR:") ==
+                val previousFailed =
+                    previousResult
+                        ?.startsWith("ERROR:") ==
                         true
-                    ) {
-                        "Не удалось выполнить действие"
-                    } else {
-                        "Готово"
-                    }
+
+                finalReply = if (previousFailed) {
+                    "Не удалось выполнить действие"
+                } else {
+                    plannedReply.ifBlank { "Готово" }
                 }
+
                 return Outcome(
                     reply = finalReply,
                     results = results
@@ -139,12 +139,12 @@ class AgentOrchestrator(
 
             val obj = actions.optJSONObject(0)
                 ?: return Outcome(
-                    reply = finalReply.ifBlank { "Не удалось разобрать следующий шаг" },
+                    reply = "Не удалось разобрать следующий шаг",
                     results = results
                 )
             val action = parseAction(obj)
                 ?: return Outcome(
-                    reply = finalReply.ifBlank { "Получено неизвестное действие" },
+                    reply = "Получено неизвестное действие",
                     results = results
                 )
 
