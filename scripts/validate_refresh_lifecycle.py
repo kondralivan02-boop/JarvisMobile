@@ -28,8 +28,9 @@ require('catch (_: JwksFetchException)' in auth and 'throw SessionRefreshExcepti
         'JWKS transport failure must preserve the vault')
 require('throw AuthAfterRefreshException()' in auth and 'invalidateRefresh(active)' not in auth,
         'A second expired API response must not clear the rotated refresh token')
-require('SessionRefreshException' in agent and 'OpenAiRequestAfterRefreshException' in agent,
-        'Vision fallback must not restart an exhausted refresh/request budget')
+require('shouldRetryWithoutVision' in agent and
+        'error !is OpenAiHttpException' in agent,
+        'Vision fallback must reject auth/network exceptions and preserve exhausted request budgets')
 require('tokenExpired' in client and 'statusCode == 401' in auth,
         'Fallback must recognize typed HTTP 401 token_expired only')
 require('expectedSubject = session.subject' in auth and 'validateRefreshedIdToken' in auth,
