@@ -34,7 +34,10 @@ require("error.statusCode == 400" in orch and "error.statusCode == 422" in orch,
 require("OPENAI_RATE_LIMIT" in orch, "429 must produce an explicit truthful command outcome")
 require("openAiRequestCount" in orch, "agent outcome must expose per-command request count")
 require("onHttpAttempt = recordOpenAiRequest" in orch, "actual HTTP attempts must be counted")
-require("MAX_AGENT_STEPS = 4" in orch, "debug action loop must be capped at four model rounds")
+require("MAX_ANDROID_ACTIONS = 4" in orch,
+        "Android action budget must be capped at four actions")
+require("MAX_PLANNER_ROUNDS" in orch and "MAX_ANDROID_ACTIONS + 1" in orch,
+        "Planner may use only one extra completion-verification round")
 require("SYSTEM: OpenAI requests: " in main, "UI must expose per-command OpenAI request count")
 require("AtomicInteger" in metrics and "AtomicLong" in metrics,
         "OpenAI command metrics must be process-safe")
