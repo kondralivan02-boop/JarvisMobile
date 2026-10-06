@@ -39,6 +39,8 @@ for forbidden in ["requestPermissions(", "createScreenCaptureIntent(", "startAct
                   "engine.execute(", "accessToken", "session.subject", "Log."]:
     require(forbidden not in diagnostics, f"Passive diagnostics must not use {forbidden}")
 require("RuntimeDiagnostics" in main, "MainActivity must expose runtime diagnostics")
+require("BuildConfig.BUILD_REF" in diagnostics, "Self-test must expose the exact APK build ref")
+require("BuildConfig.BUILD_REF.take(12)" in main, "Main UI must expose a short build ref")
 require('"Runtime load"' in diagnostics and "Debug.getPss()" in diagnostics,
         "Self-test must report passive process memory telemetry")
 require('"Voice mode"' in diagnostics and "VoiceForegroundService.serviceRunning" in diagnostics,
