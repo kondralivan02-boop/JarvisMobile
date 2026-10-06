@@ -266,34 +266,43 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         }
 
         if (pending != null && normalized in CONFIRM_WORDS) {
+            if (!AgentExecutionGate.tryAcquire()) {
+                speak("Предыдущая команда ещё выполняется")
+                return
+            }
+
             pendingConfirmation = null
             processing.set(true)
             updateNotification("Выполняю подтверждённое действие…")
             Thread {
-                val activeSession =
-                    auth.existingSession()
-                        ?.also {
-                            session = it
-                        }
-                if (activeSession == null) {
-                    session = null
+                try {
+                    val activeSession =
+                        auth.existingSession()
+                            ?.also {
+                                session = it
+                            }
+                    if (activeSession == null) {
+                        session = null
+                    }
+                    val allowConfirmedAction =
+                        activeSession != null &&
+                            ownerGate.canExecuteAndroidActions(
+                                activeSession
+                            )
+                    val result = orchestrator.executeConfirmed(
+                        pending,
+                        allowAndroidActions =
+                            allowConfirmedAction
+                    )
+                    if (result.isSuccess) {
+                        speak("Подтверждено")
+                    } else {
+                        speak("Не удалось выполнить действие")
+                    }
+                } finally {
+                    processing.set(false)
+                    AgentExecutionGate.release()
                 }
-                val allowConfirmedAction =
-                    activeSession != null &&
-                        ownerGate.canExecuteAndroidActions(
-                            activeSession
-                        )
-                val result = orchestrator.executeConfirmed(
-                    pending,
-                    allowAndroidActions =
-                        allowConfirmedAction
-                )
-                if (result.isSuccess) {
-                    speak("Подтверждено")
-                } else {
-                    speak("Не удалось выполнить действие")
-                }
-                processing.set(false)
             }.start()
             return
         }
