@@ -1,15 +1,19 @@
 package io.jarvis.mobile.diagnostics
 
 import android.Manifest
+import android.app.ActivityManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Debug
 import android.speech.SpeechRecognizer
 import io.jarvis.mobile.BuildConfig
 import io.jarvis.mobile.accessibility.JarvisAccessibilityService
+import io.jarvis.mobile.agent.AgentExecutionGate
 import io.jarvis.mobile.notifications.JarvisNotificationListenerService
 import io.jarvis.mobile.openai.OpenAiAuthManager
 import io.jarvis.mobile.security.OwnerGate
+import io.jarvis.mobile.voice.VoiceForegroundService
 import io.jarvis.mobile.vision.ScreenCaptureService
 import java.io.File
 import java.text.SimpleDateFormat
@@ -56,6 +60,31 @@ class RuntimeDiagnostics(private val context: Context) {
             Triple(prefs.getLong(KEY_NO_MATCH, 0L), prefs.getLong(KEY_SUCCESS, 0L), prefs.getLong(KEY_ERRORS, 0L))
         }
         results += Result(if (successes + totalErrors > 0) Status.PASS else Status.NOT_CONFIGURED, "Voice telemetry", "success=$successes errors=$totalErrors ERROR_NO_MATCH(7)=$noMatch")
+        results += Result(
+            Status.PASS,
+            "Voice mode",
+            "running=" + VoiceForegroundService.serviceRunning
+        )
+
+        val activityManager =
+            context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val memoryInfo = ActivityManager.MemoryInfo().also {
+            activityManager.getMemoryInfo(it)
+        }
+        val runtime = Runtime.getRuntime()
+        val heapUsedBytes =
+            (runtime.totalMemory() - runtime.freeMemory()).coerceAtLeast(0L)
+        val processPssKb = Debug.getPss().toLong().coerceAtLeast(0L)
+
+        results += Result(
+            Status.PASS,
+            "Runtime load",
+            "process_pss_mb=" + mbFromKb(processPssKb) +
+                " heap_used_mb=" + mbFromBytes(heapUsedBytes) +
+                " system_avail_mb=" + mbFromBytes(memoryInfo.availMem) +
+                " low_memory=" + memoryInfo.lowMemory +
+                " agent_busy=" + AgentExecutionGate.isBusy()
+        )
 
         val reportBody = buildReport(ownerGate, results)
         val storage = writeReport(reportBody)
@@ -98,6 +127,12 @@ class RuntimeDiagnostics(private val context: Context) {
     fun recordVoiceSuccess() = synchronized(VOICE_LOCK) {
         prefs.edit().putLong(KEY_SUCCESS, prefs.getLong(KEY_SUCCESS, 0L) + 1L).apply()
     }
+
+    private fun mbFromBytes(bytes: Long): Long =
+        bytes / (1024L * 1024L)
+
+    private fun mbFromKb(kb: Long): Long =
+        kb / 1024L
 
     private fun timestamp(): String = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
     private fun fileTimestamp(): String = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
