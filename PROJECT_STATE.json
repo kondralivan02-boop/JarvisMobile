@@ -30,15 +30,18 @@
     "runtime_build_entrypoint": "scripts/build_runtime_self_test.sh"
   },
   "build_status": {
-    "current_head_gradle_verified": false,
-    "current_head_apk_produced": false,
+    "current_head_gradle_verified": true,
+    "current_head_apk_produced": true,
     "github_actions_is_current_build_path": false,
     "github_actions_blocker": "runner allocation/account limitation; failed probe had runner_id=0 and no steps",
     "preferred_build_path": "Codex/remote Android environment",
-    "last_known_owner_bound_apk_commit": "a4e46c953b2f8329f61a569cdfdac2561ee06a1c",
-    "last_known_owner_bound_apk_sha256": "0035cd3a6315e29623f9236de37acd716300ff8ce8eab44da988dc56e7556d8e",
-    "last_verified_runtime_head": "a4e46c953b2f8329f61a569cdfdac2561ee06a1c",
-    "last_verified_runtime_apk_sha256": "0035cd3a6315e29623f9236de37acd716300ff8ce8eab44da988dc56e7556d8e"
+    "last_known_owner_bound_apk_commit": "47f268a8ee6717dfd2f03f63b824bd9d99074106",
+    "last_known_owner_bound_apk_sha256": "7c459a016312d74917e02e5b6903b9ca6495cc7eaa56aff77a258981686534fc",
+    "last_verified_runtime_head": "47f268a8ee6717dfd2f03f63b824bd9d99074106",
+    "last_verified_runtime_apk_sha256": "7c459a016312d74917e02e5b6903b9ca6495cc7eaa56aff77a258981686534fc",
+    "last_verified_runtime_apk_size_bytes": 1101520,
+    "last_apksigner": "PASS_v2_one_signer",
+    "last_build_first_failure": "NONE"
   },
   "contracts": {
     "action_classes": 43,
@@ -114,20 +117,17 @@
     "duplicate_open_app_suppression": true
   },
   "next_steps": [
-    "Build current feature/runtime-self-test HEAD in Codex/remote Android SDK using scripts/build_runtime_self_test.sh",
-    "Fix only concrete validator/compiler/build errors and rerun the same script",
-    "Record exact built commit, APK path, size, SHA-256 and apksigner result",
-    "Install the resulting APK on SM-A525F as an update",
-    "Confirm Self-Test exposes build=<exact git SHA>",
-    "Test read_notifications against real active notifications",
-    "Test open_notification and verify the destination screen before success is claimed",
-    "Test dismiss_notification on a clearable item: require confirmation and verify the notification disappears",
-    "Test dismiss_notification on a non-clearable ongoing item and confirm Jarvis refuses truthfully",
+    "Install the verified 47f268a8 APK on SM-A525F as an update",
+    "Confirm Self-Test shows build=47f268a8ee6717dfd2f03f63b824bd9d99074106",
+    "Verify read_notifications on real active notifications",
+    "Verify open_notification dispatch plus observed-screen truthfulness",
+    "Verify dismiss_notification requires confirmation and only reports success after the notification disappears",
+    "Verify a non-clearable notification is refused truthfully",
     "Retest camera multi-step flow and confirm duplicate OpenApp is suppressed",
     "Then continue SMS compose, calls with confirmation, Screen Vision and multi-step agent stress"
   ],
   "critical_warnings": [
-    "Current HEAD is not yet build-verified",
+    "The 47f268a8 APK is build-verified but not yet device-verified",
     "Do not claim notification open succeeded from PendingIntent dispatch alone; verify the observed screen",
     "Do not claim notification dismissal succeeded until the notification key disappears",
     "Do not dismiss non-clearable notifications",
@@ -137,5 +137,5 @@
     "Do not commit tokens, signing material, API keys or owner-binding secrets"
   ],
   "last_updated": "2026-10-06",
-  "state_based_on_head_before_this_state_commit": "2d50422d1418c800076deedad303e57ac96f4ca1"
+  "state_based_on_head_before_this_state_commit": "47f268a8ee6717dfd2f03f63b824bd9d99074106"
 }
