@@ -122,6 +122,12 @@ class OpenAiAuthManager(private val context: Context) {
         try {
             return request(active)
         } catch (error: Exception) {
+            if (
+                error is OpenAiHttpException &&
+                error.statusCode == 429
+            ) {
+                throw error
+            }
             if (error !is OpenAiHttpException || error.statusCode != 401 || !error.tokenExpired) {
                 if (refreshAttempted) throw OpenAiRequestAfterRefreshException(error)
                 throw error
@@ -135,6 +141,12 @@ class OpenAiAuthManager(private val context: Context) {
         try {
             return request(active)
         } catch (error: Exception) {
+            if (
+                error is OpenAiHttpException &&
+                error.statusCode == 429
+            ) {
+                throw error
+            }
             if (error is OpenAiHttpException && error.statusCode == 401 && error.tokenExpired) {
                 throw AuthAfterRefreshException()
             }
