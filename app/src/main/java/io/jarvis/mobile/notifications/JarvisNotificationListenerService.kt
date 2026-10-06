@@ -3,6 +3,7 @@ package io.jarvis.mobile.notifications
 import android.app.Notification
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import java.util.Locale
 
 class JarvisNotificationListenerService : NotificationListenerService() {
 
@@ -129,30 +130,51 @@ class JarvisNotificationListenerService : NotificationListenerService() {
         query: String
     ): Boolean {
         val extras = sbn.notification.extras
-        val title =
+        val fields = listOf(
+            sbn.packageName,
             extras
                 .getCharSequence(Notification.EXTRA_TITLE)
                 ?.toString()
-                .orEmpty()
-        val text =
+                .orEmpty(),
             extras
                 .getCharSequence(Notification.EXTRA_TEXT)
                 ?.toString()
+                .orEmpty(),
+            extras
+                .getCharSequence(Notification.EXTRA_SUB_TEXT)
+                ?.toString()
+                .orEmpty(),
+            extras
+                .getCharSequence(Notification.EXTRA_BIG_TEXT)
+                ?.toString()
                 .orEmpty()
+        )
+            .map(::normalizeForMatch)
 
-        return sbn.packageName.contains(
-            query,
-            ignoreCase = true
-        ) ||
-            title.contains(
-                query,
-                ignoreCase = true
-            ) ||
-            text.contains(
-                query,
-                ignoreCase = true
-            )
+        val queryTokens =
+            normalizeForMatch(query)
+                .split(' ')
+                .filter { it.isNotBlank() }
+
+        if (queryTokens.isEmpty()) {
+            return false
+        }
+
+        return queryTokens.all { token ->
+            fields.any { field ->
+                field.contains(token)
+            }
+        }
     }
+
+    private fun normalizeForMatch(value: String): String =
+        value
+            .lowercase(Locale.ROOT)
+            .replace(
+                Regex("[^\\p{L}\\p{N}]+"),
+                " "
+            )
+            .trim()
 
     companion object {
         private const val DISMISS_VERIFY_TIMEOUT_MS =
