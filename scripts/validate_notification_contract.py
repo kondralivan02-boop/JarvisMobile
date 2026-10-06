@@ -65,6 +65,12 @@ require("UNVERIFIED_NOTIFICATION_OPEN:" in orchestrator,
         "Unverified notification open must be explicit in diagnostics")
 require("Accessibility недоступен" in orchestrator,
         "Open notification must not claim success when Accessibility evidence is unavailable")
+require("queryTokens.all" in listener,
+        "Notification matching must require every normalized query token")
+require("EXTRA_SUB_TEXT" in listener and "EXTRA_BIG_TEXT" in listener,
+        "Notification matching should include extended notification text")
+require("normalizeForMatch" in listener,
+        "Notification matching must normalize punctuation and case")
 
 if errors:
     print("NOTIFICATION CONTRACT: FAIL")
