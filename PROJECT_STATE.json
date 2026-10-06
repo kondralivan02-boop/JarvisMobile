@@ -30,8 +30,8 @@
     "runtime_build_entrypoint": "scripts/build_runtime_self_test.sh"
   },
   "build_status": {
-    "current_head_gradle_verified": true,
-    "current_head_apk_produced": true,
+    "current_head_gradle_verified": false,
+    "current_head_apk_produced": false,
     "github_actions_is_current_build_path": false,
     "github_actions_blocker": "runner allocation/account limitation; failed probe had runner_id=0 and no steps",
     "preferred_build_path": "Codex/remote Android environment",
@@ -93,11 +93,13 @@
     "fifth_android_action_blocked": "PASS",
     "pending_confirmation_cancelled_by_new_command": "PASS",
     "blank_assistant_bubble_fix": "PASS",
-    "build_identity": "PASS_47f268a8_exact_sha_visible",
+    "build_identity": "PASS_49328de5_exact_sha_visible",
     "notification_open_dispatch": "PASS_content_intent_sent_but_success_claim_unverified_when_accessibility_disabled",
     "notification_dismiss_verified_clearable": "PASS_screenshot_notification_removed_after_confirmation",
-    "notification_dismiss_mi_fitness": "FAIL_target_missing_at_confirmation_execution",
-    "accessibility_after_update": "NOT_CONFIGURED_again"
+    "notification_dismiss_mi_fitness": "BUG_query_spanned_title_and_text_but_matcher_checked_each_field_separately",
+    "accessibility_after_update": "NOT_CONFIGURED_again",
+    "notification_open_mi_fitness": "UNVERIFIED_target_package_not_observed",
+    "accessibility": "PASS_connected"
   },
   "latest_runtime_changes": {
     "shared_agent_execution_gate": true,
@@ -122,28 +124,27 @@
     "duplicate_open_app_suppression": true,
     "notification_dismiss_preflight": true,
     "notification_open_local_screen_verification": true,
-    "notification_preflight_failure_user_reply": true
+    "notification_preflight_failure_user_reply": true,
+    "notification_cross_field_query_matching": true,
+    "notification_match_normalization": true,
+    "notification_extended_text_matching": true
   },
   "next_steps": [
-    "Install the verified 49328de5 APK on SM-A525F as an update",
-    "Confirm Self-Test shows build=49328de5f24cb92cf56ab20ff19ae10ff62e2991",
-    "Re-enable Jarvis Accessibility if Android disables it after update",
-    "Retest Mi Fitness open: success only if target package is observed on Accessibility screen",
-    "Retest dismiss for an already-gone notification: fail before asking for confirmation",
-    "Retest non-clearable notification: refuse before confirmation",
-    "Retest a normal clearable notification: confirmation then verified disappearance",
-    "Retest camera multi-step flow and confirm duplicate OpenApp remains suppressed"
+    "Build current feature/runtime-self-test HEAD",
+    "Install the resulting APK and confirm build=<exact SHA>",
+    "Retest 'Удали уведомление «Mi Fitness — Подключено»' while the notification is visibly present",
+    "Expected: cross-field title+text query resolves to the Mi Fitness notification; if clearable, ask confirmation; if non-clearable, refuse before confirmation",
+    "Retest 'Открой уведомление «Mi Fitness»'; if target package is not observed, keep truthful unverified result",
+    "Retest one normal clearable notification end-to-end",
+    "Retest camera multi-step flow and duplicate OpenApp suppression"
   ],
   "critical_warnings": [
-    "The 49328de5 APK is build-verified but not yet device-verified",
-    "A notification dismiss confirmation must only be offered after the target is confirmed present, unique and clearable",
-    "Notification open success requires observed-screen evidence; model text alone is insufficient",
-    "Accessibility can be disabled by Android after sideload updates and must be re-enabled for screen verification",
+    "Current HEAD is not yet build-verified",
+    "Notification queries may span title and body text; matcher must resolve tokens across fields instead of requiring the full phrase inside one field",
+    "Notification open success still requires observed-screen evidence",
     "Do not claim notification dismissal succeeded until the notification key disappears",
-    "Never execute more than four Android actions for one agent command; the extra planner round is completion-only",
-    "Do not use GitHub Actions as the current build path",
-    "Do not commit tokens, signing material, API keys or owner-binding secrets"
+    "Do not use GitHub Actions as the current build path"
   ],
-  "last_updated": "2026-10-06",
-  "state_based_on_head_before_this_state_commit": "49328de5f24cb92cf56ab20ff19ae10ff62e2991"
+  "last_updated": "2026-10-07",
+  "state_based_on_head_before_this_state_commit": "8c211f6126fb841142c7d8107525f68e79d1f9f5"
 }
