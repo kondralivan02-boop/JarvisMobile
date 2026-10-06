@@ -61,6 +61,16 @@ class JarvisNotificationListenerService : NotificationListenerService() {
             target.packageName
     }
 
+    fun validateDismissTarget(query: String): String {
+        val target = findUnique(query)
+        require(target.isClearable) {
+            "Notification is not clearable: " +
+                target.packageName
+        }
+        return "Notification ready for dismissal from " +
+            target.packageName
+    }
+
     fun dismissMatching(query: String): String {
         val target = findUnique(query)
         require(target.isClearable) {
