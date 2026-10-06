@@ -36,7 +36,9 @@
     "github_actions_blocker": "runner allocation/account limitation; failed probe had runner_id=0 and no steps",
     "preferred_build_path": "Codex/remote Android environment",
     "last_known_owner_bound_apk_commit": "b72d3b3ef940782c1ba227185276c1c496990884",
-    "last_known_owner_bound_apk_sha256": "beac99fe84079fc1f08b06408114f19b80e94fcec675d37c823dc971a18a8e2a"
+    "last_known_owner_bound_apk_sha256": "beac99fe84079fc1f08b06408114f19b80e94fcec675d37c823dc971a18a8e2a",
+    "last_verified_runtime_head": "02a9a4be1253acfe1ac2a2e0f9438ce9ebc5f2fd",
+    "last_verified_runtime_apk_sha256": "e6fa99446e49a266a6e145c742532a5d7882f3668675b69070d57c506711618a"
   },
   "contracts": {
     "action_classes": 43,
@@ -57,9 +59,20 @@
     "flashlight_volume": "PASS",
     "notification_read": "PASS",
     "media_pause_resume_active_session": "PASS",
-    "media_named_app_cold_start": "OPEN_ISSUE",
-    "phone_wide_lag_after_jarvis_activity": "OPEN_REGRESSION",
-    "dns_api_openai_failure_observed": true
+    "media_named_app_cold_start": "DEFERRED_BY_PRODUCT_DECISION",
+    "phone_wide_lag_after_jarvis_activity": "NOT_REPRODUCED_IN_LATEST_BASIC_REGRESSION",
+    "dns_api_openai_failure_observed": true,
+    "latest_runtime_self_test": {
+      "accessibility": "PASS",
+      "notification_listener": "PASS",
+      "openai_session": "PASS",
+      "owner_gate": "AUTHORIZED",
+      "process_pss_mb": 98,
+      "heap_used_mb": 5,
+      "system_avail_mb": 709,
+      "low_memory": false,
+      "agent_busy": false
+    }
   },
   "latest_runtime_changes": {
     "shared_agent_execution_gate": true,
@@ -69,26 +82,34 @@
     "voice_service_running_diagnostic": true,
     "targeted_media_play_app_action": true,
     "media_playback_state_verification": true,
-    "suppress_success_reply_after_failed_android_action": true
+    "suppress_success_reply_after_failed_android_action": true,
+    "local_fast_path_for_safe_basic_commands": true,
+    "openai_429_retry_after": true,
+    "openai_429_exponential_backoff_with_jitter": true,
+    "vision_fallback_excludes_429_and_network_errors": true,
+    "openai_request_count_per_command": true,
+    "agent_max_steps_debug_cap": 4
   },
   "next_steps": [
-    "Build current feature/runtime-self-test HEAD in Codex/remote Android SDK using scripts/build_runtime_self_test.sh",
+    "Build the new feature/runtime-self-test HEAD in Codex/remote Android SDK using scripts/build_runtime_self_test.sh",
     "Fix only concrete validator/compiler/build errors and rerun the same script",
     "Record exact built commit, APK path, size, SHA-256 and apksigner result",
-    "Install the resulting APK on SM-A525F",
-    "Test phone-wide lag/resource regression under repeated commands",
-    "Cold-start VKX and request music playback; require actual audio and truthful Jarvis result",
-    "If cold-start media fails, use exact action error/runtime evidence to implement the narrow fallback",
-    "Then continue media next/previous, notification actions, SMS/calls, Screen Vision and agent stress testing"
+    "Install the resulting APK on SM-A525F as an update",
+    "Verify local fast-path latency for flashlight/home/back/recents/notifications and confirm those commands use zero OpenAI requests",
+    "Exercise an AI-routed command and confirm SYSTEM/OpenAI telemetry reports the actual HTTP request count",
+    "If a 429 can be reproduced, verify there is no immediate vision-to-no-vision duplicate request and that Retry-After/backoff is honored",
+    "Continue notification open/dismiss, SMS compose, calls with confirmation, Screen Vision and multi-step agent stress testing",
+    "Keep VKX cold-start playback deferred unless it becomes a real priority"
   ],
   "critical_warnings": [
-    "Do not claim current HEAD builds until Gradle succeeds in a real Android environment",
-    "Do not claim phone lag is fixed until the new APK is installed and tested",
+    "Do not claim the new post-b8986fe changes build until Gradle succeeds in a real Android environment",
+    "Do not immediately retry HTTP 429; honor Retry-After or bounded exponential backoff with jitter",
+    "Do not run vision-to-no-vision fallback for 429, auth failures, network failures or server failures",
     "Do not claim playback succeeded unless target playback state or real device evidence confirms it",
     "Do not use GitHub Actions as the current build path",
     "Do not commit tokens, signing material, API keys or owner-binding secrets",
     "Do not modify main or stabilize/first-apk during routine runtime stabilization"
   ],
   "last_updated": "2026-10-06",
-  "state_based_on_head_before_this_state_commit": "0a5184342659a10908a962a5cc26582ac771e506"
+  "state_based_on_head_before_this_state_commit": "b8986fe621a18bff8ee1d7188a95038778695822"
 }
