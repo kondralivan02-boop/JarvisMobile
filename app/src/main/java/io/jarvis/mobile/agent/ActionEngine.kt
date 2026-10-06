@@ -119,6 +119,24 @@ class ActionEngine(private val context: Context) {
         ScreenCaptureService.instance
             ?.captureJpegBase64()
 
+    fun preflightConfirmation(action: Action): Result<String?> =
+        runCatching {
+            when (action) {
+                is Action.DismissNotification -> {
+                    val listener =
+                        JarvisNotificationListenerService.instance
+                            ?: error(
+                                "Notification access is not enabled"
+                            )
+                    listener.validateDismissTarget(
+                        action.query
+                    )
+                }
+
+                else -> null
+            }
+        }
+
     fun confirmationText(action: Action): String? {
         val target = when (action) {
             is Action.Tap ->
