@@ -23,6 +23,7 @@ import io.jarvis.mobile.agent.Action
 import io.jarvis.mobile.agent.ActionEngine
 import io.jarvis.mobile.agent.AgentOrchestrator
 import io.jarvis.mobile.agent.AgentExecutionGate
+import io.jarvis.mobile.agent.LocalCommandRouter
 import io.jarvis.mobile.diagnostics.RuntimeDiagnostics
 import io.jarvis.mobile.openai.OpenAiAuthManager
 import io.jarvis.mobile.openai.OpenAiClient
@@ -368,6 +369,9 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 return
             }
 
+        val localMatch =
+            LocalCommandRouter.match(command)
+
         if (!AgentExecutionGate.tryAcquire()) {
             speak("Предыдущая команда ещё выполняется")
             return
@@ -380,6 +384,37 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         Thread {
             try {
                 val fresh = current
+
+                if (localMatch != null) {
+                    val execution =
+                        orchestrator.executeConfirmed(
+                            localMatch.action,
+                            allowAndroidActions =
+                                ownerGate.canExecuteAndroidActions(
+                                    fresh
+                                )
+                        )
+
+                    val reply = execution.fold(
+                        onSuccess = {
+                            localMatch.successReply
+                        },
+                        onFailure = {
+                            "Не удалось выполнить действие"
+                        }
+                    )
+
+                    conversationStore.append(
+                        "user",
+                        command
+                    )
+                    conversationStore.append(
+                        "assistant",
+                        reply
+                    )
+                    speak(reply)
+                    return@Thread
+                }
 
                 val model = selectedModel ?: loadModelBlocking(fresh)
                 if (model == null) {
