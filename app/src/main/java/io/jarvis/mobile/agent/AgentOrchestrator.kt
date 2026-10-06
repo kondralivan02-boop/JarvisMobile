@@ -239,6 +239,7 @@ class AgentOrchestrator(
             location = o.optString("location", ""),
             description = o.optString("description", "")
         )
+        "media_play_app" -> Action.MediaPlayApp(o.getString("app"))
         "media_play_pause" -> Action.MediaPlayPause
         "media_next" -> Action.MediaNext
         "media_previous" -> Action.MediaPrevious
