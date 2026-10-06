@@ -30,8 +30,8 @@
     "runtime_build_entrypoint": "scripts/build_runtime_self_test.sh"
   },
   "build_status": {
-    "current_head_gradle_verified": true,
-    "current_head_apk_produced": true,
+    "current_head_gradle_verified": false,
+    "current_head_apk_produced": false,
     "github_actions_is_current_build_path": false,
     "github_actions_blocker": "runner allocation/account limitation; failed probe had runner_id=0 and no steps",
     "preferred_build_path": "Codex/remote Android environment",
@@ -60,7 +60,7 @@
     "simple_android_actions": "PASS",
     "alarm_timer_calendar": "PASS",
     "flashlight_volume": "PASS",
-    "notification_read": "PASS",
+    "notification_read": "PASS_real_notifications_listed",
     "media_pause_resume_active_session": "PASS",
     "media_named_app_cold_start": "DEFERRED_BY_PRODUCT_DECISION",
     "phone_wide_lag_after_jarvis_activity": "NOT_REPRODUCED_IN_LATEST_BASIC_REGRESSION",
@@ -92,7 +92,12 @@
     "agent_split_budget": "PASS_4_android_actions_plus_final_check",
     "fifth_android_action_blocked": "PASS",
     "pending_confirmation_cancelled_by_new_command": "PASS",
-    "blank_assistant_bubble_fix": "PASS"
+    "blank_assistant_bubble_fix": "PASS",
+    "build_identity": "PASS_47f268a8_exact_sha_visible",
+    "notification_open_dispatch": "PASS_content_intent_sent_but_success_claim_unverified_when_accessibility_disabled",
+    "notification_dismiss_verified_clearable": "PASS_screenshot_notification_removed_after_confirmation",
+    "notification_dismiss_mi_fitness": "FAIL_target_missing_at_confirmation_execution",
+    "accessibility_after_update": "NOT_CONFIGURED_again"
   },
   "latest_runtime_changes": {
     "shared_agent_execution_gate": true,
@@ -114,28 +119,31 @@
     "notification_summary_clearable_flag": true,
     "notification_dismiss_verification": true,
     "notification_open_truthful_dispatch_result": true,
-    "duplicate_open_app_suppression": true
+    "duplicate_open_app_suppression": true,
+    "notification_dismiss_preflight": true,
+    "notification_open_local_screen_verification": true,
+    "notification_preflight_failure_user_reply": true
   },
   "next_steps": [
-    "Install the verified 47f268a8 APK on SM-A525F as an update",
-    "Confirm Self-Test shows build=47f268a8ee6717dfd2f03f63b824bd9d99074106",
-    "Verify read_notifications on real active notifications",
-    "Verify open_notification dispatch plus observed-screen truthfulness",
-    "Verify dismiss_notification requires confirmation and only reports success after the notification disappears",
-    "Verify a non-clearable notification is refused truthfully",
-    "Retest camera multi-step flow and confirm duplicate OpenApp is suppressed",
-    "Then continue SMS compose, calls with confirmation, Screen Vision and multi-step agent stress"
+    "Build current feature/runtime-self-test HEAD in Codex/remote Android SDK",
+    "Install the resulting APK and confirm build=<exact SHA>",
+    "Re-enable Jarvis Accessibility after install before notification-open verification",
+    "Retest Mi Fitness open: if Accessibility is unavailable Jarvis must say the open could not be verified",
+    "Retest dismiss for an already-gone notification: Jarvis must fail before asking for confirmation",
+    "Retest non-clearable notification: Jarvis must refuse before confirmation",
+    "Retest a normal clearable notification: confirmation then verified disappearance",
+    "Retest camera multi-step flow and confirm duplicate OpenApp remains suppressed"
   ],
   "critical_warnings": [
-    "The 47f268a8 APK is build-verified but not yet device-verified",
-    "Do not claim notification open succeeded from PendingIntent dispatch alone; verify the observed screen",
+    "Current HEAD is not yet build-verified",
+    "A notification dismiss confirmation must only be offered after the target is confirmed present, unique and clearable",
+    "Notification open success requires observed-screen evidence; model text alone is insufficient",
+    "Accessibility can be disabled by Android after sideload updates and must be re-enabled for screen verification",
     "Do not claim notification dismissal succeeded until the notification key disappears",
-    "Do not dismiss non-clearable notifications",
     "Never execute more than four Android actions for one agent command; the extra planner round is completion-only",
-    "Do not immediately retry HTTP 429; honor Retry-After or bounded exponential backoff with jitter",
     "Do not use GitHub Actions as the current build path",
     "Do not commit tokens, signing material, API keys or owner-binding secrets"
   ],
   "last_updated": "2026-10-06",
-  "state_based_on_head_before_this_state_commit": "47f268a8ee6717dfd2f03f63b824bd9d99074106"
+  "state_based_on_head_before_this_state_commit": "5e63b50b50ffefe2c67b43605691cc4bae47885f"
 }
