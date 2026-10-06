@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+orch = (ROOT / "app/src/main/java/io/jarvis/mobile/agent/AgentOrchestrator.kt").read_text(encoding="utf-8")
+client = (ROOT / "app/src/main/java/io/jarvis/mobile/openai/OpenAiClient.kt").read_text(encoding="utf-8")
+
+errors = []
+
+def require(ok: bool, message: str) -> None:
+    if not ok:
+        errors.append(message)
+
+require('val plannedReply = root.optString("reply", "")' in orch,
+        "Planner reply must be separated from verified execution state")
+require('val previousFailed =' in orch and 'startsWith("ERROR:")' in orch,
+        "Failed Android execution must be detected before final reply")
+require('finalReply = if (previousFailed)' in orch,
+        "Failure state must override planner wording")
+require('"Не удалось выполнить действие"' in orch,
+        "Failure path must return an explicit failure reply")
+require('reply = ""' in orch and 'pendingConfirmation = action' in orch,
+        "Confirmation-required path must not claim success before execution")
+require('без подтверждённого завершения' in orch,
+        "Maximum-step stop must not claim a successful completion")
+require(
+    "Never claim an Android action has succeeded until a Previous Android action result confirms it" in client,
+    "Planner instructions must forbid premature success claims",
+)
+
+if errors:
+    print("AGENT TRUTHFULNESS CONTRACT: FAIL")
+    for item in errors:
+        print(" - " + item)
+    sys.exit(1)
+
+print("AGENT TRUTHFULNESS CONTRACT: PASS")
