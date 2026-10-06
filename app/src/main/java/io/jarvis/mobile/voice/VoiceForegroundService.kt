@@ -24,6 +24,7 @@ import io.jarvis.mobile.agent.ActionEngine
 import io.jarvis.mobile.agent.AgentOrchestrator
 import io.jarvis.mobile.agent.AgentExecutionGate
 import io.jarvis.mobile.agent.LocalCommandRouter
+import io.jarvis.mobile.diagnostics.OpenAiCommandMetrics
 import io.jarvis.mobile.diagnostics.RuntimeDiagnostics
 import io.jarvis.mobile.openai.OpenAiAuthManager
 import io.jarvis.mobile.openai.OpenAiClient
@@ -404,6 +405,11 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                         }
                     )
 
+                    OpenAiCommandMetrics.record(
+                        requestCount = 0,
+                        rateLimited = false
+                    )
+
                     conversationStore.append(
                         "user",
                         command
@@ -431,6 +437,18 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                     allowAndroidActions =
                         ownerGate.canExecuteAndroidActions(fresh)
                 )
+
+                OpenAiCommandMetrics.record(
+                    requestCount =
+                        outcome.openAiRequestCount,
+                    rateLimited =
+                        outcome.results.any {
+                            it.startsWith(
+                                "OPENAI_RATE_LIMIT:"
+                            )
+                        }
+                )
+
                 conversationStore.append("user", command)
                 conversationStore.append("assistant", outcome.reply)
                 pendingConfirmation = outcome.pendingConfirmation
