@@ -49,6 +49,11 @@ require(
     'button("Новый чат")' in text,
     "New conversation control is missing",
 )
+require(
+    "MAX_VISIBLE_MESSAGES" in text
+    and "messageContainer.removeViewAt(0)" in text,
+    "Rendered conversation history must remain bounded",
+)
 
 if errors:
     print("\n".join(errors), file=sys.stderr)
