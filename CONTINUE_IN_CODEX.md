@@ -1,30 +1,72 @@
 # Continue JarvisMobile in Codex / ChatGPT Work
 
-Paste or use this as the first instruction:
-
-> Continue development of `kondralivan02-boop/JarvisMobile` from branch `stabilize/first-apk`. Read `CODEX_HANDOFF.md`, `PROJECT_STATE.json`, `FIRST_APK.md`, and `DEVELOPMENT_RULES.md` before changing code. The current milestone is FIRST INSTALLABLE APK. Do not add product features. First obtain a real `:bootstrap:assembleDebug`, install/launch it on the target Samsung Galaxy A52 SM-A525F, then compile `:app:assembleDebug` and fix only real compiler/runtime errors. Treat repository code as source of truth. Use atomic commits and verify every claimed change.
-
-Useful first commands inside a working Android environment:
-
-```bash
-git switch stabilize/first-apk
-bash scripts/build_bootstrap_local.sh
-```
-
-If bootstrap succeeds:
-
-```bash
-./gradlew --no-daemon --stacktrace :app:assembleDebug
-```
-
-Expected bootstrap artifact:
+Current active branch:
 
 ```text
-bootstrap/build/outputs/apk/debug/bootstrap-debug.apk
+feature/runtime-self-test
 ```
 
-Expected full debug artifact:
+Current milestone: validate the performance/media fixes on a real Android build, then install the resulting owner-bound APK on the Samsung Galaxy A52 and re-test runtime behavior.
+
+GitHub Actions are not the build path for this milestone. The account-level Actions runner/subscription limitation can finish a run before any job step starts (`steps=[]`, `runner_id=0`). Use the prepared Codex/remote Android environment instead.
+
+Before editing code, read:
+
+- `DEVELOPMENT_RULES.md`
+- `CODEX_HANDOFF.md`
+- `PROJECT_STATE.json`
+- this file
+
+Do not switch to `main` or `stabilize/first-apk`. Do not rebase or force-push.
+
+## Current changes to verify
+
+- process-wide single-flight gate shared by MainActivity and VoiceForegroundService;
+- confirmed actions also serialized;
+- noisy Accessibility event subscriptions reduced;
+- busy UI request no longer discards its pending attachment;
+- app labels normalized for names such as `VKX` / `VK X`;
+- new `media_play_app` action;
+- targeted media playback uses MediaSessionManager, requests explicit PLAY, and verifies `PlaybackState.STATE_PLAYING`;
+- planner must not claim successful playback until Android execution confirms it;
+- runtime performance contract validator added.
+
+## Build path
+
+Make sure the existing owner fingerprints are present only as environment variables:
 
 ```text
-app/build/outputs/apk/debug/app-debug.apk
+JARVIS_OWNER_DEVICE_SHA256
+JARVIS_OWNER_ACCOUNT_SHA256
 ```
+
+Then run exactly:
+
+```bash
+git switch feature/runtime-self-test
+git pull --ff-only
+bash scripts/build_runtime_self_test.sh
+```
+
+The script runs the project validators, refresh lifecycle tests, `:app:assembleDebug`, APK signature verification, and SHA-256 generation.
+
+Expected outputs:
+
+```text
+artifacts/runtime-self-test/app-debug.apk
+artifacts/runtime-self-test/app-debug.sha256
+build-logs/runtime-self-test-last.log
+```
+
+If the build fails, fix only the concrete compiler/test error, rerun the same script, and keep changes on `feature/runtime-self-test`.
+
+After a successful build, report:
+
+- exact HEAD;
+- validator results;
+- Gradle BUILD SUCCESSFUL;
+- APK path and size;
+- APK SHA-256;
+- apksigner verification result.
+
+Do not claim the runtime lag or VKX cold-start bug is fixed until that APK is installed and tested on the phone.
