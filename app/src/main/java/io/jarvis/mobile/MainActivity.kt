@@ -30,6 +30,7 @@ import io.jarvis.mobile.agent.ActionEngine
 import io.jarvis.mobile.agent.AgentOrchestrator
 import io.jarvis.mobile.agent.AgentExecutionGate
 import io.jarvis.mobile.agent.LocalCommandRouter
+import io.jarvis.mobile.diagnostics.OpenAiCommandMetrics
 import io.jarvis.mobile.diagnostics.RuntimeDiagnostics
 import io.jarvis.mobile.files.AttachmentReader
 import io.jarvis.mobile.openai.OpenAiAuthManager
@@ -672,6 +673,11 @@ class MainActivity : Activity() {
                         }
                     )
 
+                    OpenAiCommandMetrics.record(
+                        requestCount = 0,
+                        rateLimited = false
+                    )
+
                     conversationStore.append(
                         "user",
                         command
@@ -770,6 +776,17 @@ class MainActivity : Activity() {
                 )
             }
                 .onSuccess { outcome ->
+                    OpenAiCommandMetrics.record(
+                        requestCount =
+                            outcome.openAiRequestCount,
+                        rateLimited =
+                            outcome.results.any {
+                                it.startsWith(
+                                    "OPENAI_RATE_LIMIT:"
+                                )
+                            }
+                    )
+
                     val storedUser = buildString {
                         append(command)
                         if (attachment != null) {
