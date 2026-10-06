@@ -262,6 +262,7 @@ class OpenAiClient(private val auth: OpenAiAuthManager) {
             "location" to "string",
             "description" to "string"
         )
+        add("media_play_app", "app" to "string")
         add("media_play_pause")
         add("media_next")
         add("media_previous")
@@ -339,6 +340,7 @@ Allowed actions:
 {"type":"show_timers"}
 {"type":"open_calendar"}
 {"type":"create_calendar_event","title":"Встреча","startLocal":"2026-10-03T18:30","durationMinutes":60,"location":"","description":""}
+{"type":"media_play_app","app":"VK X"}
 {"type":"media_play_pause"}
 {"type":"media_next"}
 {"type":"media_previous"}
@@ -346,7 +348,7 @@ Allowed actions:
 {"type":"compose_sms_number","number":"+123","text":"Буду через 10 минут"}
 {"type":"call_contact","name":"Иван"}
 {"type":"call_number","number":"+123"}
-Use read_clipboard only when the user explicitly asks to read, inspect, paste, summarize, or otherwise use the current clipboard. For create_calendar_event, startLocal must use ISO local date-time format such as 2026-10-03T18:30 and should be based on DEVICE_LOCAL_TIME. Use read_notifications only when the user explicitly asks to inspect/read/check notifications. Use open_notification only when the user explicitly asks to open a notification and the target can be identified from the notification summary. Use dismiss_notification only for a notification the user specifically asked to clear; Android will require a separate confirmation. If notification access is unavailable, use notification_access_settings. Never invent an Android action outside this allow-list. Prefer semantic actions in this order when possible: open_app, click_view_id/type_view_id, click_text/type_text, scroll_forward/scroll_backward. Use raw tap/swipe coordinates only as a last fallback, using CURRENT_ANDROID_SCREEN bounds.
+Use read_clipboard only when the user explicitly asks to read, inspect, paste, summarize, or otherwise use the current clipboard. For create_calendar_event, startLocal must use ISO local date-time format such as 2026-10-03T18:30 and should be based on DEVICE_LOCAL_TIME. Use read_notifications only when the user explicitly asks to inspect/read/check notifications. Use open_notification only when the user explicitly asks to open a notification and the target can be identified from the notification summary. Use dismiss_notification only for a notification the user specifically asked to clear; Android will require a separate confirmation. If notification access is unavailable, use notification_access_settings. Never invent an Android action outside this allow-list. When the user asks to start or resume music in a named app, prefer media_play_app for that app instead of merely opening the app or blindly toggling play/pause. media_play_app verifies that the target app exposes a MediaSession and reaches PLAYING; if verification fails, do not claim playback succeeded. Never claim an Android action has succeeded until a Previous Android action result confirms it; before execution, use neutral wording such as «Выполняю». Prefer semantic actions in this order when possible: media_play_app, open_app, click_view_id/type_view_id, click_text/type_text, scroll_forward/scroll_backward. Use raw tap/swipe coordinates only as a last fallback, using CURRENT_ANDROID_SCREEN bounds.
 For SMS, use compose_sms_contact when the user names a saved contact and compose_sms_number when a number is given. These actions only prepare the message; sending it requires a later UI click, which the Android safety gate may require the user to confirm. For a phone call, prefer call_contact when the user names a saved contact; use call_number only when the user provides a number. Never claim the call was placed. The Android app will require a separate explicit user confirmation before executing it. For any other irreversible or high-impact action not represented in the allow-list, return no action and explain that confirmation or a dedicated safe action is required.
 """
     }
