@@ -99,6 +99,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         when (intent?.action ?: ACTION_START) {
             ACTION_STOP -> {
                 running = false
+                serviceRunning = false
                 stopListening()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
@@ -112,6 +113,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 }
 
                 running = true
+                serviceRunning = true
                 startAsForeground("Слушаю wake-phrase «Джарвис»")
                 scheduleListen(250L)
             }
@@ -124,6 +126,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
 
     override fun onDestroy() {
         running = false
+        serviceRunning = false
         mainHandler.removeCallbacksAndMessages(null)
         runCatching { recognizer.cancel() }
         recognizer.destroy()
@@ -635,6 +638,10 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     }
 
     companion object {
+        @Volatile
+        var serviceRunning = false
+            private set
+
         const val ACTION_START = "io.jarvis.mobile.voice.START"
         const val ACTION_STOP = "io.jarvis.mobile.voice.STOP"
 
