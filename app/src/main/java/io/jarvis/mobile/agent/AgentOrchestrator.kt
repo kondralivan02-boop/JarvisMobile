@@ -1,6 +1,7 @@
 package io.jarvis.mobile.agent
 
 import io.jarvis.mobile.openai.OpenAiClient
+import io.jarvis.mobile.openai.OpenAiHttpException
 import io.jarvis.mobile.openai.OpenAiSession
 import org.json.JSONObject
 
@@ -12,7 +13,8 @@ class AgentOrchestrator(
         val reply: String,
         val results: List<String>,
         val pendingConfirmation: Action? = null,
-        val confirmationText: String? = null
+        val confirmationText: String? = null,
+        val openAiRequestCount: Int = 0
     )
 
     fun executeConfirmed(
@@ -42,6 +44,11 @@ class AgentOrchestrator(
         val results = mutableListOf<String>()
         var finalReply = ""
         var previousResult: String? = null
+        var openAiRequestCount = 0
+
+        val recordOpenAiRequest = {
+            openAiRequestCount += 1
+        }
 
         for (round in 0 until MAX_AGENT_STEPS) {
             val requestText = if (round == 0) {
@@ -68,26 +75,38 @@ class AgentOrchestrator(
                 null
             }
 
-            val raw = if (screenImage != null) {
-                runCatching {
-                    client.askForActionPlan(
-                        session = session,
-                        model = model,
-                        userText = requestText,
-                        screenSummary = screenSummary,
-                        conversation = conversation,
-                        screenImageJpegBase64 = screenImage,
-                        attachmentName = if (round == 0) attachmentName else null,
-                        attachmentText = if (round == 0) attachmentText else null,
-                        attachmentImageDataUrls = if (round == 0) attachmentImageDataUrls else emptyList()
-                    )
-                }.getOrElse {
-                    if (it is io.jarvis.mobile.openai.ReauthRequiredException ||
-                        it is io.jarvis.mobile.openai.SessionRefreshException ||
-                        it is io.jarvis.mobile.openai.AuthProtocolException ||
-                        it is io.jarvis.mobile.openai.AuthAfterRefreshException ||
-                        it is io.jarvis.mobile.openai.OpenAiRequestAfterRefreshException ||
-                        (it is io.jarvis.mobile.openai.OpenAiHttpException && it.statusCode == 401)) throw it
+            val raw = try {
+                if (screenImage != null) {
+                    runCatching {
+                        client.askForActionPlan(
+                            session = session,
+                            model = model,
+                            userText = requestText,
+                            screenSummary = screenSummary,
+                            conversation = conversation,
+                            screenImageJpegBase64 = screenImage,
+                            attachmentName = if (round == 0) attachmentName else null,
+                            attachmentText = if (round == 0) attachmentText else null,
+                            attachmentImageDataUrls = if (round == 0) attachmentImageDataUrls else emptyList(),
+                            onHttpAttempt = recordOpenAiRequest
+                        )
+                    }.getOrElse {
+                        if (!shouldRetryWithoutVision(it)) {
+                            throw it
+                        }
+                        client.askForActionPlan(
+                            session = session,
+                            model = model,
+                            userText = requestText,
+                            screenSummary = screenSummary,
+                            conversation = conversation,
+                            attachmentName = if (round == 0) attachmentName else null,
+                            attachmentText = if (round == 0) attachmentText else null,
+                            attachmentImageDataUrls = if (round == 0) attachmentImageDataUrls else emptyList(),
+                            onHttpAttempt = recordOpenAiRequest
+                        )
+                    }
+                } else {
                     client.askForActionPlan(
                         session = session,
                         model = model,
@@ -99,19 +118,27 @@ class AgentOrchestrator(
                         attachmentImageDataUrls = if (round == 0) attachmentImageDataUrls else emptyList()
                     )
                 }
-            } else {
-                client.askForActionPlan(
-                    session = session,
-                    model = model,
-                    userText = requestText,
-                    screenSummary = screenSummary,
-                    conversation = conversation,
-                    attachmentName = if (round == 0) attachmentName else null,
-                    attachmentText = if (round == 0) attachmentText else null,
-                    attachmentImageDataUrls = if (round == 0) attachmentImageDataUrls else emptyList()
-                )
+    
+            } catch (error: OpenAiHttpException) {
+                if (error.statusCode == 429) {
+                    val retryAfter =
+                        error.retryAfterMillis
+                            ?.toString()
+                            ?: "unknown"
+                    results +=
+                        "OPENAI_RATE_LIMIT: retry_after_ms=" +
+                            retryAfter
+                    return Outcome(
+                        reply =
+                            "OpenAI временно ограничил запросы. " +
+                                "Повтори чуть позже.",
+                        results = results,
+                        openAiRequestCount =
+                            openAiRequestCount
+                    )
+                }
+                throw error
             }
-            val root = JSONObject(raw)
             val plannedReply = root.optString("reply", "")
             val actions = root.optJSONArray("actions")
 
@@ -129,7 +156,9 @@ class AgentOrchestrator(
 
                 return Outcome(
                     reply = finalReply,
-                    results = results
+                    results = results,
+                    openAiRequestCount =
+                        openAiRequestCount
                 )
             }
 
@@ -140,12 +169,16 @@ class AgentOrchestrator(
             val obj = actions.optJSONObject(0)
                 ?: return Outcome(
                     reply = "Не удалось разобрать следующий шаг",
-                    results = results
+                    results = results,
+                    openAiRequestCount =
+                        openAiRequestCount
                 )
             val action = parseAction(obj)
                 ?: return Outcome(
                     reply = "Получено неизвестное действие",
-                    results = results
+                    results = results,
+                    openAiRequestCount =
+                        openAiRequestCount
                 )
 
             if (!allowAndroidActions) {
@@ -154,7 +187,9 @@ class AgentOrchestrator(
                     reply =
                         "Android action was not executed: " +
                             "this enrollment build keeps device control disabled",
-                    results = results
+                    results = results,
+                    openAiRequestCount =
+                        openAiRequestCount
                 )
             }
 
@@ -165,7 +200,9 @@ class AgentOrchestrator(
                     reply = "",
                     results = results,
                     pendingConfirmation = action,
-                    confirmationText = confirmation
+                    confirmationText = confirmation,
+                    openAiRequestCount =
+                        openAiRequestCount
                 )
             }
 
@@ -189,8 +226,22 @@ class AgentOrchestrator(
         results += "STOPPED: maximum agent steps reached"
         return Outcome(
             reply = "Остановился после максимального числа шагов без подтверждённого завершения",
-            results = results
+            results = results,
+            openAiRequestCount =
+                openAiRequestCount
         )
+    }
+
+    private fun shouldRetryWithoutVision(
+        error: Throwable
+    ): Boolean {
+        if (error !is OpenAiHttpException) {
+            return false
+        }
+
+        return error.statusCode == 400 ||
+            error.statusCode == 415 ||
+            error.statusCode == 422
     }
 
     private fun parseAction(o: JSONObject): Action? = when (o.optString("type")) {
@@ -253,7 +304,7 @@ class AgentOrchestrator(
     }
 
     companion object {
-        private const val MAX_AGENT_STEPS = 6
+        private const val MAX_AGENT_STEPS = 4
         private const val UI_SETTLE_DELAY_MS = 300L
         private const val FAILURE_SETTLE_DELAY_MS = 180L
     }
