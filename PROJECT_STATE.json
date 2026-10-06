@@ -30,16 +30,16 @@
     "runtime_build_entrypoint": "scripts/build_runtime_self_test.sh"
   },
   "build_status": {
-    "current_head_gradle_verified": false,
-    "current_head_apk_produced": false,
+    "current_head_gradle_verified": true,
+    "current_head_apk_produced": true,
     "github_actions_is_current_build_path": false,
     "github_actions_blocker": "runner allocation/account limitation; failed probe had runner_id=0 and no steps",
     "preferred_build_path": "Codex/remote Android environment",
-    "last_known_owner_bound_apk_commit": "49328de5f24cb92cf56ab20ff19ae10ff62e2991",
-    "last_known_owner_bound_apk_sha256": "182fb21d2800cafafdb165451145810630c9bc50a7ffd3e26d352c379c523fa2",
-    "last_verified_runtime_head": "49328de5f24cb92cf56ab20ff19ae10ff62e2991",
-    "last_verified_runtime_apk_sha256": "182fb21d2800cafafdb165451145810630c9bc50a7ffd3e26d352c379c523fa2",
-    "last_verified_runtime_apk_size_bytes": 1101574,
+    "last_known_owner_bound_apk_commit": "a61beb24a2ac3b6363df3dd4a69544d505473112",
+    "last_known_owner_bound_apk_sha256": "154243cb0c3b3136d39510a88a5fc0bc068b14390560d6cbdf3ccd27197963d1",
+    "last_verified_runtime_head": "a61beb24a2ac3b6363df3dd4a69544d505473112",
+    "last_verified_runtime_apk_sha256": "154243cb0c3b3136d39510a88a5fc0bc068b14390560d6cbdf3ccd27197963d1",
+    "last_verified_runtime_apk_size_bytes": 1102515,
     "last_apksigner": "PASS_v2_one_signer",
     "last_build_first_failure": "NONE"
   },
@@ -130,21 +130,22 @@
     "notification_extended_text_matching": true
   },
   "next_steps": [
-    "Build current feature/runtime-self-test HEAD",
-    "Install the resulting APK and confirm build=<exact SHA>",
+    "Install the verified a61beb24 APK on SM-A525F as an update",
+    "Confirm Self-Test shows build=a61beb24a2ac3b6363df3dd4a69544d505473112",
+    "Re-enable Jarvis Accessibility if Android disables it after update",
     "Retest 'Удали уведомление «Mi Fitness — Подключено»' while the notification is visibly present",
-    "Expected: cross-field title+text query resolves to the Mi Fitness notification; if clearable, ask confirmation; if non-clearable, refuse before confirmation",
-    "Retest 'Открой уведомление «Mi Fitness»'; if target package is not observed, keep truthful unverified result",
-    "Retest one normal clearable notification end-to-end",
-    "Retest camera multi-step flow and duplicate OpenApp suppression"
+    "Expected: cross-field title+text query resolves; if clearable, request confirmation; if non-clearable, refuse before confirmation",
+    "Retest one normal clearable notification end-to-end and verify disappearance",
+    "Retest 'Открой уведомление «Mi Fitness»' and keep success unverified unless target package is observed",
+    "Retest camera multi-step flow and confirm duplicate OpenApp suppression"
   ],
   "critical_warnings": [
-    "Current HEAD is not yet build-verified",
-    "Notification queries may span title and body text; matcher must resolve tokens across fields instead of requiring the full phrase inside one field",
+    "The a61beb24 APK is build-verified but not yet device-verified",
+    "Notification queries may span title and body text; device test must confirm cross-field matching",
     "Notification open success still requires observed-screen evidence",
     "Do not claim notification dismissal succeeded until the notification key disappears",
     "Do not use GitHub Actions as the current build path"
   ],
   "last_updated": "2026-10-07",
-  "state_based_on_head_before_this_state_commit": "8c211f6126fb841142c7d8107525f68e79d1f9f5"
+  "state_based_on_head_before_this_state_commit": "a61beb24a2ac3b6363df3dd4a69544d505473112"
 }
