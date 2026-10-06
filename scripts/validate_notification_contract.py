@@ -71,6 +71,12 @@ require("EXTRA_SUB_TEXT" in listener and "EXTRA_BIG_TEXT" in listener,
         "Notification matching should include extended notification text")
 require("normalizeForMatch" in listener,
         "Notification matching must normalize punctuation and case")
+require("onNotificationRemoved" in listener,
+        "Dismiss verification must observe NotificationListener removal callbacks")
+require("removedAtMillis.containsKey(key)" in listener,
+        "Dismiss verification must accept an observed removal event")
+require("but the app reposted a matching notification" in listener,
+        "Dismiss must distinguish a successful removal from an app repost")
 
 if errors:
     print("NOTIFICATION CONTRACT: FAIL")
