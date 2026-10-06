@@ -800,16 +800,20 @@ class MainActivity : Activity() {
                         "user",
                         storedUser
                     )
-                    conversationStore.append(
-                        "assistant",
-                        outcome.reply
-                    )
+                    if (outcome.reply.isNotBlank()) {
+                        conversationStore.append(
+                            "assistant",
+                            outcome.reply
+                        )
+                    }
 
                     runOnUiThread {
-                        append(
-                            "AI: " +
-                                outcome.reply
-                        )
+                        if (outcome.reply.isNotBlank()) {
+                            append(
+                                "AI: " +
+                                    outcome.reply
+                            )
+                        }
 
                         outcome.results.forEach {
                             result ->
