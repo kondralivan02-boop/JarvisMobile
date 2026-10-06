@@ -118,7 +118,15 @@
       "title_prefix": "Завершено: Настройка JarvisMobi...",
       "text": "Готово к проверке",
       "note": "Previous queries 'Remote — Кодек завершил работу' and 'Кодек завершил работу' did not match the actual visible completion-notification wording."
-    }
+    },
+    "codex_completion_notification_payload": {
+      "package": "com.openai.chatgpt",
+      "title": "Завершено: Настройка JarvisMobile",
+      "text": "Готово к проверке",
+      "clearable": false
+    },
+    "codex_completion_dismiss_preflight": "PASS_refused_before_confirmation_as_non_clearable",
+    "notification_vk_music_dismiss": "PASS_confirmation_then_verified_dismissal"
   },
   "latest_runtime_changes": {
     "shared_agent_execution_gate": true,
@@ -152,10 +160,10 @@
     "same_key_repost_detection": true
   },
   "next_steps": [
-    "On installed a61beb24, target the visible Codex completion notification by its actual body text: 'Готово к проверке'",
-    "If it matches, confirm and verify dismissal; this distinguishes query-wording error from NotificationListener visibility problems",
-    "Only if the exact visible body still cannot be found, inspect the full ACTIVE_NOTIFICATIONS payload before changing matcher logic",
-    "After this diagnosis, continue with the newer repost-detection build for Mi Fitness behavior"
+    "Treat notification listener read/open/dismiss contract as device-confirmed for both clearable and non-clearable cases on a61beb24",
+    "Retest camera multi-step flow on a61beb24 and confirm duplicate OpenApp suppression",
+    "Then build the newer notification repost-detection branch and test Mi Fitness repost semantics",
+    "Continue SMS compose, calls with confirmation, Screen Vision and multi-step stress after notification/camera closure"
   ],
   "critical_warnings": [
     "Current HEAD is not yet build-verified",
