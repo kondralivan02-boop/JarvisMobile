@@ -895,6 +895,13 @@ class MainActivity : Activity() {
             params
         )
 
+        while (
+            messageContainer.childCount >
+            MAX_VISIBLE_MESSAGES
+        ) {
+            messageContainer.removeViewAt(0)
+        }
+
         conversationScroll.post {
             conversationScroll.fullScroll(
                 View.FOCUS_DOWN
@@ -935,6 +942,7 @@ class MainActivity : Activity() {
     }
 
     companion object {
+        private const val MAX_VISIBLE_MESSAGES = 80
         private const val REQUEST_SCREEN_VISION = 42
         private const val REQUEST_ATTACHMENT = 43
 
