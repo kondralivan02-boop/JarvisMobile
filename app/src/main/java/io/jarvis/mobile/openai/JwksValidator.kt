@@ -6,6 +6,7 @@ import org.json.JSONObject
 import java.math.BigInteger
 import java.net.HttpURLConnection
 import java.net.URL
+import java.io.IOException
 import java.security.KeyFactory
 import java.security.Signature
 import java.security.spec.RSAPublicKeySpec
@@ -15,6 +16,16 @@ object JwksValidator {
     private const val ISSUER = "https://auth.openai.com"
 
     fun validateIdToken(idToken: String, expectedAudience: String, expectedNonce: String): JSONObject {
+        return validateToken(idToken, expectedAudience, expectedNonce)
+    }
+
+    fun validateRefreshedIdToken(idToken: String, expectedAudience: String, expectedSubject: String): JSONObject {
+        return validateToken(idToken, expectedAudience, null).also {
+            require(it.getString("sub") == expectedSubject) { "OpenAI account identity changed during refresh" }
+        }
+    }
+
+    private fun validateToken(idToken: String, expectedAudience: String, expectedNonce: String?): JSONObject {
         val parts = idToken.split('.')
         require(parts.size == 3) { "Malformed OpenAI ID token" }
 
@@ -43,7 +54,9 @@ object JwksValidator {
 
         require(payload.optString("iss") == ISSUER) { "Unexpected ID-token issuer" }
         require(audienceContains(payload.opt("aud"), expectedAudience)) { "Unexpected ID-token audience" }
-        require(payload.optString("nonce") == expectedNonce) { "ID-token nonce mismatch" }
+        if (expectedNonce != null) {
+            require(payload.optString("nonce") == expectedNonce) { "ID-token nonce mismatch" }
+        }
 
         val now = System.currentTimeMillis() / 1000L
         require(payload.optLong("exp") > now) { "OpenAI ID token expired" }
@@ -53,17 +66,21 @@ object JwksValidator {
     }
 
     private fun fetchJwks(): JSONArray {
-        val conn = URL(JWKS_URL).openConnection() as HttpURLConnection
         try {
-            conn.requestMethod = "GET"
-            conn.connectTimeout = 15_000
-            conn.readTimeout = 20_000
-            val body = (if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream)
-                ?.bufferedReader()?.use { it.readText() }.orEmpty()
-            if (conn.responseCode !in 200..299) error("OpenAI JWKS HTTP ${conn.responseCode}: $body")
-            return JSONObject(body).getJSONArray("keys")
-        } finally {
-            conn.disconnect()
+            val conn = URL(JWKS_URL).openConnection() as HttpURLConnection
+            try {
+                conn.requestMethod = "GET"
+                conn.connectTimeout = 15_000
+                conn.readTimeout = 20_000
+                val body = (if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream)
+                    ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (conn.responseCode !in 200..299) throw JwksFetchException()
+                return runCatching { JSONObject(body).getJSONArray("keys") }.getOrElse { throw JwksFetchException() }
+            } finally {
+                conn.disconnect()
+            }
+        } catch (_: IOException) {
+            throw JwksFetchException()
         }
     }
 
@@ -76,3 +93,5 @@ object JwksValidator {
     private fun decodeUrl(value: String): ByteArray =
         Base64.decode(value, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
 }
+
+class JwksFetchException : IOException("OpenAI signing keys are temporarily unavailable")

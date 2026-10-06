@@ -40,7 +40,8 @@ class RuntimeDiagnostics(private val context: Context) {
             else -> Status.PASS
         }, "OpenAI", when {
             session == null -> "not connected"
-            sessionExpired -> "saved session expired; no refresh attempted"
+            sessionExpired && !session.refreshToken.isNullOrBlank() -> "EXPIRED_REFRESH_AVAILABLE: no refresh attempted"
+            sessionExpired -> "REAUTH_REQUIRED: manual ChatGPT sign-in required"
             else -> "saved session present"
         })
         val ownerStatus = runCatching { ownerGate.authorizationStatus(session) }

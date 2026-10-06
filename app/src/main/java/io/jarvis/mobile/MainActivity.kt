@@ -68,7 +68,7 @@ class MainActivity : Activity() {
         modelPreference = ModelPreference(this)
         conversationStore = ConversationStore(this)
         attachmentReader = AttachmentReader(this)
-        orchestrator = AgentOrchestrator(ActionEngine(this))
+        orchestrator = AgentOrchestrator(ActionEngine(this), OpenAiClient(auth))
         session = auth.existingSession()
         selectedModel = null
         voice = VoiceController(
@@ -491,9 +491,10 @@ class MainActivity : Activity() {
 
     private fun loadModels(s: OpenAiSession) {
         Thread {
-            runCatching { OpenAiClient().listModels(s.accessToken) }
+            runCatching { OpenAiClient(auth).listModels(s) }
                 .onSuccess { models ->
                     runOnUiThread {
+                        session = auth.existingSession()
                         modelOptions = models
                         if (models.isEmpty()) {
                             selectedModel = null
@@ -639,17 +640,7 @@ class MainActivity : Activity() {
 
         Thread {
             runCatching {
-                val fresh = if (
-                    s.expiresAtEpochSeconds <=
-                    System.currentTimeMillis() /
-                        1000L + 300L
-                ) {
-                    auth.refresh(s).also {
-                        session = it
-                    }
-                } else {
-                    s
-                }
+                val fresh = s
 
                 val history =
                     conversationStore.asPairs(16)

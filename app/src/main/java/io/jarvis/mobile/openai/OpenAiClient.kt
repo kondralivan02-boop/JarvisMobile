@@ -7,9 +7,23 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.time.ZonedDateTime
 
-class OpenAiClient {
+class OpenAiHttpException(val statusCode: Int, val tokenExpired: Boolean, val oauthError: String? = null) :
+    java.io.IOException("OpenAI HTTP $statusCode")
 
-    fun listModels(accessToken: String): List<Pair<String, String>> {
+class OpenAiClient(private val auth: OpenAiAuthManager) {
+
+    fun listModels(session: OpenAiSession): List<Pair<String, String>> =
+        auth.withFreshSession(session) { active -> listModels(active.accessToken) }
+
+    private fun httpFailure(status: Int, body: String): OpenAiHttpException {
+        val parsed = runCatching { JSONObject(body) }.getOrNull()
+        val error = parsed?.optJSONObject("error") ?: parsed
+        val expired = error?.optString("code") == "token_expired" ||
+            error?.optString("type") == "token_expired"
+        return OpenAiHttpException(status, expired)
+    }
+
+    private fun listModels(accessToken: String): List<Pair<String, String>> {
         val conn = URL("https://api.openai.com/v1/models").openConnection() as HttpURLConnection
         try {
             conn.requestMethod = "GET"
@@ -17,8 +31,8 @@ class OpenAiClient {
             conn.readTimeout = 30_000
             conn.setRequestProperty("Authorization", "Bearer $accessToken")
             val body = readBody(conn)
-            if (conn.responseCode !in 200..299) error("Model list HTTP ${conn.responseCode}: $body")
-            val root = JSONObject(body)
+            if (conn.responseCode !in 200..299) throw httpFailure(conn.responseCode, body)
+            val root = runCatching { JSONObject(body) }.getOrElse { error("Invalid OpenAI model response") }
             val models = root.optJSONArray("models") ?: JSONArray()
             return buildList {
                 for (i in 0 until models.length()) {
@@ -35,7 +49,7 @@ class OpenAiClient {
     }
 
     fun askForActionPlan(
-        accessToken: String,
+        session: OpenAiSession,
         model: String,
         userText: String,
         screenSummary: String,
@@ -115,6 +129,10 @@ class OpenAiClient {
             .put("input", input)
             .toString()
 
+        return auth.withFreshSession(session) { active -> postActionPlan(body, active.accessToken) }
+    }
+
+    private fun postActionPlan(body: String, accessToken: String): String {
         val conn = URL("https://api.openai.com/v1/responses").openConnection() as HttpURLConnection
         try {
             conn.requestMethod = "POST"
@@ -126,12 +144,8 @@ class OpenAiClient {
             conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             if (conn.responseCode !in 200..299) {
                 val error = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                val requestId = conn.getHeaderField("x-request-id").orEmpty()
-                error(
-                    "Responses API HTTP ${conn.responseCode}" +
-                        requestId.takeIf { it.isNotBlank() }?.let { " request_id=$it" }.orEmpty() +
-                        ": $error"
-                )
+                conn.getHeaderField("x-request-id") // May be inspected without exposing the response body.
+                throw httpFailure(conn.responseCode, error)
             }
             return readSseText(conn.inputStream.bufferedReader())
         } finally {
@@ -156,11 +170,11 @@ class OpenAiClient {
                         return@useLines
                     }
                     "response.failed" ->
-                        error("OpenAI response.failed: $event")
+                        error("OpenAI response.failed")
                     "response.incomplete" ->
-                        error("OpenAI response.incomplete: $event")
+                        error("OpenAI response.incomplete")
                     "error" ->
-                        error("OpenAI stream error: $event")
+                        error("OpenAI stream error")
                 }
             }
         }

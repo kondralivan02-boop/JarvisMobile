@@ -11,6 +11,7 @@ import java.net.URLEncoder
 import java.util.UUID
 
 class OpenAiAuthManager(private val context: Context) {
+    private companion object { const val EXPIRY_SAFETY_SECONDS = 60L }
     private val vault = TokenVault(context)
     private val hostPrefs = context.getSharedPreferences("jarvis_openai_host", Context.MODE_PRIVATE)
 
@@ -111,28 +112,124 @@ class OpenAiAuthManager(private val context: Context) {
         return postForm("https://auth.openai.com/api/accounts/oauth/token", body)
     }
 
-    @Synchronized
-    fun refresh(session: OpenAiSession): OpenAiSession {
-        val refreshToken = session.refreshToken ?: error("No refresh token")
-        val tokenJson = postForm(
-            "https://auth.openai.com/api/accounts/oauth/token",
-            form(
-                "grant_type" to "refresh_token",
-                "client_id" to session.clientId,
-                "refresh_token" to refreshToken,
-                "resource" to "https://api.openai.com/v1"
-            )
-        )
-        val updated = session.copy(
-            accessToken = tokenJson.getString("access_token"),
-            refreshToken = tokenJson.optString("refresh_token").takeIf { it.isNotBlank() } ?: refreshToken,
-            idToken = tokenJson.optString("id_token").takeIf { it.isNotBlank() } ?: session.idToken,
-            scope = tokenJson.optString("scope").takeIf { it.isNotBlank() } ?: session.scope,
-            expiresAtEpochSeconds = System.currentTimeMillis() / 1000L + tokenJson.optLong("expires_in", 3600L)
-        )
-        vault.save(updated)
-        return updated
+    fun <T> withFreshSession(session: OpenAiSession, request: (OpenAiSession) -> T): T {
+        var active = currentSession(session)
+        var refreshAttempted = false
+        if (active.expiresAtEpochSeconds <= System.currentTimeMillis() / 1000L + EXPIRY_SAFETY_SECONDS) {
+            active = refresh(active)
+            refreshAttempted = true
+        }
+        try {
+            return request(active)
+        } catch (error: Exception) {
+            if (error !is OpenAiHttpException || error.statusCode != 401 || !error.tokenExpired) {
+                if (refreshAttempted) throw OpenAiRequestAfterRefreshException(error)
+                throw error
+            }
+            if (refreshAttempted) {
+                throw AuthAfterRefreshException()
+            }
+        }
+        // Retry only this HTTP request, never the Android action loop.
+        active = refresh(active)
+        try {
+            return request(active)
+        } catch (error: Exception) {
+            if (error is OpenAiHttpException && error.statusCode == 401 && error.tokenExpired) {
+                throw AuthAfterRefreshException()
+            }
+            throw OpenAiRequestAfterRefreshException(error)
+        }
     }
+
+    private fun currentSession(session: OpenAiSession): OpenAiSession = synchronized(TokenVault.SESSION_LOCK) {
+        val current = vault.load() ?: throw reauthRequired()
+        if (current.subject != session.subject || current.clientId != session.clientId) throw reauthRequired()
+        current
+    }
+
+    fun refresh(session: OpenAiSession): OpenAiSession = synchronized(TokenVault.SESSION_LOCK) {
+        val current = currentSession(session)
+        if (current.accessToken != session.accessToken &&
+            current.expiresAtEpochSeconds > System.currentTimeMillis() / 1000L + EXPIRY_SAFETY_SECONDS) {
+            return@synchronized current
+        }
+        val refreshToken = current.refreshToken?.takeIf { it.isNotBlank() } ?: run {
+            invalidateRefresh(current)
+            throw reauthRequired()
+        }
+        val tokenJson = try {
+            postForm(
+                "https://auth.openai.com/api/accounts/oauth/token",
+                form(
+                    "grant_type" to "refresh_token",
+                    "client_id" to session.clientId,
+                    "refresh_token" to refreshToken,
+                    "resource" to "https://api.openai.com/v1"
+                )
+            )
+        } catch (error: OpenAiHttpException) {
+            if (error.oauthError == "invalid_grant" || error.oauthError == "revoked") {
+                invalidateRefresh(current)
+                throw reauthRequired()
+            }
+            if (error.statusCode in 400..499 && error.statusCode != 408 && error.statusCode != 429)
+                throw AuthProtocolException()
+            throw SessionRefreshException()
+        } catch (_: Exception) {
+            throw SessionRefreshException()
+        }
+        val idToken = if (tokenJson.isNull("id_token")) null else
+            tokenJson.optString("id_token").takeIf { it.isNotBlank() }
+        if (idToken != null) {
+            try {
+                JwksValidator.validateRefreshedIdToken(
+                    idToken, expectedAudience = session.clientId, expectedSubject = session.subject
+                )
+            } catch (_: JwksFetchException) {
+                throw SessionRefreshException()
+            } catch (_: Exception) {
+                invalidateRefresh(current)
+                throw reauthRequired()
+            }
+        }
+        if ((tokenJson.has("sub") && tokenJson.optString("sub") != session.subject) ||
+            (tokenJson.has("client_id") && tokenJson.optString("client_id") != session.clientId)) {
+            invalidateRefresh(current)
+            throw reauthRequired()
+        }
+        val updated = try {
+            require(!tokenJson.isNull("access_token"))
+            val updated = current.copy(
+                accessToken = tokenJson.getString("access_token"),
+                refreshToken = (if (tokenJson.isNull("refresh_token")) null else
+                    tokenJson.optString("refresh_token").takeIf { it.isNotBlank() }) ?: refreshToken,
+                idToken = idToken ?: current.idToken,
+                scope = tokenJson.optString("scope").takeIf { it.isNotBlank() } ?: current.scope,
+                expiresAtEpochSeconds = System.currentTimeMillis() / 1000L + tokenJson.optLong("expires_in", 3600L)
+            )
+            require(updated.accessToken.isNotBlank() && updated.canUseChatGptPlan())
+            require(updated.expiresAtEpochSeconds > System.currentTimeMillis() / 1000L)
+            updated
+        } catch (_: Exception) {
+            throw AuthProtocolException()
+        }
+        try {
+            vault.save(updated)
+        } catch (_: Exception) {
+            throw SessionRefreshException()
+        }
+        updated
+    }
+
+    private fun invalidateRefresh(session: OpenAiSession) = synchronized(TokenVault.SESSION_LOCK) {
+        val current = vault.load()
+        if (current != null && current.accessToken == session.accessToken) {
+            vault.save(current.copy(refreshToken = null, expiresAtEpochSeconds = 0L))
+        }
+    }
+
+    private fun reauthRequired() = ReauthRequiredException()
 
     private fun postForm(endpoint: String, body: String): JSONObject {
         val conn = URL(endpoint).openConnection() as HttpURLConnection
@@ -145,8 +242,11 @@ class OpenAiAuthManager(private val context: Context) {
             conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             val text = (if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream)
                 ?.bufferedReader()?.use { it.readText() }.orEmpty()
-            if (conn.responseCode !in 200..299) error("OpenAI token exchange HTTP ${conn.responseCode}: $text")
-            return JSONObject(text)
+            if (conn.responseCode !in 200..299) {
+                val oauthError = runCatching { JSONObject(text).optString("error").takeIf { it.isNotBlank() } }.getOrNull()
+                throw OpenAiHttpException(conn.responseCode, false, oauthError)
+            }
+            return runCatching { JSONObject(text) }.getOrElse { error("Invalid OpenAI token response") }
         } finally {
             conn.disconnect()
         }
@@ -164,3 +264,9 @@ class OpenAiAuthManager(private val context: Context) {
         return id
     }
 }
+
+class ReauthRequiredException : IllegalStateException("Требуется ручной вход в ChatGPT: сессия не может быть обновлена")
+class SessionRefreshException : java.io.IOException("Не удалось обновить сессию OpenAI; повторите запрос позже")
+class AuthProtocolException : java.io.IOException("OpenAI refresh protocol/auth error; session preserved")
+class AuthAfterRefreshException : java.io.IOException("OpenAI rejected the refreshed access token; session preserved")
+class OpenAiRequestAfterRefreshException(cause: Exception) : java.io.IOException("OpenAI request failed after session refresh", cause)

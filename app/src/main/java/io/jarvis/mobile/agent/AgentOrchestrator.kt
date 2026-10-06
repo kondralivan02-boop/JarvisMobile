@@ -6,7 +6,7 @@ import org.json.JSONObject
 
 class AgentOrchestrator(
     private val engine: ActionEngine,
-    private val client: OpenAiClient = OpenAiClient()
+    private val client: OpenAiClient
 ) {
     data class Outcome(
         val reply: String,
@@ -71,7 +71,7 @@ class AgentOrchestrator(
             val raw = if (screenImage != null) {
                 runCatching {
                     client.askForActionPlan(
-                        accessToken = session.accessToken,
+                        session = session,
                         model = model,
                         userText = requestText,
                         screenSummary = screenSummary,
@@ -82,8 +82,14 @@ class AgentOrchestrator(
                         attachmentImageDataUrls = if (round == 0) attachmentImageDataUrls else emptyList()
                     )
                 }.getOrElse {
+                    if (it is io.jarvis.mobile.openai.ReauthRequiredException ||
+                        it is io.jarvis.mobile.openai.SessionRefreshException ||
+                        it is io.jarvis.mobile.openai.AuthProtocolException ||
+                        it is io.jarvis.mobile.openai.AuthAfterRefreshException ||
+                        it is io.jarvis.mobile.openai.OpenAiRequestAfterRefreshException ||
+                        (it is io.jarvis.mobile.openai.OpenAiHttpException && it.statusCode == 401)) throw it
                     client.askForActionPlan(
-                        accessToken = session.accessToken,
+                        session = session,
                         model = model,
                         userText = requestText,
                         screenSummary = screenSummary,
@@ -95,7 +101,7 @@ class AgentOrchestrator(
                 }
             } else {
                 client.askForActionPlan(
-                    accessToken = session.accessToken,
+                    session = session,
                     model = model,
                     userText = requestText,
                     screenSummary = screenSummary,

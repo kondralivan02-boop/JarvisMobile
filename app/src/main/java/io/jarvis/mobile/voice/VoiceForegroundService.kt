@@ -68,7 +68,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         ownerGate = OwnerGate(this)
         modelPreference = ModelPreference(this)
         conversationStore = ConversationStore(this)
-        orchestrator = AgentOrchestrator(ActionEngine(this))
+        orchestrator = AgentOrchestrator(ActionEngine(this), OpenAiClient(auth))
         session = auth.existingSession()
         selectedModel = null
 
@@ -361,16 +361,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
 
         Thread {
             try {
-                val fresh = if (
-                    current.expiresAtEpochSeconds <=
-                    System.currentTimeMillis() / 1000L + 300L
-                ) {
-                    auth.refresh(current).also {
-                        session = it
-                    }
-                } else {
-                    current
-                }
+                val fresh = current
 
                 val model = selectedModel ?: loadModelBlocking(fresh)
                 if (model == null) {
@@ -401,8 +392,10 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                     else -> "Готово"
                 }
                 speak(reply)
-            } catch (_: Throwable) {
-                speak("Не удалось выполнить команду")
+            } catch (error: Throwable) {
+                speak(if (error is io.jarvis.mobile.openai.ReauthRequiredException) {
+                    "Требуется ручной вход в ChatGPT"
+                } else "Не удалось выполнить команду")
             } finally {
                 processing.set(false)
             }
@@ -422,16 +415,14 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         val existing = selectedModel
         if (!existing.isNullOrBlank()) return existing
 
-        val loaded = runCatching {
-            chooseAvailableModel(current)
-        }.getOrNull()
+        val loaded = chooseAvailableModel(current)
 
         selectedModel = loaded
         return loaded
     }
 
     private fun chooseAvailableModel(current: OpenAiSession): String? {
-        val models = OpenAiClient().listModels(current.accessToken)
+        val models = OpenAiClient(auth).listModels(current)
         if (models.isEmpty()) {
             modelPreference.set(null)
             return null

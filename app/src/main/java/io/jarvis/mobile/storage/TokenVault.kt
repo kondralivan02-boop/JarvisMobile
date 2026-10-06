@@ -15,7 +15,7 @@ import javax.crypto.spec.GCMParameterSpec
 class TokenVault(context: Context) {
     private val prefs = context.getSharedPreferences("jarvis_secure", Context.MODE_PRIVATE)
 
-    fun save(session: OpenAiSession) {
+    fun save(session: OpenAiSession) = synchronized(SESSION_LOCK) {
         val json = JSONObject()
             .put("subject", session.subject)
             .put("clientId", session.clientId)
@@ -25,12 +25,14 @@ class TokenVault(context: Context) {
             .put("scope", session.scope)
             .put("expiresAt", session.expiresAtEpochSeconds)
             .toString()
-        prefs.edit().putString("session", encrypt(json)).apply()
+        check(prefs.edit().putString("session", encrypt(json)).commit()) {
+            "Unable to persist encrypted OpenAI session"
+        }
     }
 
-    fun load(): OpenAiSession? {
-        val blob = prefs.getString("session", null) ?: return null
-        return runCatching {
+    fun load(): OpenAiSession? = synchronized(SESSION_LOCK) {
+        val blob = prefs.getString("session", null) ?: return@synchronized null
+        runCatching {
             val o = JSONObject(decrypt(blob))
             OpenAiSession(
                 subject = o.optString("subject"),
@@ -44,8 +46,8 @@ class TokenVault(context: Context) {
         }.getOrNull()
     }
 
-    fun clear() {
-        prefs.edit().remove("session").apply()
+    fun clear() = synchronized(SESSION_LOCK) {
+        check(prefs.edit().remove("session").commit()) { "Unable to clear OpenAI session" }
     }
 
     private fun key(): SecretKey {
@@ -84,6 +86,7 @@ class TokenVault(context: Context) {
     }
 
     companion object {
+        val SESSION_LOCK = Any()
         private const val KEY_ALIAS = "jarvis_openai_session_v1"
     }
 }
