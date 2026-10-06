@@ -28,6 +28,7 @@ import android.widget.TextView
 import io.jarvis.mobile.agent.Action
 import io.jarvis.mobile.agent.ActionEngine
 import io.jarvis.mobile.agent.AgentOrchestrator
+import io.jarvis.mobile.agent.AgentExecutionGate
 import io.jarvis.mobile.diagnostics.RuntimeDiagnostics
 import io.jarvis.mobile.files.AttachmentReader
 import io.jarvis.mobile.openai.OpenAiAuthManager
@@ -39,7 +40,6 @@ import io.jarvis.mobile.storage.ConversationStore
 import io.jarvis.mobile.voice.VoiceController
 import io.jarvis.mobile.voice.VoiceForegroundService
 import io.jarvis.mobile.vision.ScreenCaptureService
-import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : Activity() {
     private lateinit var conversationScroll: ScrollView
@@ -61,7 +61,6 @@ class MainActivity : Activity() {
     private var pendingConfirmation: Action? = null
     @Volatile
     private var pendingAttachment: AttachmentReader.Attachment? = null
-    private val agentRequestInFlight = AtomicBoolean(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -637,7 +636,7 @@ class MainActivity : Activity() {
             return
         }
 
-        if (!agentRequestInFlight.compareAndSet(false, true)) {
+        if (!AgentExecutionGate.tryAcquire()) {
             append("SYSTEM: Предыдущая команда ещё выполняется")
             return
         }
@@ -779,7 +778,7 @@ class MainActivity : Activity() {
                     }
                 }
             } finally {
-                agentRequestInFlight.set(false)
+                AgentExecutionGate.release()
             }
         }.start()
     }
