@@ -19,19 +19,69 @@ Do not switch routine stabilization work to `main` or `stabilize/first-apk`.
 
 ## Current objective
 
-The first-APK milestone is already past. The current objective is runtime stabilization on the real Samsung Galaxy A52 / Android 14 test device.
+Runtime stabilization on the real Samsung Galaxy A52 / Android 14 test device.
 
-Highest-priority open evidence:
+The latest verified APK was built from:
 
-- severe phone-wide lag was observed after Jarvis activity;
-- named-app cold media start opened VKX but did not start audio while Jarvis could still report success;
-- active-session media pause/resume works;
-- OpenAI saved-session refresh has passed on the real device;
-- a real DNS failure resolving `api.openai.com` was observed separately and must not be mislabeled as an action-engine failure.
+`02a9a4be1253acfe1ac2a2e0f9438ce9ebc5f2fd`
+
+with SHA-256:
+
+`e6fa99446e49a266a6e145c742532a5d7882f3668675b69070d57c506711618a`
+
+That APK passed the current basic device regression:
+- Accessibility connected;
+- Recents/Home/Notifications PASS;
+- flashlight on/off PASS;
+- runtime load stayed around ~94–98 MB PSS with no low-memory signal;
+- action truthfulness correctly reported named-app media cold-start failure instead of claiming playback success.
+
+Cold-start VKX playback is now deliberately deferred. Do not spend time on app-specific playback fallback unless it becomes a priority again.
+
+## New changes awaiting build verification
+
+The branch now also contains two new stabilization blocks.
+
+### 1. Local fast path
+
+Safe deterministic commands can bypass OpenAI and execute locally:
+- flashlight on/off;
+- Home;
+- Back;
+- Recents;
+- Notifications.
+
+Both UI and voice surfaces use the same local router and still pass through OwnerGate and the guarded ActionEngine execution path.
+
+Expected result on device:
+- lower latency;
+- zero OpenAI requests for those local commands.
+
+### 2. OpenAI 429/rate-limit hardening
+
+The previous code could send a vision request, receive an error, then immediately retry without vision. That could amplify an existing rate limit.
+
+The new policy:
+- never perform vision -> no-vision fallback for HTTP 429;
+- vision fallback is restricted to HTTP 400/415/422 request-shape/image failures;
+- read `Retry-After`;
+- for retryable temporary 429s, use bounded exponential backoff with jitter;
+- do not retry quota/spend/credit exhaustion codes;
+- cap rate-limit retries and total wait;
+- preserve typed 429 metadata across auth refresh paths;
+- count actual action-plan HTTP attempts per command;
+- expose the count in the UI and Self-Test OpenAI telemetry;
+- temporarily cap the agent loop at 4 model rounds instead of 6.
+
+Relevant new validators:
+- `scripts/validate_local_fast_path.py`
+- `scripts/validate_rate_limit_policy.py`
+
+Refresh JVM tests were extended to verify typed 429 propagation across proactive-refresh and 401-refresh paths.
 
 ## Build path
 
-GitHub Actions is not the current build path. A probe failed before any step received a runner (`runner_id=0`, no steps), so do not spend time debugging Kotlin from that failure.
+GitHub Actions is not the current build path.
 
 Use a Codex/remote Linux Android environment.
 
@@ -40,8 +90,6 @@ If Android SDK is missing:
 ```bash
 bash .devcontainer/setup-android.sh
 ```
-
-The setup script installs the required Android command-line tools, API 37 platform, Build Tools 36.0.0 and platform-tools.
 
 For an owner-bound runtime build, the environment must provide valid 64-hex values for:
 
@@ -52,7 +100,7 @@ JARVIS_OWNER_ACCOUNT_SHA256
 
 Do not print, commit, or persist their values into repository files.
 
-Then run exactly:
+Then run:
 
 ```bash
 git switch feature/runtime-self-test
@@ -69,62 +117,22 @@ artifacts/runtime-self-test/app-debug.sha256
 build-logs/runtime-self-test-last.log
 ```
 
-The build script runs the contract validators, Gradle `:app:assembleDebug`, copies the APK, writes SHA-256 and verifies the APK signature.
-
-## Current runtime changes awaiting build/device verification
-
-The current branch contains changes intended to address the observed lag and action truthfulness:
-
-- one shared process-wide `AgentExecutionGate` for UI/voice/confirmed action work;
-- Accessibility event subscription reduced to `typeWindowStateChanged`;
-- visible conversation bubbles capped at 80;
-- passive Self-Test telemetry for process PSS, heap use, system available memory, low-memory state, agent busy state and voice-service state;
-- `media_play_app` targeted named-app media action;
-- media-session lookup/polling and playback-state verification;
-- orchestration no longer accepts planner wording as proof of Android success after an action error;
-- confirmation-required paths do not announce success before the confirmed action executes;
-- agent truthfulness validator added to the runtime build.
-
-These changes are repository/static evidence only until the current HEAD successfully builds and is installed on the device.
-
-## Contracts
-
-Current expected action surface:
-
-```text
-Action classes: 43
-parser action types: 43
-strict schema action types: 43
-```
-
-Relevant validators include:
-
-```text
-scripts/validate_action_contract.py
-scripts/validate_agent_truthfulness.py
-scripts/validate_runtime_performance.py
-scripts/validate_runtime_diagnostics.py
-scripts/validate_voice_lifecycle.py
-scripts/validate_refresh_lifecycle.py
-scripts/validate_security_contract.py
-scripts/validate_attachment_contract.py
-scripts/validate_openai_contract.py
-scripts/validate_ui_contract.py
-```
-
-A validator PASS is not equivalent to Gradle BUILD SUCCESSFUL or a real-device PASS.
-
 ## What to do on build failure
 
-Do not redesign the project. Capture the first concrete validator/compiler/Gradle error, fix only the evidenced problem, and rerun the same build script. Keep the branch.
+Do not redesign the project.
+
+Take the first concrete validator/compiler/Gradle error, fix only the evidenced problem, rerun the same build script, and continue until either BUILD SUCCESSFUL or one concrete blocker remains.
+
+Do not use GitHub Actions as a substitute build path.
 
 ## Required build report
 
-Return all of the following:
+Return:
 
 ```text
 HEAD: <exact sha>
 VALIDATORS: <actual results>
+JVM REFRESH TESTS: <actual result>
 GRADLE: BUILD SUCCESSFUL | FAILED
 APK: <actual path or NONE>
 APK SIZE: <bytes or NONE>
@@ -135,20 +143,25 @@ FIRST FAILURE: <exact concise error if failed>
 
 Never invent missing fields.
 
-## First device test after successful build
+## Device test after successful build
 
-Install the produced APK as an update on the test device. Samsung may require Accessibility restricted-setting permission to be re-enabled after a sideloaded update.
+Install the new APK as an update on the Galaxy A52.
 
 Test in this order:
 
-1. Run Self-Test and capture the new `Runtime load` and `Voice mode` lines.
-2. Use the phone normally and issue repeated Jarvis commands; determine whether the prior phone-wide lag returns.
-3. Fully cold-start/force-stop VKX so no music is already active.
-4. Ask Jarvis: `Включи музыку через VKX`.
-5. PASS only if actual audio starts and Jarvis reports success truthfully.
-6. If it fails, capture the exact action result/error. Do not add a generic fallback until that evidence identifies whether VKX failed to expose a media session, playback failed to enter `STATE_PLAYING`, or another concrete condition occurred.
-
-After those pass, continue with media next/previous, notification open/dismiss, SMS compose, calls with confirmation, Screen Vision, multi-step agent stress, local fast-path/latency, and network/VPN diagnostics.
+1. Re-enable Accessibility if Samsung disables restricted settings after the sideloaded update.
+2. Run Self-Test.
+3. Confirm the new `OpenAI telemetry` line appears.
+4. Run these deterministic commands:
+   - `Включи фонарик`
+   - `Выключи фонарик`
+   - `Вернись на главный экран`
+   - `Открой последние приложения`
+   - `Покажи уведомления`
+5. Confirm these use the local fast path and do not consume OpenAI action-plan requests.
+6. Run one command that genuinely requires the model and verify the UI reports `SYSTEM: OpenAI requests: N`.
+7. If a 429 is observed, capture the exact action/result telemetry. There must be no immediate vision-to-no-vision duplicate request.
+8. Continue notification open/dismiss, SMS compose, calls with confirmation, Screen Vision, and multi-step agent stress tests.
 
 ## Safety invariants
 
@@ -157,4 +170,4 @@ After those pass, continue with media next/previous, notification open/dismiss, 
 - Password fields remain redacted and non-typable automatically.
 - Do not weaken Android restricted settings or security protections.
 - Do not commit tokens, OpenAI credentials, signing material, or owner-binding secrets.
-- Do not claim success from dispatch alone; require target-state/runtime/device evidence where applicable.
+- Do not claim success from dispatch alone; require runtime/device evidence.
