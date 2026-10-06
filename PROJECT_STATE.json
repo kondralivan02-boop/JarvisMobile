@@ -35,10 +35,10 @@
     "github_actions_is_current_build_path": false,
     "github_actions_blocker": "runner allocation/account limitation; failed probe had runner_id=0 and no steps",
     "preferred_build_path": "Codex/remote Android environment",
-    "last_known_owner_bound_apk_commit": "b72d3b3ef940782c1ba227185276c1c496990884",
-    "last_known_owner_bound_apk_sha256": "beac99fe84079fc1f08b06408114f19b80e94fcec675d37c823dc971a18a8e2a",
-    "last_verified_runtime_head": "02a9a4be1253acfe1ac2a2e0f9438ce9ebc5f2fd",
-    "last_verified_runtime_apk_sha256": "e6fa99446e49a266a6e145c742532a5d7882f3668675b69070d57c506711618a"
+    "last_known_owner_bound_apk_commit": "a4e46c953b2f8329f61a569cdfdac2561ee06a1c",
+    "last_known_owner_bound_apk_sha256": "0035cd3a6315e29623f9236de37acd716300ff8ce8eab44da988dc56e7556d8e",
+    "last_verified_runtime_head": "a4e46c953b2f8329f61a569cdfdac2561ee06a1c",
+    "last_verified_runtime_apk_sha256": "0035cd3a6315e29623f9236de37acd716300ff8ce8eab44da988dc56e7556d8e"
   },
   "contracts": {
     "action_classes": 43,
@@ -67,11 +67,19 @@
       "notification_listener": "PASS",
       "openai_session": "PASS",
       "owner_gate": "AUTHORIZED",
-      "process_pss_mb": 98,
-      "heap_used_mb": 5,
-      "system_avail_mb": 709,
+      "process_pss_mb": 84,
+      "heap_used_mb": 9,
+      "system_avail_mb": 543,
       "low_memory": false,
       "agent_busy": false
+    },
+    "multi_step_camera_capture_with_confirmation": "PASS",
+    "agent_four_round_limit": "PASS_HARD_STOP_OBSERVED",
+    "openai_request_telemetry": {
+      "commands": 11,
+      "last_requests": 4,
+      "max_requests": 4,
+      "rate_limits_429": 0
     }
   },
   "latest_runtime_changes": {
@@ -88,21 +96,26 @@
     "openai_429_exponential_backoff_with_jitter": true,
     "vision_fallback_excludes_429_and_network_errors": true,
     "openai_request_count_per_command": true,
-    "agent_max_steps_debug_cap": 4
+    "max_android_actions": 4,
+    "final_planner_verification_round": 1,
+    "blank_assistant_bubbles_suppressed": true
   },
   "next_steps": [
-    "Build the new feature/runtime-self-test HEAD in Codex/remote Android SDK using scripts/build_runtime_self_test.sh",
+    "Build current feature/runtime-self-test HEAD in Codex/remote Android SDK using scripts/build_runtime_self_test.sh",
     "Fix only concrete validator/compiler/build errors and rerun the same script",
     "Record exact built commit, APK path, size, SHA-256 and apksigner result",
     "Install the resulting APK on SM-A525F as an update",
-    "Verify local fast-path latency for flashlight/home/back/recents/notifications and confirm those commands use zero OpenAI requests",
-    "Exercise an AI-routed command and confirm SYSTEM/OpenAI telemetry reports the actual HTTP request count",
-    "If a 429 can be reproduced, verify there is no immediate vision-to-no-vision duplicate request and that Retry-After/backoff is honored",
+    "Verify that four executed Android actions can still receive one completion-only planner round without allowing a fifth Android action",
+    "Verify a five-action request executes at most four Android actions and stops before the fifth",
+    "Verify blank assistant bubbles no longer appear on confirmation-only turns",
+    "Verify local fast-path commands report last_requests=0",
     "Continue notification open/dismiss, SMS compose, calls with confirmation, Screen Vision and multi-step agent stress testing",
     "Keep VKX cold-start playback deferred unless it becomes a real priority"
   ],
   "critical_warnings": [
-    "Do not claim the new post-b8986fe changes build until Gradle succeeds in a real Android environment",
+    "Do not claim current HEAD builds until Gradle succeeds in a real Android environment",
+    "The verified installed APK is still a4e46c953b2f8329f61a569cdfdac2561ee06a1c; later UI/step-budget commits are not yet device verified",
+    "Never execute more than four Android actions for one agent command; the extra planner round is completion-only",
     "Do not immediately retry HTTP 429; honor Retry-After or bounded exponential backoff with jitter",
     "Do not run vision-to-no-vision fallback for 429, auth failures, network failures or server failures",
     "Do not claim playback succeeded unless target playback state or real device evidence confirms it",
@@ -111,5 +124,5 @@
     "Do not modify main or stabilize/first-apk during routine runtime stabilization"
   ],
   "last_updated": "2026-10-06",
-  "state_based_on_head_before_this_state_commit": "b8986fe621a18bff8ee1d7188a95038778695822"
+  "state_based_on_head_before_this_state_commit": "89cb3ba01994c4fd38a4e3c41d3c811d956431ff"
 }
