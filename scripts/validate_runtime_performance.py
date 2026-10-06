@@ -23,6 +23,8 @@ client = read("app/src/main/java/io/jarvis/mobile/openai/OpenAiClient.kt")
 accessibility = read("app/src/main/res/xml/accessibility_service_config.xml")
 
 require("object AgentExecutionGate" in gate, "Shared AgentExecutionGate must exist")
+require("serviceRunning" in voice, "VoiceForegroundService must expose whether persistent voice mode is active")
+require("MAX_VISIBLE_MESSAGES" in main and "removeViewAt(0)" in main, "Conversation rendering must remain bounded")
 require("AtomicBoolean" in gate and "compareAndSet(false, true)" in gate,
         "AgentExecutionGate must use an atomic single-flight guard")
 
