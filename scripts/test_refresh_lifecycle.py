@@ -150,6 +150,33 @@ fun main() {
             check(calls == 1 && Endpoint.calls.get() == 0)
         }
     }
+    test("429 survives proactive refresh without being wrapped") {
+        val s = initial(true); reset(s); var calls = 0
+        try {
+            auth.withFreshSession(s) {
+                calls++
+                throw OpenAiHttpException(429, false)
+            }
+            error("Expected 429")
+        } catch (e: OpenAiHttpException) {
+            check(e.statusCode == 429)
+        }
+        check(calls == 1 && Endpoint.calls.get() == 1)
+    }
+    test("429 after 401 refresh remains typed and terminal") {
+        val s = initial(); reset(s); var calls = 0
+        try {
+            auth.withFreshSession(s) {
+                calls++
+                if (calls == 1) throw OpenAiHttpException(401, true)
+                throw OpenAiHttpException(429, false)
+            }
+            error("Expected 429")
+        } catch (e: OpenAiHttpException) {
+            check(e.statusCode == 429)
+        }
+        check(calls == 2 && Endpoint.calls.get() == 1)
+    }
     test("failure after retry is terminal: no extra refresh or vision fallback budget") {
         val s = initial(); reset(s); var calls = 0
         try {
