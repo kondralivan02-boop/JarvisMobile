@@ -22,8 +22,18 @@ class OpenAiHttpException(
 ) : java.io.IOException("OpenAI HTTP $statusCode") {
     fun isRetryableRateLimit(): Boolean {
         if (statusCode != 429) return false
-        if (errorCode in NON_RETRYABLE_RATE_LIMIT_CODES) return false
-        if (errorType in NON_RETRYABLE_RATE_LIMIT_TYPES) return false
+        if (
+            errorCode != null &&
+            errorCode in NON_RETRYABLE_RATE_LIMIT_CODES
+        ) {
+            return false
+        }
+        if (
+            errorType != null &&
+            errorType in NON_RETRYABLE_RATE_LIMIT_TYPES
+        ) {
+            return false
+        }
         return true
     }
 
