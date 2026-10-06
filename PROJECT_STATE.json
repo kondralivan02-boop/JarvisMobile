@@ -30,16 +30,16 @@
     "runtime_build_entrypoint": "scripts/build_runtime_self_test.sh"
   },
   "build_status": {
-    "current_head_gradle_verified": false,
-    "current_head_apk_produced": false,
+    "current_head_gradle_verified": true,
+    "current_head_apk_produced": true,
     "github_actions_is_current_build_path": false,
     "github_actions_blocker": "runner allocation/account limitation; failed probe had runner_id=0 and no steps",
     "preferred_build_path": "Codex/remote Android environment",
-    "last_known_owner_bound_apk_commit": "47f268a8ee6717dfd2f03f63b824bd9d99074106",
-    "last_known_owner_bound_apk_sha256": "7c459a016312d74917e02e5b6903b9ca6495cc7eaa56aff77a258981686534fc",
-    "last_verified_runtime_head": "47f268a8ee6717dfd2f03f63b824bd9d99074106",
-    "last_verified_runtime_apk_sha256": "7c459a016312d74917e02e5b6903b9ca6495cc7eaa56aff77a258981686534fc",
-    "last_verified_runtime_apk_size_bytes": 1101520,
+    "last_known_owner_bound_apk_commit": "49328de5f24cb92cf56ab20ff19ae10ff62e2991",
+    "last_known_owner_bound_apk_sha256": "182fb21d2800cafafdb165451145810630c9bc50a7ffd3e26d352c379c523fa2",
+    "last_verified_runtime_head": "49328de5f24cb92cf56ab20ff19ae10ff62e2991",
+    "last_verified_runtime_apk_sha256": "182fb21d2800cafafdb165451145810630c9bc50a7ffd3e26d352c379c523fa2",
+    "last_verified_runtime_apk_size_bytes": 1101574,
     "last_apksigner": "PASS_v2_one_signer",
     "last_build_first_failure": "NONE"
   },
@@ -125,17 +125,17 @@
     "notification_preflight_failure_user_reply": true
   },
   "next_steps": [
-    "Build current feature/runtime-self-test HEAD in Codex/remote Android SDK",
-    "Install the resulting APK and confirm build=<exact SHA>",
-    "Re-enable Jarvis Accessibility after install before notification-open verification",
-    "Retest Mi Fitness open: if Accessibility is unavailable Jarvis must say the open could not be verified",
-    "Retest dismiss for an already-gone notification: Jarvis must fail before asking for confirmation",
-    "Retest non-clearable notification: Jarvis must refuse before confirmation",
+    "Install the verified 49328de5 APK on SM-A525F as an update",
+    "Confirm Self-Test shows build=49328de5f24cb92cf56ab20ff19ae10ff62e2991",
+    "Re-enable Jarvis Accessibility if Android disables it after update",
+    "Retest Mi Fitness open: success only if target package is observed on Accessibility screen",
+    "Retest dismiss for an already-gone notification: fail before asking for confirmation",
+    "Retest non-clearable notification: refuse before confirmation",
     "Retest a normal clearable notification: confirmation then verified disappearance",
     "Retest camera multi-step flow and confirm duplicate OpenApp remains suppressed"
   ],
   "critical_warnings": [
-    "Current HEAD is not yet build-verified",
+    "The 49328de5 APK is build-verified but not yet device-verified",
     "A notification dismiss confirmation must only be offered after the target is confirmed present, unique and clearable",
     "Notification open success requires observed-screen evidence; model text alone is insufficient",
     "Accessibility can be disabled by Android after sideload updates and must be re-enabled for screen verification",
@@ -145,5 +145,5 @@
     "Do not commit tokens, signing material, API keys or owner-binding secrets"
   ],
   "last_updated": "2026-10-06",
-  "state_based_on_head_before_this_state_commit": "5e63b50b50ffefe2c67b43605691cc4bae47885f"
+  "state_based_on_head_before_this_state_commit": "49328de5f24cb92cf56ab20ff19ae10ff62e2991"
 }
