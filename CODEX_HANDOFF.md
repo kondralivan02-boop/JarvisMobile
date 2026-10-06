@@ -104,6 +104,21 @@ New validators:
 - `scripts/validate_notification_contract.py`
 - `scripts/validate_agent_navigation.py`
 
+## Latest device findings after 47f268a8 build
+
+Real-device notification testing exposed two truthfulness gaps:
+
+- `open_notification` could still produce a model success claim after only dispatching the notification `contentIntent` when Accessibility was disabled, so there was no observed-screen evidence.
+- `dismiss_notification` could ask for confirmation even when the target notification had disappeared or was no longer uniquely resolvable by the time of execution.
+
+Fixes now on the branch:
+
+- risky notification dismissal is preflighted before confirmation; missing, ambiguous or non-clearable targets stop before the confirmation prompt;
+- notification open completion is locally gated on observed Accessibility screen data containing the target package; if Accessibility is unavailable or the target package is not observed, Jarvis reports the open as unverified instead of claiming success;
+- notification validator now enforces both behaviors.
+
+Current branch must be rebuilt before these fixes can be tested on-device.
+
 ## Build path
 
 GitHub Actions is not the current build path.
