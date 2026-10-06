@@ -45,12 +45,16 @@ class AgentOrchestrator(
         var finalReply = ""
         var previousResult: String? = null
         var openAiRequestCount = 0
+        var executedActions = 0
 
         val recordOpenAiRequest = {
             openAiRequestCount += 1
         }
 
-        for (round in 0 until MAX_AGENT_STEPS) {
+        for (round in 0 until MAX_PLANNER_ROUNDS) {
+            val actionBudgetExhausted =
+                executedActions >= MAX_ANDROID_ACTIONS
+
             val requestText = if (round == 0) {
                 userText
             } else {
@@ -60,6 +64,12 @@ class AgentOrchestrator(
                     append("\nPrevious Android action result: ")
                     append(previousResult.orEmpty())
                     append("\nThe screen has been observed again. Continue only if another action is needed.")
+                    if (actionBudgetExhausted) {
+                        append(
+                            "\nNo more Android actions may be executed for this command. " +
+                                "Only decide whether the original request is already complete."
+                        )
+                    }
                 }
             }
 
@@ -184,6 +194,17 @@ class AgentOrchestrator(
                         openAiRequestCount
                 )
 
+            if (executedActions >= MAX_ANDROID_ACTIONS) {
+                results += "STOPPED: maximum Android actions reached"
+                return Outcome(
+                    reply =
+                        "Остановился после максимального числа Android-действий без подтверждённого завершения",
+                    results = results,
+                    openAiRequestCount =
+                        openAiRequestCount
+                )
+            }
+
             if (!allowAndroidActions) {
                 results += "ACTIONS_DISABLED: enrollment build"
                 return Outcome(
@@ -216,6 +237,7 @@ class AgentOrchestrator(
             )
             results += resultText
             previousResult = resultText
+            executedActions += 1
 
             Thread.sleep(
                 if (execution.isFailure) {
@@ -226,9 +248,9 @@ class AgentOrchestrator(
             )
         }
 
-        results += "STOPPED: maximum agent steps reached"
+        results += "STOPPED: maximum planner rounds reached"
         return Outcome(
-            reply = "Остановился после максимального числа шагов без подтверждённого завершения",
+            reply = "Остановился после максимального числа проверок без подтверждённого завершения",
             results = results,
             openAiRequestCount =
                 openAiRequestCount
@@ -307,7 +329,9 @@ class AgentOrchestrator(
     }
 
     companion object {
-        private const val MAX_AGENT_STEPS = 4
+        private const val MAX_ANDROID_ACTIONS = 4
+        private const val MAX_PLANNER_ROUNDS =
+            MAX_ANDROID_ACTIONS + 1
         private const val UI_SETTLE_DELAY_MS = 300L
         private const val FAILURE_SETTLE_DELAY_MS = 180L
     }
