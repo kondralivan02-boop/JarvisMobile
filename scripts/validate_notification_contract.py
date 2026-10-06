@@ -19,6 +19,16 @@ safety = (
     / "app/src/main/java/io/jarvis/mobile/agent/ActionSafetyPolicy.kt"
 ).read_text(encoding="utf-8")
 
+engine = (
+    ROOT
+    / "app/src/main/java/io/jarvis/mobile/agent/ActionEngine.kt"
+).read_text(encoding="utf-8")
+
+orchestrator = (
+    ROOT
+    / "app/src/main/java/io/jarvis/mobile/agent/AgentOrchestrator.kt"
+).read_text(encoding="utf-8")
+
 errors = []
 
 def require(ok: bool, message: str) -> None:
@@ -43,6 +53,18 @@ require("success is reported only after the notification key disappears" in clie
         "Planner instructions must preserve verified dismissal semantics")
 require("is Action.DismissNotification" in safety,
         "Dismiss notification must remain confirmation-gated")
+require("validateDismissTarget" in listener,
+        "Dismiss target must support preflight validation before confirmation")
+require("preflightConfirmation" in engine,
+        "Action engine must preflight risky notification dismissals")
+require("PREFLIGHT_ERROR:" in orchestrator,
+        "Agent must stop before confirmation when dismissal preflight fails")
+require("notificationOpenVerified" in orchestrator,
+        "Notification open must have local observed-screen verification")
+require("UNVERIFIED_NOTIFICATION_OPEN:" in orchestrator,
+        "Unverified notification open must be explicit in diagnostics")
+require("Accessibility недоступен" in orchestrator,
+        "Open notification must not claim success when Accessibility evidence is unavailable")
 
 if errors:
     print("NOTIFICATION CONTRACT: FAIL")
