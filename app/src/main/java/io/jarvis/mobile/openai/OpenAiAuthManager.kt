@@ -229,12 +229,36 @@ class OpenAiAuthManager(private val context: Context) {
         } catch (_: Exception) {
             throw AuthProtocolException()
         }
-        try {
-            vault.save(updated)
-        } catch (_: Exception) {
-            throw SessionRefreshException()
+        synchronized(TokenVault.SESSION_LOCK) {
+            val latest =
+                vault.load()
+                    ?: throw reauthRequired()
+
+            if (
+                latest.subject != current.subject ||
+                latest.clientId != current.clientId
+            ) {
+                throw reauthRequired()
+            }
+
+            if (latest.accessToken != current.accessToken) {
+                if (
+                    latest.expiresAtEpochSeconds >
+                    System.currentTimeMillis() / 1000L +
+                        EXPIRY_SAFETY_SECONDS
+                ) {
+                    return@synchronized latest
+                }
+                throw SessionRefreshException()
+            }
+
+            try {
+                vault.save(updated)
+            } catch (_: Exception) {
+                throw SessionRefreshException()
+            }
+            updated
         }
-        updated
     }
 
     private fun invalidateRefresh(session: OpenAiSession) = synchronized(TokenVault.SESSION_LOCK) {
