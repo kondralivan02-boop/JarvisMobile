@@ -39,6 +39,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val processing = AtomicBoolean(false)
+    private val commandGeneration =
+        java.util.concurrent.atomic.AtomicLong(0L)
     private val diagnostics by lazy { RuntimeDiagnostics(this) }
     private val listenRunnable = Runnable {
         if (running && !processing.get()) listenNow()
@@ -101,6 +103,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action ?: ACTION_START) {
             ACTION_STOP -> {
+                commandGeneration.incrementAndGet()
                 running = false
                 serviceRunning = false
                 pendingConfirmation = null
@@ -131,6 +134,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        commandGeneration.incrementAndGet()
         running = false
         serviceRunning = false
         pendingConfirmation = null
@@ -412,6 +416,11 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         processing.set(true)
         stopListening()
         updateNotification("Выполняю: " + command.take(60))
+        val generation = commandGeneration.incrementAndGet()
+        val commandIsActive = {
+            running &&
+                commandGeneration.get() == generation
+        }
 
         Thread {
             try {
@@ -441,6 +450,10 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                         rateLimited = false
                     )
 
+                    if (!commandIsActive()) {
+                        return@Thread
+                    }
+
                     conversationStore.append(
                         "user",
                         command
@@ -469,6 +482,10 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                         ownerGate.canExecuteAndroidActions(fresh)
                 )
 
+                if (!commandIsActive()) {
+                    return@Thread
+                }
+
                 OpenAiCommandMetrics.record(
                     requestCount =
                         outcome.openAiRequestCount,
@@ -495,6 +512,9 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 }
                 speak(reply)
             } catch (error: Throwable) {
+                if (!commandIsActive()) {
+                    return@Thread
+                }
                 speak(if (error is io.jarvis.mobile.openai.ReauthRequiredException) {
                     "Требуется ручной вход в ChatGPT"
                 } else "Не удалось выполнить команду")
