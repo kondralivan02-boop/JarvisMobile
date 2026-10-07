@@ -60,9 +60,9 @@ require(
     "Blank planner replies must not create empty assistant bubbles or history entries",
 )
 
-require("commandGeneration" in activity
-        and "commandGeneration.incrementAndGet()" in activity
-        and "shouldContinue = commandIsActive" in activity,
+require("commandGeneration" in text
+        and "commandGeneration.incrementAndGet()" in text
+        and "shouldContinue = commandIsActive" in text,
         "New-chat lifecycle must invalidate stale in-flight UI agent results")
 if errors:
     print("\n".join(errors), file=sys.stderr)
