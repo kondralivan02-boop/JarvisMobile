@@ -86,7 +86,7 @@ class ActionEngine(private val context: Context) {
             Action.OpenCalendar -> openCalendar()
             is Action.CreateCalendarEvent -> createCalendarEvent(action)
             is Action.MediaPlayApp -> playMediaApp(action.appName)
-            Action.MediaPlayPause -> mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, "Media play/pause")
+            Action.MediaPlayPause -> mediaPlayPause()
             Action.MediaNext -> mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT, "Media next")
             Action.MediaPrevious -> mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS, "Media previous")
             is Action.ComposeSmsContact -> composeSmsContact(action.name, action.text)
@@ -469,6 +469,65 @@ class ActionEngine(private val context: Context) {
         }
 
         error("Playback was not confirmed in $appLabel")
+    }
+
+    private fun mediaPlayPause(): String {
+        val sessionManager =
+            context.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
+        val listenerComponent =
+            ComponentName(context, JarvisNotificationListenerService::class.java)
+
+        fun activeControllers() =
+            runCatching {
+                sessionManager.getActiveSessions(listenerComponent)
+            }.getOrElse {
+                error("Notification access is required for verified media control")
+            }
+
+        val before = activeControllers()
+        val beforePlaying = before.firstOrNull {
+            it.playbackState?.state == PlaybackState.STATE_PLAYING
+        }
+        val target = beforePlaying ?: before.firstOrNull()
+            ?: error("No active media session available")
+
+        val packageName = target.packageName
+        val beforeState = target.playbackState?.state
+        if (beforePlaying != null) {
+            target.transportControls.pause()
+        } else {
+            target.transportControls.play()
+        }
+
+        val expectedState =
+            if (beforePlaying != null) PlaybackState.STATE_PAUSED
+            else PlaybackState.STATE_PLAYING
+        val deadline =
+            System.currentTimeMillis() +
+                MEDIA_PLAY_VERIFY_TIMEOUT_MS
+
+        while (System.currentTimeMillis() < deadline) {
+            Thread.sleep(MEDIA_SESSION_POLL_MS)
+            val state =
+                activeControllers()
+                    .firstOrNull {
+                        it.packageName == packageName
+                    }
+                    ?.playbackState
+                    ?.state
+            if (state == expectedState) {
+                return if (expectedState == PlaybackState.STATE_PLAYING) {
+                    "Media playback confirmed in $packageName"
+                } else {
+                    "Media pause confirmed in $packageName"
+                }
+            }
+        }
+
+        error(
+            "Media play/pause was not confirmed in $packageName " +
+                "(before=$beforeState expected=$expectedState)"
+        )
     }
 
     private fun mediaKey(keyCode: Int, label: String): String {
