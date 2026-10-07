@@ -318,6 +318,25 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             return
         }
 
+        if (pending != null) {
+            val replacementCommand = stripWakePhrase(raw)
+            if (replacementCommand == null) {
+                scheduleListen(350L)
+                return
+            }
+            pendingConfirmation = null
+            if (replacementCommand.isBlank()) {
+                awaitingCommand = true
+                commandDeadlineMs =
+                    System.currentTimeMillis() +
+                        COMMAND_WINDOW_MS
+                speak("Слушаю")
+                return
+            }
+            executeCommand(replacementCommand)
+            return
+        }
+
         val command = stripWakePhrase(raw) ?: run {
             scheduleListen(350L)
             return
