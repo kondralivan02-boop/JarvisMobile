@@ -554,27 +554,33 @@ class AgentOrchestrator(
             .lowercase()
             .replace('ё', 'е')
 
-        val requestMatch =
+        val requestMatches =
             PHOTO_REQUEST_PATTERNS
                 .asSequence()
-                .mapNotNull { it.find(normalized) }
-                .minByOrNull { it.range.first }
-                ?: return false
+                .flatMap { it.findAll(normalized) }
+                .sortedBy { it.range.first }
+                .toList()
 
-        val prefix =
-            normalized
-                .substring(
-                    maxOf(
-                        0,
-                        requestMatch.range.first -
-                            PHOTO_NEGATION_LOOKBACK_CHARS
-                    ),
-                    requestMatch.range.first
-                )
-                .trimEnd()
+        if (requestMatches.isEmpty()) {
+            return false
+        }
 
-        return !PHOTO_NEGATION_PATTERNS.any {
-            it.containsMatchIn(prefix)
+        return requestMatches.any { requestMatch ->
+            val prefix =
+                normalized
+                    .substring(
+                        maxOf(
+                            0,
+                            requestMatch.range.first -
+                                PHOTO_NEGATION_LOOKBACK_CHARS
+                        ),
+                        requestMatch.range.first
+                    )
+                    .trimEnd()
+
+            !PHOTO_NEGATION_PATTERNS.any {
+                it.containsMatchIn(prefix)
+            }
         }
     }
 
