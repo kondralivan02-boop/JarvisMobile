@@ -77,6 +77,10 @@ require('"Open request sent for "' in orchestrator
 require("shouldContinue: () -> Boolean = { true }" in orchestrator
         and "CANCELLED: command lifecycle ended before Android action" in orchestrator,
         "Agent loop must support lifecycle cancellation before Android execution")
+require("var hadActionFailure = false" in orchestrator
+        and "hadActionFailure = true" in orchestrator
+        and "hadActionFailure || previousFailed" in orchestrator,
+        "Final replies must preserve any earlier Android action failure across planner rounds")
 if errors:
     print("AGENT TRUTHFULNESS CONTRACT: FAIL")
     for item in errors:
