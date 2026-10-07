@@ -595,29 +595,31 @@ class MainActivity : Activity() {
                 return
             }
 
-            try {
-                pendingConfirmation = null
-                orchestrator.executeConfirmed(
-                    pending,
-                    allowAndroidActions =
-                        ownerGate.canExecuteAndroidActions(s)
-                )
-                    .onSuccess { result ->
-                        append("ACTION: " + result)
-                        voice.speak("Подтверждено")
-                    }
-                    .onFailure { error ->
-                        append(
-                            "ACTION ERROR: " +
-                                (error.message ?: "unknown")
-                        )
-                        voice.speak(
-                            "Не удалось выполнить подтвержденное действие"
-                        )
-                    }
-            } finally {
-                AgentExecutionGate.release()
-            }
+            pendingConfirmation = null
+            Thread {
+                try {
+                    orchestrator.executeConfirmed(
+                        pending,
+                        allowAndroidActions =
+                            ownerGate.canExecuteAndroidActions(s)
+                    )
+                        .onSuccess { result ->
+                            append("ACTION: " + result)
+                            voice.speak("Подтверждено")
+                        }
+                        .onFailure { error ->
+                            append(
+                                "ACTION ERROR: " +
+                                    (error.message ?: "unknown")
+                            )
+                            voice.speak(
+                                "Не удалось выполнить подтвержденное действие"
+                            )
+                        }
+                } finally {
+                    AgentExecutionGate.release()
+                }
+            }.start()
             return
         }
 
