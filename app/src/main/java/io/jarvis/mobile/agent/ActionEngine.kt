@@ -8,6 +8,8 @@ import android.content.Context
 import android.content.Intent
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
+import android.os.Handler
+import android.os.HandlerThread
 import android.media.AudioManager
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
@@ -24,6 +26,8 @@ import io.jarvis.mobile.vision.ScreenCaptureService
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class ActionEngine(private val context: Context) {
 
@@ -391,8 +395,24 @@ class ActionEngine(private val context: Context) {
             chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
         } ?: error("No flashlight-capable camera found")
 
-        cameraManager.setTorchMode(cameraId, enabled)
-        return if (enabled) "Flashlight on" else "Flashlight off"
+        val callbackThread = HandlerThread("JarvisTorchVerify").apply { start() }
+        val observed = CountDownLatch(1)
+        val callback = object : CameraManager.TorchCallback() {
+            override fun onTorchModeChanged(id: String, torchEnabled: Boolean) {
+                if (id == cameraId && torchEnabled == enabled) observed.countDown()
+            }
+        }
+        try {
+            cameraManager.registerTorchCallback(callback, Handler(callbackThread.looper))
+            cameraManager.setTorchMode(cameraId, enabled)
+            check(observed.await(TORCH_VERIFY_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
+                "Flashlight change was not confirmed (enabled=$enabled)"
+            }
+        } finally {
+            runCatching { cameraManager.unregisterTorchCallback(callback) }
+            callbackThread.quitSafely()
+        }
+        return if (enabled) "Flashlight on confirmed" else "Flashlight off confirmed"
     }
 
     private fun setVolume(percent: Int): String {
@@ -588,6 +608,7 @@ class ActionEngine(private val context: Context) {
         private const val MEDIA_SESSION_START_TIMEOUT_MS = 2_500L
         private const val MEDIA_PLAY_VERIFY_TIMEOUT_MS = 1_500L
         private const val MEDIA_SESSION_POLL_MS = 120L
+        private const val TORCH_VERIFY_TIMEOUT_MS = 1_500L
     }
 
 }
