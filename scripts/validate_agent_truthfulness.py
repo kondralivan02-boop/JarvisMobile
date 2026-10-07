@@ -5,6 +5,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 orch = (ROOT / "app/src/main/java/io/jarvis/mobile/agent/AgentOrchestrator.kt").read_text(encoding="utf-8")
 client = (ROOT / "app/src/main/java/io/jarvis/mobile/openai/OpenAiClient.kt").read_text(encoding="utf-8")
+accessibility = (ROOT / "app/src/main/java/io/jarvis/mobile/accessibility/JarvisAccessibilityService.kt").read_text(encoding="utf-8")
 
 errors = []
 
@@ -27,6 +28,13 @@ require('без подтверждённого завершения' in orch,
 require(
     "Never claim an Android action has succeeded until a Previous Android action result confirms it" in client,
     "Planner instructions must forbid premature success claims",
+)
+require(
+    "GestureResultCallback()" in accessibility
+    and "onCompleted(" in accessibility
+    and "onCancelled(" in accessibility
+    and "TAP_COMPLETION_TIMEOUT_MS" in accessibility,
+    "Coordinate taps must wait for Android gesture completion before reporting success",
 )
 
 if errors:
