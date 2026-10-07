@@ -67,6 +67,7 @@ class MainActivity : Activity() {
         java.util.concurrent.atomic.AtomicLong(0L)
     private val commandGeneration =
         java.util.concurrent.atomic.AtomicLong(0L)
+    private var lastCopyableError: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -133,6 +134,7 @@ class MainActivity : Activity() {
         )
         controls.addView(button("ChatGPT") { connectOpenAi() })
         controls.addView(button("Self-test") { runSelfTest() })
+        controls.addView(button("Копировать ошибку") { copyLastError() })
         controls.addView(button("Accessibility") {
             startActivity(
                 Intent(
@@ -306,6 +308,43 @@ class MainActivity : Activity() {
     private fun button(text: String, click: () -> Unit): Button = Button(this).apply {
         this.text = text
         setOnClickListener { click() }
+    }
+
+    private fun copyLastError() {
+        val error = lastCopyableError
+
+        if (error.isNullOrBlank()) {
+            append("SYSTEM: Ошибок для копирования пока нет")
+            return
+        }
+
+        val clipboard =
+            getSystemService(
+                CLIPBOARD_SERVICE
+            ) as ClipboardManager
+
+        clipboard.setPrimaryClip(
+            ClipData.newPlainText(
+                "Jarvis error",
+                error
+            )
+        )
+
+        append("SYSTEM: Последняя ошибка скопирована")
+    }
+
+    private fun rememberCopyableError(line: String) {
+        if (
+            COPYABLE_ERROR_MARKERS.any {
+                marker ->
+                line.contains(
+                    marker,
+                    ignoreCase = true
+                )
+            }
+        ) {
+            lastCopyableError = line
+        }
     }
 
     private fun runSelfTest() {
@@ -975,6 +1014,8 @@ class MainActivity : Activity() {
             return
         }
 
+        rememberCopyableError(line)
+
         val kind = when {
             line.startsWith("YOU: ") ->
                 MessageKind.USER
@@ -1134,6 +1175,19 @@ class MainActivity : Activity() {
         private const val MAX_VISIBLE_MESSAGES = 80
         private const val REQUEST_SCREEN_VISION = 42
         private const val REQUEST_ATTACHMENT = 43
+
+        private val COPYABLE_ERROR_MARKERS = listOf(
+            "ERROR:",
+            "ACTION ERROR:",
+            "OPENAI ERROR:",
+            "MODEL ERROR:",
+            "FILE ERROR:",
+            "SECURITY:",
+            "FAIL",
+            "BLOCKED",
+            "NOT_CONFIGURED",
+            "UNVERIFIED"
+        )
 
         private val CONFIRM_WORDS = setOf(
             "подтверждаю",

@@ -69,3 +69,15 @@ if errors:
     raise SystemExit(1)
 
 print("UI contract OK")
+
+require(
+    'button("Копировать ошибку")' in text
+    and "copyLastError()" in text,
+    "Explicit one-tap error copy control is missing",
+)
+require(
+    "lastCopyableError" in text
+    and "COPYABLE_ERROR_MARKERS" in text
+    and 'ClipData.newPlainText(\n                "Jarvis error",\n                error' in text,
+    "Latest runtime error must be retained and copied to the clipboard",
+)
