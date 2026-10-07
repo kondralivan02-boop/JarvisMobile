@@ -229,7 +229,7 @@ class OpenAiAuthManager(private val context: Context) {
         } catch (_: Exception) {
             throw AuthProtocolException()
         }
-        synchronized(TokenVault.SESSION_LOCK) {
+        synchronized(TokenVault.SESSION_LOCK) sessionCommit@ {
             val latest =
                 vault.load()
                     ?: throw reauthRequired()
@@ -247,7 +247,7 @@ class OpenAiAuthManager(private val context: Context) {
                     System.currentTimeMillis() / 1000L +
                         EXPIRY_SAFETY_SECONDS
                 ) {
-                    return@synchronized latest
+                    return@sessionCommit latest
                 }
                 throw SessionRefreshException()
             }
