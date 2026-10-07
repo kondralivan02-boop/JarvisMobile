@@ -41,6 +41,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     private val processing = AtomicBoolean(false)
     private val commandGeneration =
         java.util.concurrent.atomic.AtomicLong(0L)
+    private val speechGeneration =
+        java.util.concurrent.atomic.AtomicLong(0L)
     private val diagnostics by lazy { RuntimeDiagnostics(this) }
     private val listenRunnable = Runnable {
         if (running && !processing.get()) listenNow()
@@ -63,6 +65,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     private var running = false
     private var ttsReady = false
     private var pendingSpeech: String? = null
+    @Volatile
+    private var activeUtteranceId: String? = null
     private var usingOnDeviceRecognizer = false
     private var awaitingCommand = false
     private var commandDeadlineMs = 0L
@@ -88,10 +92,16 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) = Unit
                 override fun onError(utteranceId: String?) {
-                    scheduleListen(700L)
+                    if (utteranceId == activeUtteranceId) {
+                        activeUtteranceId = null
+                        scheduleListen(700L)
+                    }
                 }
                 override fun onDone(utteranceId: String?) {
-                    scheduleListen(500L)
+                    if (utteranceId == activeUtteranceId) {
+                        activeUtteranceId = null
+                        scheduleListen(500L)
+                    }
                 }
             })
         }
@@ -141,6 +151,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         awaitingCommand = false
         commandDeadlineMs = 0L
         pendingSpeech = null
+        activeUtteranceId = null
+        speechGeneration.incrementAndGet()
         mainHandler.removeCallbacksAndMessages(null)
         runCatching { recognizer.cancel() }
         recognizer.destroy()
@@ -157,6 +169,11 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 pendingSpeech = null
                 speak(it)
             }
+        } else {
+            ttsReady = false
+            pendingSpeech = null
+            updateNotification("Озвучивание недоступно; продолжаю слушать")
+            scheduleListen(500L)
         }
     }
 
@@ -689,12 +706,20 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             return
         }
 
-        tts.speak(
+        val utteranceId =
+            "jarvis_voice_service_reply_" +
+                speechGeneration.incrementAndGet()
+        activeUtteranceId = utteranceId
+        val result = tts.speak(
             clean,
             TextToSpeech.QUEUE_FLUSH,
             null,
-            "jarvis_voice_service_reply"
+            utteranceId
         )
+        if (result == TextToSpeech.ERROR) {
+            activeUtteranceId = null
+            scheduleListen(700L)
+        }
     }
 
     private fun startAsForeground(status: String) {
