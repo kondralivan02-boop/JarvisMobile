@@ -25,6 +25,12 @@ require("previousAction = action" in orch,
 require("executedActions += 1" in orch,
         "Real Android action budget accounting must remain present")
 
+require("appLaunchVerified" in orch,
+        "App launch must be verified against the observed Accessibility screen")
+require("UNVERIFIED_APP_OPEN:" in orch,
+        "Unverified app launch must be explicit in diagnostics")
+require("screenSummary = screenSummary" in orch,
+        "Duplicate open-app suppression must use the current observed screen")
 if errors:
     print("AGENT NAVIGATION CONTRACT: FAIL")
     for item in errors:
