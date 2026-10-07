@@ -9,24 +9,41 @@ import java.util.concurrent.ConcurrentHashMap
 class JarvisNotificationListenerService : NotificationListenerService() {
 
     override fun onListenerConnected() {
+        removedAtMillis.clear()
         instance = this
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         sbn?.key?.let { key ->
-            removedAtMillis[key] =
-                System.currentTimeMillis()
+            val now = System.currentTimeMillis()
+            pruneRemovedHistory(now)
+            removedAtMillis[key] = now
         }
         super.onNotificationRemoved(sbn)
     }
 
     override fun onListenerDisconnected() {
         if (instance === this) instance = null
+        removedAtMillis.clear()
     }
 
     override fun onDestroy() {
         if (instance === this) instance = null
+        removedAtMillis.clear()
         super.onDestroy()
+    }
+
+    private fun pruneRemovedHistory(now: Long) {
+        removedAtMillis.entries.removeIf {
+            now - it.value > REMOVED_HISTORY_TTL_MS
+        }
+        if (removedAtMillis.size <= MAX_REMOVED_HISTORY) {
+            return
+        }
+        removedAtMillis.entries
+            .sortedBy { it.value }
+            .take(removedAtMillis.size - MAX_REMOVED_HISTORY)
+            .forEach { removedAtMillis.remove(it.key, it.value) }
     }
 
     fun summary(maxItems: Int = 20): String {
@@ -221,6 +238,9 @@ class JarvisNotificationListenerService : NotificationListenerService() {
             100L
         private const val REPOST_SETTLE_DELAY_MS =
             500L
+        private const val REMOVED_HISTORY_TTL_MS =
+            60_000L
+        private const val MAX_REMOVED_HISTORY = 256
 
         private val removedAtMillis =
             ConcurrentHashMap<String, Long>()
