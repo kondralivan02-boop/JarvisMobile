@@ -6,7 +6,7 @@ Current active branch:
 feature/runtime-self-test
 ```
 
-Current milestone: validate the performance/media fixes on a real Android build, then install the resulting owner-bound APK on the Samsung Galaxy A52 and re-test runtime behavior.
+Current milestone: build the post-d878 runtime-regression fixes, then install the resulting owner-bound APK on the Samsung Galaxy A52 and re-test the reproduced multi-step planner and Camera launch failures.
 
 GitHub Actions are not the build path for this milestone. The account-level Actions runner/subscription limitation can finish a run before any job step starts (`steps=[]`, `runner_id=0`). Use the prepared Codex/remote Android environment instead.
 
@@ -21,11 +21,14 @@ Do not switch to `main` or `stabilize/first-apk`. Do not rebase or force-push.
 
 ## Immediate build checkpoint
 
-The branch now includes a larger 2026-10-07 stabilization package covering action safety, lifecycle cancellation, auth refresh concurrency, truthfulness, attachment races, TTS recovery, OAuth socket bounds, notification-history bounds, and PDF resource cleanup.
+The authoritative current instructions are in `CODEX_BUILD_CHECKPOINT.md`.
 
-Do not rely on the older bullet list below as exhaustive. Read the new top section of `CODEX_HANDOFF.md` and the current `PROJECT_STATE.json`.
+The last device-tested APK is `d878d553ce37c11e854dde38a1badd70a4412bed`.
+The current branch tip contains newer unbuilt fixes for:
+- planner action-history carry-over across rounds;
+- bounded Accessibility polling after app/notification transitions.
 
-The package is intentionally unbuilt in the chat environment. Your first job is executable verification, not redesign.
+Do not spend this pass on unrelated media, UI, or architecture work.
 
 ## Current changes to verify
 
