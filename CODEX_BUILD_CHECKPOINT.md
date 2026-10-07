@@ -1,6 +1,6 @@
 # Codex build checkpoint
 
-Status: READY_FOR_EXECUTABLE_VERIFICATION
+Status: BUILD_VERIFIED_AWAITING_DEVICE_REGRESSION
 
 Branch: `feature/runtime-self-test`
 
@@ -52,3 +52,33 @@ FIRST FAILURE: <exact concise error if failed>
 ```
 
 After BUILD SUCCESSFUL, stop. Do not add unrelated features. Device verification is a separate step.
+
+
+## Verified build result
+
+HEAD: `d7421e8e1bcdb8d084e6bc13cff4343ea33e9435`
+
+VALIDATORS: 17/17 PASS
+
+JVM REFRESH TESTS: 23/23 PASS
+
+GRADLE: BUILD SUCCESSFUL
+
+APK SIZE: 1230072 bytes
+
+SHA256: `09e6a0128c5992b62ea39912772a7a4bca6b51de5d297f2ec44a0be8bd601bde`
+
+APKSIGNER: verifies; v2 PASS; 1 signer
+
+Published artifact branch:
+`artifact/d7421e8`
+
+Artifact commit:
+`70090dc5060a8537d0d58e7eac336b598576d457`
+
+Artifact filename:
+`JarvisMobile-d7421e8.apk`
+
+GitHub Release was not created because the Codex `gh` token was invalid. The artifact branch is the download path for this build.
+
+Next status transition requires real-device installation and regression tests. Do not mark DEVICE_VERIFIED before those tests.
