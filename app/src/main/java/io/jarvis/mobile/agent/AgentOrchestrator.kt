@@ -517,8 +517,8 @@ class AgentOrchestrator(
 
     companion object {
         private val PHOTO_REQUEST_PATTERNS = listOf(
-            Regex("""\\b(сфотографируй|сфоткай|сними\\s+фото|сделай\\s+(мне\\s+)?фото|сделай\\s+снимок)\\b"""),
-            Regex("""\\b(take|make|shoot)\\s+(a\\s+)?(photo|picture)\\b""")
+            Regex("""\b(сфотографируй|сфоткай|сними\s+фото|сделай\s+(мне\s+)?фото|сделай\s+снимок)\b"""),
+            Regex("""\b(take|make|shoot)\s+(a\s+)?(photo|picture)\b""")
         )
 
         private const val MAX_ANDROID_ACTIONS = 4
