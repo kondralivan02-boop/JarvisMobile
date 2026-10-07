@@ -135,6 +135,9 @@ require(
     "HTTP failures should preserve the OpenAI request ID when available",
 )
 
+require("socket.soTimeout" in loopback
+        and "CALLBACK_READ_TIMEOUT_MS" in loopback,
+        "Accepted OAuth callback sockets must have a bounded read timeout")
 if errors:
     print("\n".join(errors), file=sys.stderr)
     raise SystemExit(1)
