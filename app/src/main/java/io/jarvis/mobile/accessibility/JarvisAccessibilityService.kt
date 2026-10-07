@@ -172,6 +172,14 @@ class JarvisAccessibilityService : AccessibilityService() {
         return null
     }
 
+    fun describeText(text: String): String {
+        val root = rootInActiveWindow ?: return ""
+        val target = root.findAccessibilityNodeInfosByText(text)
+            .firstOrNull { it.isVisibleToUser }
+            ?: return ""
+        return describeNodeChain(target)
+    }
+
     fun describeViewId(viewId: String): String {
         val root = rootInActiveWindow ?: return ""
         val target = root.findAccessibilityNodeInfosByViewId(viewId)
