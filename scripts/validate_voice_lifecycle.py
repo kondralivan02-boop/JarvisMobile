@@ -61,6 +61,9 @@ for name, sink in [('VoiceController', 'onText(text)'),
 
 main = (root / 'app/src/main/java/io/jarvis/mobile/MainActivity.kt').read_text()
 require('append("VOICE: $status")' not in main, 'Voice status must not append conversation messages')
+require("commandGeneration" in service and "commandIsActive" in service
+        and "shouldContinue = commandIsActive" in service,
+        "Voice stop/destroy must invalidate in-flight agent commands")
 if errors:
     print('VOICE LIFECYCLE CONTRACT: FAIL\n' + '\n'.join(errors))
     sys.exit(1)
