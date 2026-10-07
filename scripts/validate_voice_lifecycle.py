@@ -50,6 +50,14 @@ for name, sink in [('VoiceController', 'onText(text)'),
     require('postDelayed' in source and 'removeCallbacks' in source,
             f'{name}: retry must use a cancellable Handler task')
     require('"ru-RU"' in source, f'{name}: preserve Russian recognition')
+    require('pendingSpeech' in source,
+            f'{name}: preserve speech requested before TTS initialization')
+    init = method(source, 'onInit')
+    require('pendingSpeech' in init and 'speak(' in init,
+            f'{name}: drain pending speech after successful TTS initialization')
+    require('Looper.myLooper() != Looper.getMainLooper()' in source and
+            'mainHandler.post' in source,
+            f'{name}: serialize TTS and recognizer lifecycle work on the main thread')
 
 main = (root / 'app/src/main/java/io/jarvis/mobile/MainActivity.kt').read_text()
 require('append("VOICE: $status")' not in main, 'Voice status must not append conversation messages')

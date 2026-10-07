@@ -60,6 +60,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     private var pendingConfirmation: Action? = null
     private var running = false
     private var ttsReady = false
+    private var pendingSpeech: String? = null
     private var usingOnDeviceRecognizer = false
     private var awaitingCommand = false
     private var commandDeadlineMs = 0L
@@ -135,6 +136,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         pendingConfirmation = null
         awaitingCommand = false
         commandDeadlineMs = 0L
+        pendingSpeech = null
         mainHandler.removeCallbacksAndMessages(null)
         runCatching { recognizer.cancel() }
         recognizer.destroy()
@@ -147,6 +149,10 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         if (status == TextToSpeech.SUCCESS) {
             ttsReady = true
             tts.language = Locale("ru", "RU")
+            pendingSpeech?.also {
+                pendingSpeech = null
+                speak(it)
+            }
         }
     }
 
@@ -635,12 +641,16 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             scheduleListen(300L)
             return
         }
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { speak(clean) }
+            return
+        }
 
         stopListening()
         updateNotification(clean.take(80))
 
         if (!ttsReady) {
-            scheduleListen(1_200L)
+            pendingSpeech = clean
             return
         }
 

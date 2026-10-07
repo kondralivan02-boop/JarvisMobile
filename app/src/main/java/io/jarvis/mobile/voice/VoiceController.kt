@@ -28,6 +28,8 @@ class VoiceController(
     private var recognitionActive = false
     private var consecutiveNoMatch = 0
     private var destroyed = false
+    private var ttsReady = false
+    private var pendingSpeech: String? = null
 
     fun listen() {
         if (recognitionActive || destroyed) return
@@ -53,13 +55,24 @@ class VoiceController(
     }
 
     fun speak(text: String) {
-        if (text.isBlank()) return
-        tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarvis_reply")
+        val clean = text.trim()
+        if (clean.isBlank()) return
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { speak(clean) }
+            return
+        }
+        if (destroyed) return
+        if (!ttsReady) {
+            pendingSpeech = clean
+            return
+        }
+        tts.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "jarvis_reply")
     }
 
     fun destroy() {
         destroyed = true
         recognitionActive = false
+        pendingSpeech = null
         mainHandler.removeCallbacks(retryListening)
         recognizer.destroy()
         tts.shutdown()
@@ -67,7 +80,12 @@ class VoiceController(
 
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
+            ttsReady = true
             tts.language = Locale("ru", "RU")
+            pendingSpeech?.also {
+                pendingSpeech = null
+                speak(it)
+            }
         }
     }
 
