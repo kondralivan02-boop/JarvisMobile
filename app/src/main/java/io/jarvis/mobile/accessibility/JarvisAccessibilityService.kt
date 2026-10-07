@@ -75,7 +75,34 @@ class JarvisAccessibilityService : AccessibilityService() {
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0, durationMs.coerceAtLeast(80)))
             .build()
-        return dispatchGesture(gesture, null, null)
+
+        val completed = java.util.concurrent.CountDownLatch(1)
+        val succeeded = java.util.concurrent.atomic.AtomicBoolean(false)
+        val accepted = dispatchGesture(
+            gesture,
+            object : GestureResultCallback() {
+                override fun onCompleted(gestureDescription: GestureDescription?) {
+                    succeeded.set(true)
+                    completed.countDown()
+                }
+
+                override fun onCancelled(gestureDescription: GestureDescription?) {
+                    completed.countDown()
+                }
+            },
+            null
+        )
+        if (!accepted) return false
+
+        return try {
+            completed.await(
+                GESTURE_COMPLETION_TIMEOUT_MS,
+                java.util.concurrent.TimeUnit.MILLISECONDS
+            ) && succeeded.get()
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
+        }
     }
 
     fun clickText(text: String): Boolean {
@@ -315,6 +342,7 @@ class JarvisAccessibilityService : AccessibilityService() {
 
     companion object {
         private const val TAP_COMPLETION_TIMEOUT_MS = 1_000L
+        private const val GESTURE_COMPLETION_TIMEOUT_MS = 2_000L
 
         @Volatile
         var instance: JarvisAccessibilityService? = null
