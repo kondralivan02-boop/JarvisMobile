@@ -377,7 +377,7 @@ class ActionEngine(private val context: Context) {
         context.startActivity(
             Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         )
-        return "Opened $label"
+        return "Open request sent for $label"
     }
 
     private fun readClipboard(): String {
@@ -612,8 +612,11 @@ class ActionEngine(private val context: Context) {
             .putExtra("sms_body", text.take(4_000))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
+        require(intent.resolveActivity(context.packageManager) != null) {
+            "No messaging app can handle ACTION_SENDTO"
+        }
         context.startActivity(intent)
-        return "Opened SMS composer for $cleaned"
+        return "SMS composer request sent for $cleaned"
     }
 
     private fun callContact(name: String): String {
