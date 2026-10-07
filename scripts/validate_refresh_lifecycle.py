@@ -14,7 +14,11 @@ errors = []
 def require(ok, message):
     if not ok:
         errors.append(message)
-require('synchronized(TokenVault.SESSION_LOCK)' in auth, 'Refresh needs a process-wide lock shared with vault mutations')
+require('synchronized(SESSION_LOCK)' in vault,
+        'TokenVault load/save/clear must remain serialized')
+require('REFRESH_LOCK = Any()' in auth
+        and 'fun refresh(session: OpenAiSession): OpenAiSession = synchronized(REFRESH_LOCK)' in auth,
+        'Refresh requests must be single-flight without holding TokenVault storage lock')
 require('current.accessToken != session.accessToken' in auth and 'vault.load()' in auth,
         'Concurrent refresh must reuse the latest persisted session')
 require('withFreshSession' in auth and 'refreshAttempted' in auth,
@@ -46,9 +50,6 @@ for token in ('EXPIRED_REFRESH_AVAILABLE', 'REAUTH_REQUIRED'):
     require(token in diag, f'Passive diagnostic must distinguish {token}')
 require('auth.refresh(' not in diag and 'withFreshSession(' not in diag,
         'Runtime self-test must never refresh')
-require("REFRESH_LOCK = Any()" in auth
-        and "fun refresh(session: OpenAiSession): OpenAiSession = synchronized(REFRESH_LOCK)" in auth,
-        "Network refresh must not hold the TokenVault session lock")
 if errors:
     print('REFRESH LIFECYCLE CONTRACT: FAIL\n' + '\n'.join(errors))
     sys.exit(1)
