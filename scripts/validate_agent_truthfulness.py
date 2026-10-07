@@ -24,7 +24,7 @@ require(
     and final_reply.find("previousFailed ->") < final_reply.find("plannedReply.ifBlank"),
     "Failure state must override planner wording",
 )
-require('"Не удалось выполнить действие"' in orch,
+require('"Не удалось выполнить одно из действий"' in final_reply,
         "Failure path must return an explicit failure reply")
 require('reply = ""' in orch and 'pendingConfirmation = action' in orch,
         "Confirmation-required path must not claim success before execution")
