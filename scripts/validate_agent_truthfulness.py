@@ -30,6 +30,17 @@ require(
     "Planner instructions must forbid premature success claims",
 )
 require(
+    "Action.MediaPlayPause -> mediaPlayPause()" in
+        (ROOT / "app/src/main/java/io/jarvis/mobile/agent/ActionEngine.kt").read_text(encoding="utf-8")
+    and "Media play/pause was not confirmed" in
+        (ROOT / "app/src/main/java/io/jarvis/mobile/agent/ActionEngine.kt").read_text(encoding="utf-8")
+    and "transportControls.play()" in
+        (ROOT / "app/src/main/java/io/jarvis/mobile/agent/ActionEngine.kt").read_text(encoding="utf-8")
+    and "transportControls.pause()" in
+        (ROOT / "app/src/main/java/io/jarvis/mobile/agent/ActionEngine.kt").read_text(encoding="utf-8"),
+    "Media play/pause must verify the MediaSession state transition before reporting success",
+)
+require(
     accessibility.count("GestureResultCallback()") >= 2
     and accessibility.count("onCompleted(") >= 2
     and accessibility.count("onCancelled(") >= 2
