@@ -324,6 +324,46 @@ class AgentOrchestrator(
                 )
             }
 
+            val pendingNotificationOpenVerification =
+                previousAction is Action.OpenNotification &&
+                    previousResult
+                        ?.startsWith(
+                            "Notification open request sent for "
+                        ) ==
+                        true
+
+            if (
+                pendingNotificationOpenVerification &&
+                !notificationOpenVerified(
+                    previousResult = previousResult,
+                    screenSummary = screenSummary
+                )
+            ) {
+                results +=
+                    "UNVERIFIED_NOTIFICATION_OPEN: " +
+                        if (screenSummary.isBlank()) {
+                            "accessibility unavailable"
+                        } else {
+                            "target package not observed before next action"
+                        }
+
+                return Outcome(
+                    reply =
+                        if (screenSummary.isBlank()) {
+                            "Запрос на открытие уведомления отправлен, " +
+                                "но продолжить управление нельзя: " +
+                                "Accessibility недоступен."
+                        } else {
+                            "Запрос на открытие уведомления отправлен, " +
+                                "но целевой экран не подтверждён. " +
+                                "Следующее действие не выполнено."
+                        },
+                    results = results,
+                    openAiRequestCount =
+                        openAiRequestCount
+                )
+            }
+
             if (actions.length() > 1) {
                 results += "MODEL_WARNING: only the first action was accepted"
             }
@@ -468,8 +508,27 @@ class AgentOrchestrator(
             .lowercase()
             .replace('ё', 'е')
 
-        return PHOTO_REQUEST_PATTERNS.any {
-            it.containsMatchIn(normalized)
+        val requestMatch =
+            PHOTO_REQUEST_PATTERNS
+                .asSequence()
+                .mapNotNull { it.find(normalized) }
+                .minByOrNull { it.range.first }
+                ?: return false
+
+        val prefix =
+            normalized
+                .substring(
+                    maxOf(
+                        0,
+                        requestMatch.range.first -
+                            PHOTO_NEGATION_LOOKBACK_CHARS
+                    ),
+                    requestMatch.range.first
+                )
+                .trimEnd()
+
+        return !PHOTO_NEGATION_PATTERNS.any {
+            it.containsMatchIn(prefix)
         }
     }
 
@@ -493,10 +552,11 @@ class AgentOrchestrator(
             return false
         }
 
-        return screenSummary.contains(
-            "pkg=" + packageName,
-            ignoreCase = true
-        )
+        return screenSummaryPackageNames(
+            screenSummary
+        ).any {
+            it.equals(packageName, ignoreCase = true)
+        }
     }
 
     private fun notificationOpenVerified(
@@ -519,11 +579,19 @@ class AgentOrchestrator(
             return false
         }
 
-        return screenSummary.contains(
-            "pkg=" + packageName,
-            ignoreCase = true
-        )
+        return screenSummaryPackageNames(
+            screenSummary
+        ).any {
+            it.equals(packageName, ignoreCase = true)
+        }
     }
+
+    private fun screenSummaryPackageNames(
+        screenSummary: String
+    ): Sequence<String> =
+        SCREEN_SUMMARY_PACKAGE_PATTERN
+            .findAll(screenSummary)
+            .map { it.groupValues[1] }
 
     private fun preflightFailureReply(
         action: Action,
@@ -655,10 +723,19 @@ class AgentOrchestrator(
     }
 
     companion object {
+        private val PHOTO_NEGATION_PATTERNS = listOf(
+            Regex("""(?:^|\s)(?:не|не надо|не нужно|не делай|не делайте)$"""),
+            Regex("""(?:^|\s)(?:do not|don't|dont|never|no need to)$""")
+        )
+        private const val PHOTO_NEGATION_LOOKBACK_CHARS = 24
+
         private val PHOTO_REQUEST_PATTERNS = listOf(
             Regex("""\b(сфотографируй|сфоткай|сними\s+фото|сделай\s+(мне\s+)?фото|сделай\s+снимок)\b"""),
             Regex("""\b(take|make|shoot)\s+(a\s+)?(photo|picture)\b""")
         )
+
+        private val SCREEN_SUMMARY_PACKAGE_PATTERN =
+            Regex("""(?:^|[\s|])pkg=([A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+)(?=$|[\s|])""")
 
         private const val MAX_ANDROID_ACTIONS = 4
         private const val MAX_PLANNER_ROUNDS =
