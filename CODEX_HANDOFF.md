@@ -1,6 +1,6 @@
 # JarvisMobile — current Codex handoff
 
-Updated: 2026-10-06
+Updated: 2026-10-07
 
 ## Start here
 
@@ -67,11 +67,11 @@ Runtime stabilization on the real Samsung Galaxy A52 / Android 14 test device.
 
 The latest verified APK was built from:
 
-`a4e46c953b2f8329f61a569cdfdac2561ee06a1c`
+`a61beb24a2ac3b6363df3dd4a69544d505473112`
 
 with SHA-256:
 
-`0035cd3a6315e29623f9236de37acd716300ff8ce8eab44da988dc56e7556d8e`
+`154243cb0c3b3136d39510a88a5fc0bc068b14390560d6cbdf3ccd27197963d1`
 
 That APK passed the current basic device regression:
 - Accessibility connected;
