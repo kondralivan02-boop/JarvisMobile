@@ -628,8 +628,11 @@ class ActionEngine(private val context: Context) {
         require(cleaned.isNotBlank()) { "Phone number is empty" }
         val intent = Intent(Intent.ACTION_CALL, Uri.parse("tel:$cleaned"))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        require(intent.resolveActivity(context.packageManager) != null) {
+            "No phone app can handle ACTION_CALL"
+        }
         context.startActivity(intent)
-        return "Calling $cleaned"
+        return "Call request sent to $cleaned"
     }
 
     private fun Boolean.requireSuccess(label: String): String {
