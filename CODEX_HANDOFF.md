@@ -17,6 +17,50 @@ Read, in order:
 
 Do not switch routine stabilization work to `main` or `stabilize/first-apk`.
 
+## 2026-10-07 pre-build stabilization package
+
+The latest code package prepared for executable verification is descended from:
+
+`5ca268aec38ac7947a9b48a1b8d583d3f872f1ce`
+
+A subsequent documentation/state commit updates `PROJECT_STATE.json`. Build the **latest** `feature/runtime-self-test` HEAD after `git pull --ff-only`; do not pin the build to the code-package ancestor above.
+
+This package contains the previously reviewed C1-C13 stabilization work plus follow-up corrections found during static self-audit:
+
+- semantic click safety now includes observed Accessibility context for both text and view-id targets;
+- app/notification package verification parses exact `|pkg=...` tokens from the actual Accessibility summary format instead of substring matching;
+- explicit photo authorization rejects locally negated requests and can still recognize a later non-negated request in the same utterance;
+- voice and UI command generations invalidate stale in-flight command publication after Voice Stop, service destruction, New Chat, or activity destruction;
+- attachment selection uses a generation guard so an older reader cannot overwrite a newer selection;
+- OpenAI refresh uses a dedicated single-flight lock so token HTTP/JWKS work does not hold the TokenVault storage lock;
+- refresh completion refuses to overwrite a newer persisted session;
+- final truthfulness preserves any earlier Android action failure across later planner rounds;
+- dispatch-only settings/calendar/SMS/call/alarm/timer results cannot be upgraded to model-authored success claims;
+- TTS initialization/speak failure recovers the listen loop and stale utterance callbacks are generation-bound;
+- notification removal history is TTL/cap bounded;
+- accepted OAuth callback socket reads have a timeout;
+- PdfRenderer construction failure closes its ParcelFileDescriptor;
+- validators were updated for these contracts, including fixes to two validator mistakes found during static review.
+
+Important: none of these new changes are yet Gradle/JVM/validator verified on the current branch. Treat them as **COMMITTED + INSPECTED**, not TESTED or BUILT.
+
+One architectural follow-up is intentionally **not** claimed solved: confirmation is not yet cryptographically/immutably bound to a target snapshot across an arbitrary screen change between prompt and execution. Do not silently mark that closed.
+
+### First executable pass
+
+Run exactly:
+
+```bash
+git switch feature/runtime-self-test
+git pull --ff-only
+git diff --check
+bash scripts/build_runtime_self_test.sh
+```
+
+Do not skip a failing validator. If a validator itself is broken, fix the concrete validator defect first, then rerun the same entrypoint.
+
+After BUILD SUCCESSFUL, report the exact build HEAD and only then produce/use the APK for device regression.
+
 ## Current objective
 
 Runtime stabilization on the real Samsung Galaxy A52 / Android 14 test device.
