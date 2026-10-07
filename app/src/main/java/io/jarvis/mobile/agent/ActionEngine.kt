@@ -169,7 +169,17 @@ class ActionEngine(private val context: Context) {
                     ?.describeNodeAt(action.x, action.y)
                     .orEmpty()
 
-            is Action.ClickText -> action.text
+            is Action.ClickText ->
+                buildString {
+                    append(action.text)
+                    JarvisAccessibilityService.instance
+                        ?.describeText(action.text)
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let {
+                            append(" | ")
+                            append(it)
+                        }
+                }
 
             is Action.ClickViewId ->
                 buildString {
