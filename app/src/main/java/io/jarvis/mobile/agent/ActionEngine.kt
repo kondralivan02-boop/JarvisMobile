@@ -61,7 +61,7 @@ class ActionEngine(private val context: Context) {
             Action.BluetoothSettings -> openSystemSettings(Settings.ACTION_BLUETOOTH_SETTINGS, "Bluetooth settings")
             Action.DisplaySettings -> openSystemSettings(Settings.ACTION_DISPLAY_SETTINGS, "Display settings")
             Action.SoundSettings -> openSystemSettings(Settings.ACTION_SOUND_SETTINGS, "Sound settings")
-            is Action.Tap -> requireService().tap(action.x, action.y).requireSuccess("Tap")
+            is Action.Tap -> tapWithContext(action)
             is Action.Swipe -> requireService().swipe(
                 action.fromX,
                 action.fromY,
@@ -167,6 +167,25 @@ class ActionEngine(private val context: Context) {
             action = action,
             targetDescriptor = target
         )
+    }
+
+    private fun tapWithContext(action: Action.Tap): String {
+        val service = requireService()
+        val target =
+            service
+                .describeNodeAt(action.x, action.y)
+                .trim()
+
+        service
+            .tap(action.x, action.y)
+            .requireSuccess("Tap")
+
+        return if (target.isBlank()) {
+            "Tap OK"
+        } else {
+            "Tap OK | target=" +
+                target.take(700)
+        }
     }
 
     private fun readNotifications(): String {
