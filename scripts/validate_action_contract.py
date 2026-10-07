@@ -30,6 +30,22 @@ if missing_schema:
 if extra_schema:
     errors.append("Strict schema action types missing from parser: " + ", ".join(extra_schema))
 
+
+if "Alarm setup request sent for" not in engine_text:
+    errors.append("Alarm action must report dispatch, not unverified creation")
+if "Timer start request sent for" not in engine_text:
+    errors.append("Timer action must report dispatch, not unverified start")
+if "No alarm app can handle ACTION_SET_ALARM" not in engine_text:
+    errors.append("Alarm action must verify an intent handler exists")
+if "No alarm app can handle ACTION_SET_TIMER" not in engine_text:
+    errors.append("Timer action must verify an intent handler exists")
+if "For set_alarm and set_timer" not in client_text:
+    errors.append("Planner must preserve alarm/timer dispatch-only semantics")
+if "Создание пока не подтверждено." not in orch_text:
+    errors.append("Orchestrator must not convert alarm dispatch into confirmed creation")
+if "Запуск пока не подтвержден." not in orch_text:
+    errors.append("Orchestrator must not convert timer dispatch into confirmed start")
+
 if errors:
     print("\n".join(errors), file=sys.stderr)
     raise SystemExit(1)
