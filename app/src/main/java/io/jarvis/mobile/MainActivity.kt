@@ -1039,6 +1039,21 @@ class MainActivity : Activity() {
                         }
                     )
                 }
+
+            setTextIsSelectable(true)
+            setOnLongClickListener {
+                val clipboard =
+                    getSystemService(
+                        CLIPBOARD_SERVICE
+                    ) as ClipboardManager
+                clipboard.setPrimaryClip(
+                    ClipData.newPlainText(
+                        "Jarvis message",
+                        visibleText
+                    )
+                )
+                true
+            }
         }
 
         val params =
