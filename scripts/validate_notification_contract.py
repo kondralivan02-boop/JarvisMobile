@@ -78,9 +78,9 @@ require("removedAtMillis.containsKey(key)" in listener,
 require("but the app reposted a matching notification" in listener,
         "Dismiss must distinguish a successful removal from an app repost")
 
-require("pruneRemovedHistory" in service
-        and "MAX_REMOVED_HISTORY" in service
-        and "REMOVED_HISTORY_TTL_MS" in service,
+require("pruneRemovedHistory" in listener
+        and "MAX_REMOVED_HISTORY" in listener
+        and "REMOVED_HISTORY_TTL_MS" in listener,
         "Notification removal history must be bounded and pruned")
 if errors:
     print("NOTIFICATION CONTRACT: FAIL")
