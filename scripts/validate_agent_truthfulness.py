@@ -34,7 +34,10 @@ require(
     and accessibility.count("onCompleted(") >= 2
     and accessibility.count("onCancelled(") >= 2
     and "TAP_COMPLETION_TIMEOUT_MS" in accessibility
-    and "GESTURE_COMPLETION_TIMEOUT_MS" in accessibility,
+    and "MIN_GESTURE_DURATION_MS" in accessibility
+    and "MAX_GESTURE_DURATION_MS" in accessibility
+    and "GESTURE_COMPLETION_MARGIN_MS" in accessibility
+    and "safeDurationMs + GESTURE_COMPLETION_MARGIN_MS" in accessibility,
     "Coordinate taps and swipes must wait for Android gesture completion before reporting success",
 )
 
