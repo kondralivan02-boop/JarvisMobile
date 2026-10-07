@@ -19,6 +19,14 @@ Before editing code, read:
 
 Do not switch to `main` or `stabilize/first-apk`. Do not rebase or force-push.
 
+## Immediate build checkpoint
+
+The branch now includes a larger 2026-10-07 stabilization package covering action safety, lifecycle cancellation, auth refresh concurrency, truthfulness, attachment races, TTS recovery, OAuth socket bounds, notification-history bounds, and PDF resource cleanup.
+
+Do not rely on the older bullet list below as exhaustive. Read the new top section of `CODEX_HANDOFF.md` and the current `PROJECT_STATE.json`.
+
+The package is intentionally unbuilt in the chat environment. Your first job is executable verification, not redesign.
+
 ## Current changes to verify
 
 - process-wide single-flight gate shared by MainActivity and VoiceForegroundService;
