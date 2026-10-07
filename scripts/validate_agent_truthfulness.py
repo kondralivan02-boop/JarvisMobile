@@ -70,6 +70,13 @@ require(
     and "Calendar event editor request sent for " in engine,
     "External screen intents must report dispatch instead of unverified opened state",
 )
+require('"Open request sent for "' in orchestrator
+        and '"SMS composer request sent for "' in orchestrator
+        and '"Calendar event editor request sent for "' in orchestrator,
+        "Dispatch-only settings/SMS/calendar results must override model success wording")
+require("shouldContinue: () -> Boolean = { true }" in orchestrator
+        and "CANCELLED: command lifecycle ended before Android action" in orchestrator,
+        "Agent loop must support lifecycle cancellation before Android execution")
 if errors:
     print("AGENT TRUTHFULNESS CONTRACT: FAIL")
     for item in errors:
