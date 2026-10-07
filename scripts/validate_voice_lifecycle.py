@@ -64,6 +64,11 @@ require('append("VOICE: $status")' not in main, 'Voice status must not append co
 require("commandGeneration" in service and "commandIsActive" in service
         and "shouldContinue = commandIsActive" in service,
         "Voice stop/destroy must invalidate in-flight agent commands")
+require("activeUtteranceId" in service
+        and "speechGeneration" in service
+        and "status == TextToSpeech.SUCCESS" in service
+        and "Озвучивание недоступно; продолжаю слушать" in service,
+        "TTS failure and stale callbacks must not stop or corrupt the listen loop")
 if errors:
     print('VOICE LIFECYCLE CONTRACT: FAIL\n' + '\n'.join(errors))
     sys.exit(1)
