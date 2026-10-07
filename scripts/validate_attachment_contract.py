@@ -92,8 +92,8 @@ require(
     "One-shot attachment state must be cleared after send",
 )
 
-require("attachmentGeneration" in activity
-        and "attachmentGeneration.get()" in activity,
+require("attachmentGeneration" in main
+        and "attachmentGeneration.get()" in main,
         "Attachment loads must be generation-bound so stale readers cannot overwrite a newer selection")
 require("PdfRenderer(descriptor)" in reader
         and "descriptor.close()" in reader
