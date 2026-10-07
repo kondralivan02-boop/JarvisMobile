@@ -39,7 +39,8 @@ class AgentOrchestrator(
         allowAndroidActions: Boolean = true,
         attachmentName: String? = null,
         attachmentText: String? = null,
-        attachmentImageDataUrls: List<String> = emptyList()
+        attachmentImageDataUrls: List<String> = emptyList(),
+        shouldContinue: () -> Boolean = { true }
     ): Outcome {
         val results = mutableListOf<String>()
         var finalReply = ""
@@ -55,6 +56,15 @@ class AgentOrchestrator(
         }
 
         for (round in 0 until MAX_PLANNER_ROUNDS) {
+            if (!shouldContinue()) {
+                results += "CANCELLED: command lifecycle ended"
+                return Outcome(
+                    reply = "",
+                    results = results,
+                    openAiRequestCount = openAiRequestCount
+                )
+            }
+
             val actionBudgetExhausted =
                 executedActions >= MAX_ANDROID_ACTIONS
 
@@ -152,6 +162,15 @@ class AgentOrchestrator(
                     )
                 }
                 throw error
+            }
+
+            if (!shouldContinue()) {
+                results += "CANCELLED: command lifecycle ended"
+                return Outcome(
+                    reply = "",
+                    results = results,
+                    openAiRequestCount = openAiRequestCount
+                )
             }
 
             val root = JSONObject(raw)
@@ -465,6 +484,15 @@ class AgentOrchestrator(
                     confirmationText = confirmation,
                     openAiRequestCount =
                         openAiRequestCount
+                )
+            }
+
+            if (!shouldContinue()) {
+                results += "CANCELLED: command lifecycle ended before Android action"
+                return Outcome(
+                    reply = "",
+                    results = results,
+                    openAiRequestCount = openAiRequestCount
                 )
             }
 
