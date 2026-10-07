@@ -20,10 +20,16 @@ object ActionSafetyPolicy {
                 "Удалить уведомление: " + action.query
 
             is Action.ClickText ->
-                clickConfirmation(action.text, cameraCaptureAuthorized)
+                clickConfirmation(
+                    targetDescriptor.ifBlank { action.text },
+                    cameraCaptureAuthorized
+                )
 
             is Action.ClickViewId ->
-                clickConfirmation(action.viewId, cameraCaptureAuthorized)
+                clickConfirmation(
+                    targetDescriptor.ifBlank { action.viewId },
+                    cameraCaptureAuthorized
+                )
 
             is Action.Tap ->
                 if (targetDescriptor.isBlank()) {
