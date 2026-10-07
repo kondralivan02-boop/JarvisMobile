@@ -50,6 +50,9 @@ for token in ('EXPIRED_REFRESH_AVAILABLE', 'REAUTH_REQUIRED'):
     require(token in diag, f'Passive diagnostic must distinguish {token}')
 require('auth.refresh(' not in diag and 'withFreshSession(' not in diag,
         'Runtime self-test must never refresh')
+require('latest.accessToken != current.accessToken' in auth
+        and 'return@synchronized latest' in auth,
+        'Refresh completion must not overwrite a newer persisted session')
 if errors:
     print('REFRESH LIFECYCLE CONTRACT: FAIL\n' + '\n'.join(errors))
     sys.exit(1)
