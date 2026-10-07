@@ -224,7 +224,12 @@ class AttachmentReader(private val context: Context) {
             .openFileDescriptor(uri, "r")
             ?: error("Cannot open selected PDF")
 
-        val renderer = PdfRenderer(descriptor)
+        val renderer = try {
+            PdfRenderer(descriptor)
+        } catch (error: Throwable) {
+            descriptor.close()
+            throw error
+        }
 
         return try {
             require(renderer.pageCount > 0) {
