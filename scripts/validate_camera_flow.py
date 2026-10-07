@@ -36,8 +36,10 @@ require("isCameraCaptureTarget(label)" in safety,
         "Camera shutter/capture targets must have a dedicated safety gate")
 require('"Подтвердить съёмку фотографии"' in safety,
         "Unrequested camera capture must require confirmation")
-require("userExplicitlyRequestedPhoto(userText)" in orchestrator,
-        "Planner must derive camera authorization from the original user request")
+require("explicitPhotoCapturesRemaining" in orchestrator
+        and "explicitPhotoCapturesRemaining -= 1" in orchestrator
+        and "engine.isCameraCaptureAction(action)" in orchestrator,
+        "One explicit photo request must authorize at most one successful camera capture")
 require("PHOTO_REQUEST_PATTERNS" in orchestrator,
         "Explicit photo requests must be recognized independently of the planner")
 require("tapWithContext(action)" in engine,

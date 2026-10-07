@@ -47,6 +47,8 @@ class AgentOrchestrator(
         var previousAction: Action? = null
         var openAiRequestCount = 0
         var executedActions = 0
+        var explicitPhotoCapturesRemaining =
+            if (userExplicitlyRequestedPhoto(userText)) 1 else 0
 
         val recordOpenAiRequest = {
             openAiRequestCount += 1
@@ -298,10 +300,13 @@ class AgentOrchestrator(
                 )
             }
 
+            val isCameraCapture =
+                engine.isCameraCaptureAction(action)
             val confirmation = engine.confirmationText(
                 action = action,
                 cameraCaptureAuthorized =
-                    userExplicitlyRequestedPhoto(userText)
+                    isCameraCapture &&
+                        explicitPhotoCapturesRemaining > 0
             )
             if (confirmation != null) {
                 results += "CONFIRMATION_REQUIRED: " + confirmation
@@ -324,6 +329,13 @@ class AgentOrchestrator(
             previousResult = resultText
             previousAction = action
             executedActions += 1
+            if (
+                execution.isSuccess &&
+                isCameraCapture &&
+                explicitPhotoCapturesRemaining > 0
+            ) {
+                explicitPhotoCapturesRemaining -= 1
+            }
 
             Thread.sleep(
                 if (execution.isFailure) {

@@ -137,18 +137,35 @@ class ActionEngine(private val context: Context) {
             }
         }
 
+    fun isCameraCaptureAction(action: Action): Boolean {
+        val target = actionTargetDescriptor(action)
+        return ActionSafetyPolicy.isCameraCaptureAction(
+            action = action,
+            targetDescriptor = target
+        )
+    }
+
     fun confirmationText(
         action: Action,
         cameraCaptureAuthorized: Boolean = false
     ): String? {
-        val target = when (action) {
+        val target = actionTargetDescriptor(action)
+
+        return ActionSafetyPolicy.confirmationText(
+            action = action,
+            targetDescriptor = target,
+            cameraCaptureAuthorized = cameraCaptureAuthorized
+        )
+    }
+
+    private fun actionTargetDescriptor(action: Action): String =
+        when (action) {
             is Action.Tap ->
                 JarvisAccessibilityService.instance
                     ?.describeNodeAt(action.x, action.y)
                     .orEmpty()
 
-            is Action.ClickText ->
-                action.text
+            is Action.ClickText -> action.text
 
             is Action.ClickViewId ->
                 buildString {
@@ -162,16 +179,8 @@ class ActionEngine(private val context: Context) {
                         }
                 }
 
-            else ->
-                ""
+            else -> ""
         }
-
-        return ActionSafetyPolicy.confirmationText(
-            action = action,
-            targetDescriptor = target,
-            cameraCaptureAuthorized = cameraCaptureAuthorized
-        )
-    }
 
     private fun tapWithContext(action: Action.Tap): String {
         val service = requireService()

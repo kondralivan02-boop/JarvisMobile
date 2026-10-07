@@ -46,6 +46,17 @@ object ActionSafetyPolicy {
         }
     }
 
+    fun isCameraCaptureAction(
+        action: Action,
+        targetDescriptor: String = ""
+    ): Boolean =
+        when (action) {
+            is Action.ClickText,
+            is Action.ClickViewId,
+            is Action.Tap -> isCameraCaptureTarget(targetDescriptor)
+            else -> false
+        }
+
     private fun clickConfirmation(
         label: String,
         cameraCaptureAuthorized: Boolean
