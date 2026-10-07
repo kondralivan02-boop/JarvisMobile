@@ -16,6 +16,7 @@ auth = read("app/src/main/java/io/jarvis/mobile/openai/OpenAiAuthManager.kt")
 client = read("app/src/main/java/io/jarvis/mobile/openai/OpenAiClient.kt")
 jwks = read("app/src/main/java/io/jarvis/mobile/openai/JwksValidator.kt")
 session = read("app/src/main/java/io/jarvis/mobile/openai/OpenAiSession.kt")
+loopback = read("app/src/main/java/io/jarvis/mobile/openai/LoopbackCallbackServer.kt")
 
 # Sign in with ChatGPT dynamic-registration contract.
 for required in (
