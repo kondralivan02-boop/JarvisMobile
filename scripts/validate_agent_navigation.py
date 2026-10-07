@@ -31,6 +31,14 @@ require("UNVERIFIED_APP_OPEN:" in orch,
         "Unverified app launch must be explicit in diagnostics")
 require("screenSummary = screenSummary" in orch,
         "Duplicate open-app suppression must use the current observed screen")
+require("pendingAppOpenVerification" in orch,
+        "Agent must gate follow-up actions on verified app launch")
+require("target package not observed before next action" in orch,
+        "Unverified app launch must block the next Android action")
+require(
+    orch.find("pendingAppOpenVerification") < orch.find("val obj = actions.optJSONObject(0)"),
+    "App launch verification gate must run before parsing/executing the next action",
+)
 if errors:
     print("AGENT NAVIGATION CONTRACT: FAIL")
     for item in errors:
