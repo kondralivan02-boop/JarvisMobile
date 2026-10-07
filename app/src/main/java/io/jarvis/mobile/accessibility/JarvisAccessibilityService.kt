@@ -68,12 +68,14 @@ class JarvisAccessibilityService : AccessibilityService() {
     }
 
     fun swipe(fromX: Float, fromY: Float, toX: Float, toY: Float, durationMs: Long): Boolean {
+        val safeDurationMs =
+            durationMs.coerceIn(MIN_GESTURE_DURATION_MS, MAX_GESTURE_DURATION_MS)
         val path = Path().apply {
             moveTo(fromX, fromY)
             lineTo(toX, toY)
         }
         val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, durationMs.coerceAtLeast(80)))
+            .addStroke(GestureDescription.StrokeDescription(path, 0, safeDurationMs))
             .build()
 
         val completed = java.util.concurrent.CountDownLatch(1)
@@ -96,7 +98,7 @@ class JarvisAccessibilityService : AccessibilityService() {
 
         return try {
             completed.await(
-                GESTURE_COMPLETION_TIMEOUT_MS,
+                safeDurationMs + GESTURE_COMPLETION_MARGIN_MS,
                 java.util.concurrent.TimeUnit.MILLISECONDS
             ) && succeeded.get()
         } catch (_: InterruptedException) {
@@ -342,7 +344,9 @@ class JarvisAccessibilityService : AccessibilityService() {
 
     companion object {
         private const val TAP_COMPLETION_TIMEOUT_MS = 1_000L
-        private const val GESTURE_COMPLETION_TIMEOUT_MS = 2_000L
+        private const val MIN_GESTURE_DURATION_MS = 80L
+        private const val MAX_GESTURE_DURATION_MS = 2_000L
+        private const val GESTURE_COMPLETION_MARGIN_MS = 750L
 
         @Volatile
         var instance: JarvisAccessibilityService? = null
