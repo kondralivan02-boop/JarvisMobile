@@ -29,6 +29,9 @@ auth = (base / 'OpenAiAuthManager.kt').read_text()
 start = auth.index('    fun <T> withFreshSession(')
 end = auth.index('    private fun postForm(', start)
 methods = auth[start:end]
+companion_start = auth.index('    private companion object {')
+companion_end = auth.index('\n    }', companion_start) + len('\n    }')
+companion = auth[companion_start:companion_end]
 session = (base / 'OpenAiSession.kt').read_text().split('\n', 1)[1]
 
 stubs = r'''
@@ -287,7 +290,7 @@ fun main() {
 
 with tempfile.TemporaryDirectory(prefix='jarvis-refresh-') as directory:
     work = Path(directory)
-    code = stubs + '\n' + session + '\nclass OpenAiAuthManager(private val vault: TokenVault = TokenVault()) {\n'
+    code = stubs + '\n' + session + '\nclass OpenAiAuthManager(private val vault: TokenVault = TokenVault()) {\n' + companion + '\n'
     code += methods + '\n    private fun postForm(endpoint: String, body: String) = Endpoint.response()\n'
     code += '    private fun form(vararg pairs: Pair<String, String>) = "fake-form"\n}\n' + tests
     source = work / 'RefreshTest.kt'
