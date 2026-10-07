@@ -6,7 +6,8 @@ object ActionSafetyPolicy {
 
     fun confirmationText(
         action: Action,
-        targetDescriptor: String = ""
+        targetDescriptor: String = "",
+        cameraCaptureAuthorized: Boolean = false
     ): String? {
         return when (action) {
             is Action.CallContact ->
@@ -19,16 +20,16 @@ object ActionSafetyPolicy {
                 "Удалить уведомление: " + action.query
 
             is Action.ClickText ->
-                riskyClickDescription(action.text)
+                clickConfirmation(action.text, cameraCaptureAuthorized)
 
             is Action.ClickViewId ->
-                riskyClickDescription(action.viewId)
+                clickConfirmation(action.viewId, cameraCaptureAuthorized)
 
             is Action.Tap ->
                 if (targetDescriptor.isBlank()) {
                     "Подтвердить нажатие по координатам на нераспознанную область"
                 } else {
-                    riskyClickDescription(targetDescriptor)
+                    clickConfirmation(targetDescriptor, cameraCaptureAuthorized)
                 }
 
             is Action.Swipe -> {
@@ -43,6 +44,30 @@ object ActionSafetyPolicy {
 
             else -> null
         }
+    }
+
+    private fun clickConfirmation(
+        label: String,
+        cameraCaptureAuthorized: Boolean
+    ): String? {
+        if (isCameraCaptureTarget(label)) {
+            return if (cameraCaptureAuthorized) {
+                null
+            } else {
+                "Подтвердить съёмку фотографии"
+            }
+        }
+        return riskyClickDescription(label)
+    }
+
+    private fun isCameraCaptureTarget(label: String): Boolean {
+        val normalized = label
+            .lowercase(Locale.ROOT)
+            .replace('_', ' ')
+            .replace('-', ' ')
+            .trim()
+
+        return CAMERA_CAPTURE_TERMS.any { normalized.contains(it) }
     }
 
     private fun riskyClickDescription(label: String): String? {
@@ -88,7 +113,10 @@ object ActionSafetyPolicy {
         "order",
         "опубликов",
         "publish",
-        "post",
+        "post"
+    )
+
+    private val CAMERA_CAPTURE_TERMS = listOf(
         "camera shutter",
         "shutter",
         "capture",

@@ -137,7 +137,10 @@ class ActionEngine(private val context: Context) {
             }
         }
 
-    fun confirmationText(action: Action): String? {
+    fun confirmationText(
+        action: Action,
+        cameraCaptureAuthorized: Boolean = false
+    ): String? {
         val target = when (action) {
             is Action.Tap ->
                 JarvisAccessibilityService.instance
@@ -165,7 +168,8 @@ class ActionEngine(private val context: Context) {
 
         return ActionSafetyPolicy.confirmationText(
             action = action,
-            targetDescriptor = target
+            targetDescriptor = target,
+            cameraCaptureAuthorized = cameraCaptureAuthorized
         )
     }
 

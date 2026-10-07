@@ -14,6 +14,11 @@ safety = (
     / "app/src/main/java/io/jarvis/mobile/agent/ActionSafetyPolicy.kt"
 ).read_text(encoding="utf-8")
 
+orchestrator = (
+    ROOT
+    / "app/src/main/java/io/jarvis/mobile/agent/AgentOrchestrator.kt"
+).read_text(encoding="utf-8")
+
 client = (
     ROOT
     / "app/src/main/java/io/jarvis/mobile/openai/OpenAiClient.kt"
@@ -25,10 +30,16 @@ def require(ok: bool, message: str) -> None:
     if not ok:
         errors.append(message)
 
-require('"camera shutter"' in safety and '"shutter"' in safety and '"capture"' in safety,
-        "Camera shutter/capture taps must require explicit confirmation")
-require('"сфотограф"' in safety and '"затвор"' in safety,
-        "Russian camera capture labels must require explicit confirmation")
+require("cameraCaptureAuthorized" in safety,
+        "Camera capture policy must receive explicit user authorization")
+require("isCameraCaptureTarget(label)" in safety,
+        "Camera shutter/capture targets must have a dedicated safety gate")
+require('"Подтвердить съёмку фотографии"' in safety,
+        "Unrequested camera capture must require confirmation")
+require("userExplicitlyRequestedPhoto(userText)" in orchestrator,
+        "Planner must derive camera authorization from the original user request")
+require("PHOTO_REQUEST_PATTERNS" in orchestrator,
+        "Explicit photo requests must be recognized independently of the planner")
 require("tapWithContext(action)" in engine,
         "Tap execution must preserve target context")
 require("Tap OK | target=" in engine,

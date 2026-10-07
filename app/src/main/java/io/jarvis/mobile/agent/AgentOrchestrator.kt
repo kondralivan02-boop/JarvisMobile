@@ -298,7 +298,11 @@ class AgentOrchestrator(
                 )
             }
 
-            val confirmation = engine.confirmationText(action)
+            val confirmation = engine.confirmationText(
+                action = action,
+                cameraCaptureAuthorized =
+                    userExplicitlyRequestedPhoto(userText)
+            )
             if (confirmation != null) {
                 results += "CONFIRMATION_REQUIRED: " + confirmation
                 return Outcome(
@@ -337,6 +341,16 @@ class AgentOrchestrator(
             openAiRequestCount =
                 openAiRequestCount
         )
+    }
+
+    private fun userExplicitlyRequestedPhoto(text: String): Boolean {
+        val normalized = text
+            .lowercase()
+            .replace('ё', 'е')
+
+        return PHOTO_REQUEST_PATTERNS.any {
+            it.containsMatchIn(normalized)
+        }
     }
 
     private fun notificationOpenVerified(
@@ -490,6 +504,11 @@ class AgentOrchestrator(
     }
 
     companion object {
+        private val PHOTO_REQUEST_PATTERNS = listOf(
+            Regex("""\\b(сфотографируй|сфоткай|сними\\s+фото|сделай\\s+(мне\\s+)?фото|сделай\\s+снимок)\\b"""),
+            Regex("""\\b(take|make|shoot)\\s+(a\\s+)?(photo|picture)\\b""")
+        )
+
         private const val MAX_ANDROID_ACTIONS = 4
         private const val MAX_PLANNER_ROUNDS =
             MAX_ANDROID_ACTIONS + 1
