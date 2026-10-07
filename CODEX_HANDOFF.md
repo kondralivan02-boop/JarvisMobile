@@ -17,6 +17,18 @@ Read, in order:
 
 Do not switch routine stabilization work to `main` or `stabilize/first-apk`.
 
+## 2026-10-07 post-d878 device-regression checkpoint
+
+Before building, also read `CODEX_BUILD_CHECKPOINT.md`. It is the authoritative short build contract for the current branch tip.
+
+The current branch contains two device-driven fixes after d878:
+- full executed Android action history is carried into planner follow-up rounds so completed steps are not repeated;
+- app/notification launch verification polls Accessibility for up to 2.5 seconds in 120 ms intervals instead of trusting one early sample.
+
+Do not weaken `MAX_ANDROID_ACTIONS = 4`. The observed four-action stop was correct; the planner context was wrong.
+
+Do not classify the photo-negation flow as device-verified from d878. Both camera commands stopped before any shutter action because app-launch verification failed.
+
 ## 2026-10-07 pre-build stabilization package
 
 The latest code package prepared for executable verification is descended from:
@@ -65,20 +77,25 @@ After BUILD SUCCESSFUL, report the exact build HEAD and only then produce/use th
 
 Runtime stabilization on the real Samsung Galaxy A52 / Android 14 test device.
 
-The latest verified APK was built from:
+The latest device-tested APK was built from:
 
-`a61beb24a2ac3b6363df3dd4a69544d505473112`
+`d878d553ce37c11e854dde38a1badd70a4412bed`
 
 with SHA-256:
 
-`154243cb0c3b3136d39510a88a5fc0bc068b14390560d6cbdf3ccd27197963d1`
+`08feb3dde0441614eb2fd2023e21ae4ce7fb8a8e568aea48aabd11a429505f36`
 
-That APK passed the current basic device regression:
+That APK was installed on the Samsung Galaxy A52 and confirmed:
 - Accessibility connected;
-- Recents/Home/Notifications PASS;
-- flashlight on/off PASS;
-- runtime load stayed around ~94–98 MB PSS with no low-memory signal;
-- action truthfulness correctly reported named-app media cold-start failure instead of claiming playback success.
+- Notification Listener connected;
+- OwnerGate AUTHORIZED;
+- local flashlight fast path PASS;
+- runtime stayed around ~92–95 MB PSS with no low-memory signal;
+- no 429s were observed during the latest device runs.
+
+It also exposed two concrete runtime regressions that are fixed only in newer, unbuilt branch commits:
+- a multi-step Home -> Recents flow repeated Home and exhausted the four-action budget because planner follow-up rounds only carried the immediately previous result;
+- Camera launch dispatch was followed by an early UNVERIFIED_APP_OPEN because package verification sampled Accessibility too soon.
 
 Cold-start VKX playback is now deliberately deferred. Do not spend time on app-specific playback fallback unless it becomes a priority again.
 
