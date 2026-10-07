@@ -353,8 +353,11 @@ class ActionEngine(private val context: Context) {
             .putExtra(AlarmClock.EXTRA_MESSAGE, message.take(120))
             .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        require(intent.resolveActivity(context.packageManager) != null) {
+            "No alarm app can handle ACTION_SET_ALARM"
+        }
         context.startActivity(intent)
-        return String.format("Alarm set for %02d:%02d", hour, minute)
+        return String.format("Alarm setup request sent for %02d:%02d", hour, minute)
     }
 
     private fun setTimer(seconds: Int, message: String): String {
@@ -364,8 +367,11 @@ class ActionEngine(private val context: Context) {
             .putExtra(AlarmClock.EXTRA_MESSAGE, message.take(120))
             .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        require(intent.resolveActivity(context.packageManager) != null) {
+            "No alarm app can handle ACTION_SET_TIMER"
+        }
         context.startActivity(intent)
-        return "Timer started for $seconds seconds"
+        return "Timer start request sent for $seconds seconds"
     }
 
     private fun showAlarmClock(action: String, label: String): String {
