@@ -48,6 +48,7 @@ class AgentOrchestrator(
         var previousAction: Action? = null
         var openAiRequestCount = 0
         var executedActions = 0
+        val actionHistory = mutableListOf<String>()
         var hadActionFailure = false
         var explicitPhotoCapturesRemaining =
             if (userExplicitlyRequestedPhoto(userText)) 1 else 0
@@ -77,6 +78,18 @@ class AgentOrchestrator(
                     append(userText)
                     append("\nPrevious Android action result: ")
                     append(previousResult.orEmpty())
+                    if (actionHistory.isNotEmpty()) {
+                        append("\nExecuted Android action history:")
+                        actionHistory.forEachIndexed { index, entry ->
+                            append("\n")
+                            append(index + 1)
+                            append(". ")
+                            append(entry)
+                        }
+                        append(
+                            "\nDo not repeat an already completed step unless the current screen proves it failed."
+                        )
+                    }
                     append("\nThe screen has been observed again. Continue only if another action is needed.")
                     if (actionBudgetExhausted) {
                         append(
@@ -87,7 +100,12 @@ class AgentOrchestrator(
                 }
             }
 
-            val screenSummary = engine.screenSummary()
+            val screenSummary =
+                observeScreenAfterTransition(
+                    previousAction = previousAction,
+                    previousResult = previousResult,
+                    shouldContinue = shouldContinue
+                )
             val screenImage = if (
                 engine.shouldUseVision(
                     screenSummary,
@@ -521,6 +539,9 @@ class AgentOrchestrator(
                 onFailure = { "ERROR: " + (it.message ?: "unknown Android action failure") }
             )
             results += resultText
+            actionHistory +=
+                action.javaClass.simpleName + ": " +
+                    resultText.take(ACTION_HISTORY_RESULT_CHARS)
             if (execution.isFailure) {
                 hadActionFailure = true
             }
@@ -586,6 +607,71 @@ class AgentOrchestrator(
                 it.containsMatchIn(prefix)
             }
         }
+    }
+
+    private fun observeScreenAfterTransition(
+        previousAction: Action?,
+        previousResult: String?,
+        shouldContinue: () -> Boolean
+    ): String {
+        var summary = engine.screenSummary()
+
+        val pendingAppOpen =
+            previousAction is Action.OpenApp &&
+                previousResult
+                    ?.startsWith(
+                        "App launch request sent for "
+                    ) ==
+                    true
+
+        val pendingNotificationOpen =
+            previousAction is Action.OpenNotification &&
+                previousResult
+                    ?.startsWith(
+                        "Notification open request sent for "
+                    ) ==
+                    true
+
+        if (!pendingAppOpen && !pendingNotificationOpen) {
+            return summary
+        }
+
+        val deadlineNanos =
+            System.nanoTime() +
+                TRANSITION_VERIFY_TIMEOUT_MS * 1_000_000L
+
+        while (shouldContinue()) {
+            val verified =
+                when {
+                    pendingAppOpen ->
+                        appLaunchVerified(
+                            previousResult = previousResult,
+                            screenSummary = summary
+                        )
+
+                    pendingNotificationOpen ->
+                        notificationOpenVerified(
+                            previousResult = previousResult,
+                            screenSummary = summary
+                        )
+
+                    else -> true
+                }
+
+            if (
+                verified ||
+                System.nanoTime() >= deadlineNanos
+            ) {
+                return summary
+            }
+
+            Thread.sleep(
+                TRANSITION_VERIFY_POLL_MS
+            )
+            summary = engine.screenSummary()
+        }
+
+        return summary
     }
 
     private fun appLaunchVerified(
@@ -798,5 +884,8 @@ class AgentOrchestrator(
             MAX_ANDROID_ACTIONS + 1
         private const val UI_SETTLE_DELAY_MS = 300L
         private const val FAILURE_SETTLE_DELAY_MS = 180L
+        private const val ACTION_HISTORY_RESULT_CHARS = 700
+        private const val TRANSITION_VERIFY_TIMEOUT_MS = 2_500L
+        private const val TRANSITION_VERIFY_POLL_MS = 120L
     }
 }
