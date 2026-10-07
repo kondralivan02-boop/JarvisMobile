@@ -295,6 +295,11 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             pendingConfirmation = null
             processing.set(true)
             updateNotification("Выполняю подтверждённое действие…")
+            val generation = commandGeneration.incrementAndGet()
+            val commandIsActive = {
+                running &&
+                    commandGeneration.get() == generation
+            }
             Thread {
                 try {
                     val activeSession =
@@ -310,11 +315,17 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                             ownerGate.canExecuteAndroidActions(
                                 activeSession
                             )
+                    if (!commandIsActive()) {
+                        return@Thread
+                    }
                     val result = orchestrator.executeConfirmed(
                         pending,
                         allowAndroidActions =
                             allowConfirmedAction
                     )
+                    if (!commandIsActive()) {
+                        return@Thread
+                    }
                     if (result.isSuccess) {
                         speak("Подтверждено")
                     } else {
@@ -427,6 +438,9 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 val fresh = current
 
                 if (localMatch != null) {
+                    if (!commandIsActive()) {
+                        return@Thread
+                    }
                     val execution =
                         orchestrator.executeConfirmed(
                             localMatch.action,
@@ -479,7 +493,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                     userText = command,
                     conversation = history,
                     allowAndroidActions =
-                        ownerGate.canExecuteAndroidActions(fresh)
+                        ownerGate.canExecuteAndroidActions(fresh),
+                    shouldContinue = commandIsActive
                 )
 
                 if (!commandIsActive()) {
