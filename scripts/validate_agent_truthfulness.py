@@ -18,8 +18,12 @@ require('val plannedReply = root.optString("reply", "")' in orch,
         "Planner reply must be separated from verified execution state")
 require('val previousFailed =' in orch and 'startsWith("ERROR:")' in orch,
         "Failed Android execution must be detected before final reply")
-require('finalReply = if (previousFailed)' in orch,
-        "Failure state must override planner wording")
+final_reply = orch[orch.find("finalReply = when {"):orch.find("return Outcome(", orch.find("finalReply = when {"))]
+require(
+    "previousFailed ->" in final_reply
+    and final_reply.find("previousFailed ->") < final_reply.find("plannedReply.ifBlank"),
+    "Failure state must override planner wording",
+)
 require('"Не удалось выполнить действие"' in orch,
         "Failure path must return an explicit failure reply")
 require('reply = ""' in orch and 'pendingConfirmation = action' in orch,
