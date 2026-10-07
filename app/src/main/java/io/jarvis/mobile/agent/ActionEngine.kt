@@ -19,7 +19,6 @@ import android.net.Uri
 import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.provider.Settings
-import android.view.KeyEvent
 import io.jarvis.mobile.accessibility.JarvisAccessibilityService
 import io.jarvis.mobile.contacts.ContactResolver
 import io.jarvis.mobile.notifications.JarvisNotificationListenerService
@@ -281,7 +280,7 @@ class ActionEngine(private val context: Context) {
             ?: error("Cannot launch: $name")
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(launch)
-        return "Opened ${match.loadLabel(pm)}"
+        return "App launch request sent for ${match.activityInfo.packageName} | label=${match.loadLabel(pm)}"
     }
 
     private fun appNameMatches(
