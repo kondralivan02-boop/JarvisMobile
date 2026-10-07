@@ -164,6 +164,45 @@ class AgentOrchestrator(
                         ?.startsWith("ERROR:") ==
                         true
 
+                val appOpenNeedsVerification =
+                    previousAction is Action.OpenApp &&
+                        previousResult
+                            ?.startsWith(
+                                "App launch request sent for "
+                            ) ==
+                            true
+
+                if (
+                    appOpenNeedsVerification &&
+                    !appLaunchVerified(
+                        previousResult = previousResult,
+                        screenSummary = screenSummary
+                    )
+                ) {
+                    results +=
+                        "UNVERIFIED_APP_OPEN: " +
+                            if (screenSummary.isBlank()) {
+                                "accessibility unavailable"
+                            } else {
+                                "target package not observed"
+                            }
+
+                    return Outcome(
+                        reply =
+                            if (screenSummary.isBlank()) {
+                                "Запрос на запуск приложения отправлен, " +
+                                    "но проверить открытие не удалось: " +
+                                    "Accessibility недоступен."
+                            } else {
+                                "Запрос на запуск приложения отправлен, " +
+                                    "но целевой экран не подтверждён."
+                            },
+                        results = results,
+                        openAiRequestCount =
+                            openAiRequestCount
+                    )
+                }
+
                 val notificationOpenNeedsVerification =
                     previousAction is Action.OpenNotification &&
                         previousResult
@@ -268,7 +307,8 @@ class AgentOrchestrator(
                 isRedundantOpenApp(
                     action = action,
                     previousAction = previousAction,
-                    previousResult = previousResult
+                    previousResult = previousResult,
+                    screenSummary = screenSummary
                 )
             ) {
                 val skipped =
@@ -393,6 +433,32 @@ class AgentOrchestrator(
         }
     }
 
+    private fun appLaunchVerified(
+        previousResult: String?,
+        screenSummary: String
+    ): Boolean {
+        val prefix = "App launch request sent for "
+        val packageName =
+            previousResult
+                ?.takeIf { it.startsWith(prefix) }
+                ?.removePrefix(prefix)
+                ?.substringBefore(" |")
+                ?.trim()
+                .orEmpty()
+
+        if (
+            packageName.isBlank() ||
+            screenSummary.isBlank()
+        ) {
+            return false
+        }
+
+        return screenSummary.contains(
+            "pkg=" + packageName,
+            ignoreCase = true
+        )
+    }
+
     private fun notificationOpenVerified(
         previousResult: String?,
         screenSummary: String
@@ -452,7 +518,8 @@ class AgentOrchestrator(
     private fun isRedundantOpenApp(
         action: Action,
         previousAction: Action?,
-        previousResult: String?
+        previousResult: String?,
+        screenSummary: String
     ): Boolean {
         if (action !is Action.OpenApp) return false
         val previous =
@@ -468,8 +535,12 @@ class AgentOrchestrator(
         }
 
         return previousResult
-            ?.startsWith("Opened ") ==
-            true
+            ?.startsWith("App launch request sent for ") ==
+            true &&
+            appLaunchVerified(
+                previousResult = previousResult,
+                screenSummary = screenSummary
+            )
     }
 
     private fun shouldRetryWithoutVision(
