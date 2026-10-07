@@ -11,7 +11,10 @@ import java.net.URLEncoder
 import java.util.UUID
 
 class OpenAiAuthManager(private val context: Context) {
-    private companion object { const val EXPIRY_SAFETY_SECONDS = 60L }
+    private companion object {
+        const val EXPIRY_SAFETY_SECONDS = 60L
+        val REFRESH_LOCK = Any()
+    }
     private val vault = TokenVault(context)
     private val hostPrefs = context.getSharedPreferences("jarvis_openai_host", Context.MODE_PRIVATE)
 
@@ -160,7 +163,7 @@ class OpenAiAuthManager(private val context: Context) {
         current
     }
 
-    fun refresh(session: OpenAiSession): OpenAiSession = synchronized(TokenVault.SESSION_LOCK) {
+    fun refresh(session: OpenAiSession): OpenAiSession = synchronized(REFRESH_LOCK) {
         val current = currentSession(session)
         if (current.accessToken != session.accessToken &&
             current.expiresAtEpochSeconds > System.currentTimeMillis() / 1000L + EXPIRY_SAFETY_SECONDS) {
