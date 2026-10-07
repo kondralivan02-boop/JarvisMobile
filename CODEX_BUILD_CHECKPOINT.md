@@ -4,7 +4,7 @@ Status: READY_FOR_EXECUTABLE_VERIFICATION
 
 Branch: `feature/runtime-self-test`
 
-Expected branch HEAD before Codex starts: `2feb0422ba172b7e00271974fe45920e5c483ea4`
+Expected branch HEAD before Codex starts: `750f85ccecd9a8ca9672b377715de2da0c0334e3`
 
 Last device-tested APK build:
 `d878d553ce37c11e854dde38a1badd70a4412bed`
