@@ -217,6 +217,12 @@ class AgentOrchestrator(
                             "Запрос на запуск таймера отправлен Android. " +
                                 "Запуск пока не подтвержден."
 
+                        previousResult?.startsWith(
+                            "Call request sent to "
+                        ) == true ->
+                            "Запрос на звонок передан приложению телефона. " +
+                                "Состояние вызова пока не подтверждено."
+
                         else -> null
                     }
 
