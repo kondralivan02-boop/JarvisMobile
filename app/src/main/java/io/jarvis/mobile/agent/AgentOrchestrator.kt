@@ -203,10 +203,32 @@ class AgentOrchestrator(
                     )
                 }
 
-                finalReply = if (previousFailed) {
-                    "Не удалось выполнить действие"
-                } else {
-                    plannedReply.ifBlank { "Готово" }
+                val dispatchOnlyReply =
+                    when {
+                        previousResult?.startsWith(
+                            "Alarm setup request sent for "
+                        ) == true ->
+                            "Запрос на установку будильника отправлен Android. " +
+                                "Создание пока не подтверждено."
+
+                        previousResult?.startsWith(
+                            "Timer start request sent for "
+                        ) == true ->
+                            "Запрос на запуск таймера отправлен Android. " +
+                                "Запуск пока не подтвержден."
+
+                        else -> null
+                    }
+
+                finalReply = when {
+                    previousFailed ->
+                        "Не удалось выполнить действие"
+
+                    dispatchOnlyReply != null ->
+                        dispatchOnlyReply
+
+                    else ->
+                        plannedReply.ifBlank { "Готово" }
                 }
 
                 return Outcome(
