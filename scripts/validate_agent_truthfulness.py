@@ -59,6 +59,13 @@ require(
     "Coordinate taps and swipes must wait for Android gesture completion before reporting success",
 )
 
+require(
+    "Open request sent for $label" in engine
+    and "Open request sent for notification access settings" in engine
+    and "Open request sent for calendar" in engine
+    and "Calendar event editor request sent for " in engine,
+    "External screen intents must report dispatch instead of unverified opened state",
+)
 if errors:
     print("AGENT TRUTHFULNESS CONTRACT: FAIL")
     for item in errors:
