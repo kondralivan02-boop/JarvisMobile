@@ -13,6 +13,7 @@ import android.os.HandlerThread
 import android.media.AudioManager
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.media.MediaMetadata
 import android.os.Build
 import android.net.Uri
 import android.provider.AlarmClock
@@ -91,8 +92,8 @@ class ActionEngine(private val context: Context) {
             is Action.CreateCalendarEvent -> createCalendarEvent(action)
             is Action.MediaPlayApp -> playMediaApp(action.appName)
             Action.MediaPlayPause -> mediaPlayPause()
-            Action.MediaNext -> mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT, "Media next")
-            Action.MediaPrevious -> mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS, "Media previous")
+            Action.MediaNext -> mediaSkip(next = true)
+            Action.MediaPrevious -> mediaSkip(next = false)
             is Action.ComposeSmsContact -> composeSmsContact(action.name, action.text)
             is Action.ComposeSmsNumber -> composeSmsNumber(action.number, action.text)
             is Action.CallContact -> callContact(action.name)
@@ -557,13 +558,38 @@ class ActionEngine(private val context: Context) {
         )
     }
 
-    private fun mediaKey(keyCode: Int, label: String): String {
-        val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
-        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
-        return "$label OK"
+    private fun mediaSkip(next: Boolean): String {
+        val sessionManager = context.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
+        val listenerComponent = ComponentName(context, JarvisNotificationListenerService::class.java)
+        fun controllers() = runCatching { sessionManager.getActiveSessions(listenerComponent) }
+            .getOrElse { error("Notification access is required for verified media control") }
+        val all = controllers()
+        val target = all.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
+            ?: all.firstOrNull() ?: error("No active media session available")
+        val packageName = target.packageName
+        val beforeId = target.metadata?.getString(MediaMetadata.METADATA_KEY_MEDIA_ID)
+        val beforeTitle = target.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
+        val beforePosition = target.playbackState?.position ?: -1L
+        if (next) target.transportControls.skipToNext() else target.transportControls.skipToPrevious()
+        val deadline = System.currentTimeMillis() + MEDIA_SKIP_VERIFY_TIMEOUT_MS
+        while (System.currentTimeMillis() < deadline) {
+            Thread.sleep(MEDIA_SESSION_POLL_MS)
+            val current = controllers().firstOrNull { it.packageName == packageName } ?: continue
+            val currentId = current.metadata?.getString(MediaMetadata.METADATA_KEY_MEDIA_ID)
+            val currentTitle = current.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
+            val currentPosition = current.playbackState?.position ?: -1L
+            val metadataChanged = (beforeId != null && currentId != beforeId) ||
+                (beforeTitle != null && currentTitle != beforeTitle)
+            val positionReset = !next && beforePosition >= MEDIA_PREVIOUS_RESET_MIN_POSITION_MS &&
+                currentPosition in 0 until beforePosition
+            if (metadataChanged || positionReset) {
+                return if (next) "Media next confirmed in $packageName"
+                else "Media previous confirmed in $packageName"
+            }
+        }
+        val direction = if (next) "next" else "previous"
+        error("Media $direction was not confirmed in $packageName")
     }
-
     private fun composeSmsContact(name: String, text: String): String {
         val contact = contactResolver.resolveUniquePhone(name)
         val result = composeSmsNumber(contact.number, text)
@@ -608,6 +634,8 @@ class ActionEngine(private val context: Context) {
         private const val MEDIA_SESSION_START_TIMEOUT_MS = 2_500L
         private const val MEDIA_PLAY_VERIFY_TIMEOUT_MS = 1_500L
         private const val MEDIA_SESSION_POLL_MS = 120L
+        private const val MEDIA_SKIP_VERIFY_TIMEOUT_MS = 1_800L
+        private const val MEDIA_PREVIOUS_RESET_MIN_POSITION_MS = 3_000L
         private const val TORCH_VERIFY_TIMEOUT_MS = 1_500L
     }
 
