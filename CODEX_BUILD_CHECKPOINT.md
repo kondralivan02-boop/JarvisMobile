@@ -4,22 +4,36 @@ Status: READY_FOR_EXECUTABLE_VERIFICATION
 
 Branch: `feature/runtime-self-test`
 
-Prepared code ancestor: `5ca268aec38ac7947a9b48a1b8d583d3f872f1ce`
+Last device-tested APK build:
+`d878d553ce37c11e854dde38a1badd70a4412bed`
 
-The branch tip also contains documentation-only handoff/state updates after that code ancestor. Build the latest branch tip after `git pull --ff-only`.
+Last device-tested APK SHA-256:
+`08feb3dde0441614eb2fd2023e21ae4ce7fb8a8e568aea48aabd11a429505f36`
+
+The current branch tip contains two post-device-regression fixes that are intentionally **not yet built**:
+
+1. carry executed Android action history across planner rounds so completed steps are not repeated until the four-action budget is wasted;
+2. poll Accessibility for a bounded 2.5 s transition window after app/notification launch instead of judging success from one early screen sample.
+
+These fixes were motivated by real Samsung Galaxy A52 tests on d878:
+- `вернись на главный экран и открой последнее приложение` executed Home -> Recents -> Tap -> Home and exhausted the action budget;
+- both camera commands stopped at `UNVERIFIED_APP_OPEN` immediately after Camera launch dispatch.
+
+Do not classify photo negation or single-shot capture as device-verified from those camera runs because the chain never reached the shutter.
 
 ## Required first pass
 
 ```bash
 git switch feature/runtime-self-test
 git pull --ff-only
+git rev-parse HEAD
 git diff --check
 bash scripts/build_runtime_self_test.sh
 ```
 
-Do not skip validators or JVM refresh tests.
+Do not skip validators or JVM refresh tests. Do not weaken `MAX_ANDROID_ACTIONS = 4` to make the failing multi-step test appear successful.
 
-If anything fails, fix only the first concrete validator/compiler/Gradle error, rerun the same entry point, and continue until either BUILD SUCCESSFUL or one evidenced blocker remains.
+If anything fails, fix only the first concrete validator/compiler/Gradle defect, commit it to `feature/runtime-self-test`, and rerun the same build entrypoint.
 
 ## Required report
 
@@ -35,4 +49,4 @@ APKSIGNER: <actual result or NOT RUN>
 FIRST FAILURE: <exact concise error if failed>
 ```
 
-Do not claim TESTED, BUILT, or DEVICE_VERIFIED without the corresponding evidence.
+After BUILD SUCCESSFUL, stop. Do not add unrelated features. Device verification is a separate step.
