@@ -287,3 +287,9 @@ if checks:
     raise SystemExit(1)
 
 print("Security contract OK")
+require(
+    'targetDescriptor.ifBlank { action.text }' in safety
+    and 'targetDescriptor.ifBlank { action.viewId }' in safety,
+    "Semantic click confirmation must evaluate observed target context",
+)
+
