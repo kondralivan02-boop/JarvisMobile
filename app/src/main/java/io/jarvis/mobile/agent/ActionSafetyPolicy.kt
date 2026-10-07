@@ -88,6 +88,15 @@ object ActionSafetyPolicy {
         "order",
         "опубликов",
         "publish",
-        "post"
+        "post",
+        "camera shutter",
+        "shutter",
+        "capture",
+        "take photo",
+        "take picture",
+        "снять фото",
+        "сделать фото",
+        "сфотограф",
+        "затвор"
     )
 }
