@@ -287,6 +287,11 @@ require(
     and 'targetDescriptor.ifBlank { action.viewId }' in safety,
     "Semantic click confirmation must evaluate observed target context",
 )
+require(
+    "describeText(action.text)" in engine
+    and "describeViewId(action.viewId)" in engine,
+    "Semantic click safety must resolve observed Accessibility target context before confirmation",
+)
 
 if checks:
     print("\n".join(checks), file=sys.stderr)
