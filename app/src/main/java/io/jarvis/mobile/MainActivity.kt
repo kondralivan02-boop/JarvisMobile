@@ -629,18 +629,31 @@ class MainActivity : Activity() {
             }
 
             pendingConfirmation = null
+            val generation = commandGeneration.incrementAndGet()
+            val commandIsActive = {
+                commandGeneration.get() == generation
+            }
             Thread {
                 try {
+                    if (!commandIsActive()) {
+                        return@Thread
+                    }
                     orchestrator.executeConfirmed(
                         pending,
                         allowAndroidActions =
                             ownerGate.canExecuteAndroidActions(s)
                     )
                         .onSuccess { result ->
+                            if (!commandIsActive()) {
+                                return@onSuccess
+                            }
                             append("ACTION: " + result)
                             voice.speak("Подтверждено")
                         }
                         .onFailure { error ->
+                            if (!commandIsActive()) {
+                                return@onFailure
+                            }
                             append(
                                 "ACTION ERROR: " +
                                     (error.message ?: "unknown")
@@ -715,6 +728,10 @@ class MainActivity : Activity() {
                             "Не удалось выполнить действие"
                         }
                     )
+
+                    if (!commandIsActive()) {
+                        return@Thread
+                    }
 
                     OpenAiCommandMetrics.record(
                         requestCount = 0,
@@ -1086,6 +1103,8 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        commandGeneration.incrementAndGet()
+        attachmentGeneration.incrementAndGet()
         voice.destroy()
         super.onDestroy()
     }
