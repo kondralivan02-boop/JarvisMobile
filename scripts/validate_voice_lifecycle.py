@@ -60,6 +60,7 @@ for name, sink in [('VoiceController', 'onText(text)'),
             f'{name}: serialize TTS and recognizer lifecycle work on the main thread')
 
 main = (root / 'app/src/main/java/io/jarvis/mobile/MainActivity.kt').read_text()
+service = (root / 'app/src/main/java/io/jarvis/mobile/voice/VoiceForegroundService.kt').read_text()
 require('append("VOICE: $status")' not in main, 'Voice status must not append conversation messages')
 require("commandGeneration" in service and "commandIsActive" in service
         and "shouldContinue = commandIsActive" in service,
