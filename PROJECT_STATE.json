@@ -126,7 +126,12 @@
       "clearable": false
     },
     "codex_completion_dismiss_preflight": "PASS_refused_before_confirmation_as_non_clearable",
-    "notification_vk_music_dismiss": "PASS_confirmation_then_verified_dismissal"
+    "notification_vk_music_dismiss": "PASS_confirmation_then_verified_dismissal",
+    "camera_flow_a61beb24": {
+      "duplicate_open_suppressed": true,
+      "photo_taken_before_later_confirmation": true,
+      "interpretation": "The first successful Tap took the photo. A later extra raw tap triggered confirmation, so the remaining bug is an unnecessary post-capture planner action, not failure to take the photo."
+    }
   },
   "latest_runtime_changes": {
     "shared_agent_execution_gate": true,
@@ -157,13 +162,17 @@
     "notification_extended_text_matching": true,
     "notification_removed_callback_tracking": true,
     "notification_repost_detection": true,
-    "same_key_repost_detection": true
+    "same_key_repost_detection": true,
+    "tap_result_target_context": true,
+    "camera_single_shot_stop_instruction": true,
+    "camera_flow_validator": true
   },
   "next_steps": [
-    "Treat notification listener read/open/dismiss contract as device-confirmed for both clearable and non-clearable cases on a61beb24",
-    "Retest camera multi-step flow on a61beb24 and confirm duplicate OpenApp suppression",
-    "Then build the newer notification repost-detection branch and test Mi Fitness repost semantics",
-    "Continue SMS compose, calls with confirmation, Screen Vision and multi-step stress after notification/camera closure"
+    "Build current feature/runtime-self-test HEAD",
+    "Install resulting APK and confirm build=<exact SHA>",
+    "Retest 'Открой камеру и сделай снимок'",
+    "Expected: one OpenApp, one shutter tap with target context, no second tap and no spurious confirmation after the photo",
+    "Then continue notification repost semantics, SMS compose, calls with confirmation, Screen Vision and stress"
   ],
   "critical_warnings": [
     "Current HEAD is not yet build-verified",
@@ -172,5 +181,5 @@
     "Do not use GitHub Actions as the current build path"
   ],
   "last_updated": "2026-10-07",
-  "state_based_on_head_before_this_state_commit": "51a23671eace5a97633e04e870215d328e5d927b"
+  "state_based_on_head_before_this_state_commit": "318b5f54e4d8ee6bd2d475c07fa7188dade1107f"
 }
