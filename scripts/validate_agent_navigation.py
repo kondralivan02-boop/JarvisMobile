@@ -39,6 +39,18 @@ require(
     orch.find("pendingAppOpenVerification") < orch.find("val obj = actions.optJSONObject(0)"),
     "App launch verification gate must run before parsing/executing the next action",
 )
+
+require(
+    "pendingNotificationOpenVerification" in orch
+    and orch.find("pendingNotificationOpenVerification") < orch.find("if (actions.length() > 1)"),
+    "Notification opens must be verified before a follow-up Android action",
+)
+require(
+    "SCREEN_SUMMARY_PACKAGE_PATTERN" in orch
+    and "screenSummaryPackageNames(" in orch
+    and 'screenSummary.contains(' not in orch,
+    "App and notification verification must compare parsed package tokens, not substrings",
+)
 if errors:
     print("AGENT NAVIGATION CONTRACT: FAIL")
     for item in errors:
