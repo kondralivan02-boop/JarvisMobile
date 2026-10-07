@@ -48,6 +48,13 @@ Avoid unrelated feature expansion while a known runtime regression is open.
 Static PASS is never equivalent to successful Android compilation or a successful device action.
 A dispatched Android/media event is not proof that target state changed.
 
+## Real-device preflight
+
+- Before every Samsung Galaxy A52 runtime/regression test, explicitly remind the user to enable `JarvisAccessibilityService`.
+- Treat Accessibility as a mandatory preflight for any test whose truthfulness depends on observed screen/package state.
+- If Self-Test reports `NOT_CONFIGURED`, do not interpret Home/Recents, Camera, notification-open, semantic click, or other Accessibility-dependent results until the service is re-enabled.
+- Repeat this reminder after every APK update/reinstall because Android/Samsung may leave the sideloaded app's Accessibility service disabled.
+
 ## Build and verification
 
 For a prepared Linux/Codex environment:
