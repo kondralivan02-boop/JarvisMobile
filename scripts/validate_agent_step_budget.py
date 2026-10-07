@@ -28,6 +28,14 @@ require("No more Android actions may be executed for this command" in orch,
 require("maximum planner rounds reached" in orch,
         "Planner round fallback must remain bounded")
 
+require(
+    "val actionHistory = mutableListOf<String>()" in orch
+    and "Executed Android action history:" in orch
+    and "Do not repeat an already completed step" in orch
+    and "actionHistory +=" in orch,
+    "Planner follow-up rounds must include executed Android action history to avoid repeating completed steps",
+)
+
 if errors:
     print("AGENT STEP BUDGET CONTRACT: FAIL")
     for item in errors:
