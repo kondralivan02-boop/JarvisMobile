@@ -8,6 +8,7 @@ import android.graphics.pdf.PdfRenderer
 import android.provider.OpenableColumns
 import android.util.Base64
 import java.io.ByteArrayOutputStream
+import kotlin.math.sqrt
 
 class AttachmentReader(private val context: Context) {
 
@@ -245,7 +246,16 @@ class AttachmentReader(private val context: Context) {
                             1.0,
                             MAX_PDF_PAGE_WIDTH
                                 .toDouble() /
-                                page.width.toDouble()
+                                page.width.toDouble(),
+                            MAX_PDF_PAGE_HEIGHT.toDouble() /
+                                page.height.toDouble(),
+                            sqrt(
+                                MAX_PDF_PAGE_PIXELS.toDouble() /
+                                    (
+                                        page.width.toDouble() *
+                                            page.height.toDouble()
+                                        )
+                            )
                         )
 
                         val width = (
@@ -395,6 +405,9 @@ class AttachmentReader(private val context: Context) {
         private const val JPEG_QUALITY = 85
         private const val MAX_PDF_PAGES = 4
         private const val MAX_PDF_PAGE_WIDTH = 1400
+        private const val MAX_PDF_PAGE_HEIGHT = 2000
+        private const val MAX_PDF_PAGE_PIXELS =
+            2_800_000
         private const val PDF_JPEG_QUALITY = 80
         private const val MAX_PDF_TOTAL_BYTES =
             8 * 1024 * 1024

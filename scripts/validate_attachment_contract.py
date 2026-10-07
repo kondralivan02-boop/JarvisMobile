@@ -63,6 +63,23 @@ require(
     "PDF rendered payload size bound is missing",
 )
 require(
+    "MAX_PDF_PAGE_HEIGHT" in reader,
+    "PDF rendered page height bound is missing",
+)
+require(
+    "MAX_PDF_PAGE_PIXELS" in reader,
+    "PDF rendered bitmap pixel-count bound is missing",
+)
+require(
+    "MAX_PDF_PAGE_HEIGHT.toDouble() /" in reader,
+    "PDF render scale must account for page height",
+)
+require(
+    "MAX_PDF_PAGE_PIXELS.toDouble() /" in reader and
+    "sqrt(" in reader,
+    "PDF render scale must account for bitmap pixel count",
+)
+require(
     "PdfRenderer" in reader,
     "PDFs must be rendered locally instead of granting broad file access",
 )
