@@ -74,8 +74,14 @@ require(
     "Automatic typing by view ID must reject password fields",
 )
 require(
-    "engine.confirmationText(action)" in orchestrator,
+    "engine.confirmationText(" in orchestrator
+    and "action = action" in orchestrator,
     "AgentOrchestrator must use engine-level confirmation policy",
+)
+require(
+    "cameraCaptureAuthorized =" in orchestrator
+    and "userExplicitlyRequestedPhoto(userText)" in orchestrator,
+    "Camera capture authorization must come from the original user request",
 )
 require(
     "Contact has multiple phone numbers" in contact_resolver
