@@ -284,6 +284,46 @@ class AgentOrchestrator(
                 )
             }
 
+            val pendingAppOpenVerification =
+                previousAction is Action.OpenApp &&
+                    previousResult
+                        ?.startsWith(
+                            "App launch request sent for "
+                        ) ==
+                        true
+
+            if (
+                pendingAppOpenVerification &&
+                !appLaunchVerified(
+                    previousResult = previousResult,
+                    screenSummary = screenSummary
+                )
+            ) {
+                results +=
+                    "UNVERIFIED_APP_OPEN: " +
+                        if (screenSummary.isBlank()) {
+                            "accessibility unavailable"
+                        } else {
+                            "target package not observed before next action"
+                        }
+
+                return Outcome(
+                    reply =
+                        if (screenSummary.isBlank()) {
+                            "Запрос на запуск приложения отправлен, " +
+                                "но продолжить управление нельзя: " +
+                                "Accessibility недоступен."
+                        } else {
+                            "Запрос на запуск приложения отправлен, " +
+                                "но целевой экран не подтверждён. " +
+                                "Следующее действие не выполнено."
+                        },
+                    results = results,
+                    openAiRequestCount =
+                        openAiRequestCount
+                )
+            }
+
             if (actions.length() > 1) {
                 results += "MODEL_WARNING: only the first action was accepted"
             }
