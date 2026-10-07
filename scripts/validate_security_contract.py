@@ -283,8 +283,8 @@ require(
 )
 
 require(
-    'targetDescriptor.ifBlank { action.text }' in safety
-    and 'targetDescriptor.ifBlank { action.viewId }' in safety,
+    'targetDescriptor.ifBlank { action.text }' in policy
+    and 'targetDescriptor.ifBlank { action.viewId }' in policy,
     "Semantic click confirmation must evaluate observed target context",
 )
 require(
