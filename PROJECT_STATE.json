@@ -30,18 +30,26 @@
     "runtime_build_entrypoint": "scripts/build_runtime_self_test.sh"
   },
   "build_status": {
-    "current_head_gradle_verified": false,
-    "current_head_apk_produced": false,
+    "current_head_gradle_verified": true,
+    "current_head_apk_produced": true,
     "github_actions_is_current_build_path": false,
     "github_actions_blocker": "runner allocation/account limitation; failed probe had runner_id=0 and no steps",
     "preferred_build_path": "Codex/remote Android environment",
-    "last_known_owner_bound_apk_commit": "d878d553ce37c11e854dde38a1badd70a4412bed",
-    "last_known_owner_bound_apk_sha256": "08feb3dde0441614eb2fd2023e21ae4ce7fb8a8e568aea48aabd11a429505f36",
-    "last_verified_runtime_head": "d878d553ce37c11e854dde38a1badd70a4412bed",
-    "last_verified_runtime_apk_sha256": "08feb3dde0441614eb2fd2023e21ae4ce7fb8a8e568aea48aabd11a429505f36",
-    "last_verified_runtime_apk_size_bytes": 1106301,
+    "last_known_owner_bound_apk_commit": "d7421e8e1bcdb8d084e6bc13cff4343ea33e9435",
+    "last_known_owner_bound_apk_sha256": "09e6a0128c5992b62ea39912772a7a4bca6b51de5d297f2ec44a0be8bd601bde",
+    "last_verified_runtime_head": "d7421e8e1bcdb8d084e6bc13cff4343ea33e9435",
+    "last_verified_runtime_apk_sha256": "09e6a0128c5992b62ea39912772a7a4bca6b51de5d297f2ec44a0be8bd601bde",
+    "last_verified_runtime_apk_size_bytes": 1230072,
     "last_apksigner": "PASS_v2_one_signer",
-    "last_build_first_failure": "validate_agent_truthfulness.py:73 NameError orchestrator; validator/JVM harness only, fixed before successful d878 build"
+    "last_build_first_failure": "NONE",
+    "last_build_validators": "17/17 PASS",
+    "last_build_jvm_refresh_tests": "23/23 PASS",
+    "last_build_gradle": "BUILD SUCCESSFUL",
+    "artifact_branch": "artifact/d7421e8",
+    "artifact_commit": "70090dc5060a8537d0d58e7eac336b598576d457",
+    "artifact_filename": "JarvisMobile-d7421e8.apk",
+    "release_created": false,
+    "release_blocker": "gh token invalid in Codex environment"
   },
   "contracts": {
     "action_classes": 43,
@@ -161,7 +169,8 @@
       "openai_requests": 2,
       "interpretation": "Camera action chain stops at app-launch verification. Photo-negation and single-shot behavior are not considered device-verified on d878 because the flow never reached the shutter."
     },
-    "voice_stop_cancellation": "NOT_DEVICE_VERIFIED_YET"
+    "voice_stop_cancellation": "NOT_DEVICE_VERIFIED_YET",
+    "d7421e8_device_status": "NOT_DEVICE_VERIFIED_YET"
   },
   "latest_runtime_changes": {
     "shared_agent_execution_gate": true,
@@ -217,14 +226,12 @@
     "transition_verify_poll_ms": 120
   },
   "next_steps": [
-    "In Codex/remote Android environment, pull latest feature/runtime-self-test HEAD and run git diff --check.",
-    "Run bash scripts/build_runtime_self_test.sh without skipping validators or JVM refresh tests.",
-    "Fix only concrete validator/compiler/Gradle failures and rerun the same build entrypoint.",
-    "After BUILD SUCCESSFUL, report exact HEAD, all validator results, JVM refresh result, Gradle result, APK path/size/SHA-256 and apksigner result.",
-    "Install the exact resulting APK on the Samsung Galaxy A52.",
-    "Re-test: 'вернись на главный экран и открой последнее приложение' and confirm no repeated Home after successful Recents/Tap flow.",
-    "Re-test both camera commands: 'открой камеру но не делай фото' and 'открой камеру и сделай снимок'; only then judge negation/single-shot behavior.",
-    "Run Voice Stop cancellation: start Voice mode, issue an OpenAI command, press notification action 'Остановить' while processing, then verify no late Android action, speech, history publication, Voice mode running=false, agent_busy=false."
+    "Download/install JarvisMobile-d7421e8.apk from artifact/d7421e8 on the Samsung Galaxy A52.",
+    "Confirm installed build identity begins d7421e8 and run Self-Test.",
+    "Re-test: 'вернись на главный экран и открой последнее приложение' and verify completed steps are not repeated.",
+    "Re-test: 'открой камеру но не делай фото' and verify no shutter action occurs.",
+    "Re-test: 'открой камеру и сделай снимок' and verify Camera launch is observed and exactly one photo is taken.",
+    "Run Voice Stop cancellation and verify no late Android action/TTS/history publication after Stop."
   ],
   "critical_warnings": [
     "Current branch HEAD contains post-d878 fixes and is not yet build-verified.",
