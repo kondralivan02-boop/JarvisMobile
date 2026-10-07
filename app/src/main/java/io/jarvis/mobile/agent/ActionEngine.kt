@@ -401,7 +401,14 @@ class ActionEngine(private val context: Context) {
         val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
         val target = ((max * clamped) / 100.0).toInt().coerceIn(0, max)
         audio.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
-        return "Media volume $clamped%"
+        val actual = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+        if (actual != target) {
+            error("Media volume change was not confirmed (target=$target actual=$actual)")
+        }
+        val actualPercent =
+            if (max == 0) 0
+            else ((actual * 100.0) / max).toInt()
+        return "Media volume ${actualPercent}% confirmed"
     }
 
     private fun playMediaApp(name: String): String {
