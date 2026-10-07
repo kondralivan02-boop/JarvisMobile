@@ -92,6 +92,13 @@ require(
     "One-shot attachment state must be cleared after send",
 )
 
+require("attachmentGeneration" in activity
+        and "attachmentGeneration.get()" in activity,
+        "Attachment loads must be generation-bound so stale readers cannot overwrite a newer selection")
+require("PdfRenderer(descriptor)" in reader
+        and "descriptor.close()" in reader
+        and "catch (error: Throwable)" in reader,
+        "PDF descriptor must close if PdfRenderer construction fails")
 if errors:
     print("\n".join(errors), file=sys.stderr)
     raise SystemExit(1)
