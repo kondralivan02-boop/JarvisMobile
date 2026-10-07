@@ -30,8 +30,8 @@
     "runtime_build_entrypoint": "scripts/build_runtime_self_test.sh"
   },
   "build_status": {
-    "current_head_gradle_verified": true,
-    "current_head_apk_produced": true,
+    "current_head_gradle_verified": false,
+    "current_head_apk_produced": false,
     "github_actions_is_current_build_path": false,
     "github_actions_blocker": "runner allocation/account limitation; failed probe had runner_id=0 and no steps",
     "preferred_build_path": "Codex/remote Android environment",
@@ -49,7 +49,8 @@
     "artifact_commit": "70090dc5060a8537d0d58e7eac336b598576d457",
     "artifact_filename": "JarvisMobile-d7421e8.apk",
     "release_created": false,
-    "release_blocker": "gh token invalid in Codex environment"
+    "release_blocker": "gh token invalid in Codex environment",
+    "unbuilt_code_head": "a456b35f18708fc49a9d25baecc1abc351510ab0"
   },
   "contracts": {
     "action_classes": 43,
@@ -81,19 +82,27 @@
     "phone_wide_lag_after_jarvis_activity": "NOT_REPRODUCED_IN_LATEST_BASIC_REGRESSION",
     "dns_api_openai_failure_observed": true,
     "latest_runtime_self_test": {
-      "accessibility": "PASS",
+      "timestamp": "2026-10-07 22:31:20",
+      "build": "d7421e8e1bcdb8d084e6bc13cff4343ea33e9435",
+      "accessibility": "NOT_CONFIGURED",
       "notification_listener": "PASS",
+      "screen_capture": "BLOCKED_requires_current_MediaProjection_user_consent",
       "openai_session": "PASS",
       "owner_gate": "AUTHORIZED",
-      "openai_commands": 6,
+      "voice_success": 17,
+      "voice_errors": 15,
+      "voice_error_no_match_7": 15,
+      "voice_running": false,
+      "openai_commands": 2,
       "openai_last_requests": 2,
-      "openai_max_requests": 5,
+      "openai_max_requests": 2,
       "rate_limits_429": 0,
-      "process_pss_mb": 95,
-      "heap_used_mb": 7,
-      "system_avail_mb": 730,
+      "process_pss_mb": 84,
+      "heap_used_mb": 6,
+      "system_avail_mb": 752,
       "low_memory": false,
-      "agent_busy": false
+      "agent_busy": false,
+      "diagnostic_storage": "PASS"
     },
     "multi_step_camera_capture_with_confirmation": "PASS",
     "agent_four_round_limit": "PASS_HARD_STOP_OBSERVED",
@@ -170,7 +179,7 @@
       "interpretation": "Camera action chain stops at app-launch verification. Photo-negation and single-shot behavior are not considered device-verified on d878 because the flow never reached the shutter."
     },
     "voice_stop_cancellation": "NOT_DEVICE_VERIFIED_YET",
-    "d7421e8_device_status": "NOT_DEVICE_VERIFIED_YET"
+    "d7421e8_device_status": "INSTALLED_SELF_TEST_PASS_ACCESSIBILITY_NOT_CONFIGURED"
   },
   "latest_runtime_changes": {
     "shared_agent_execution_gate": true,
@@ -223,23 +232,26 @@
     "planner_action_history_across_rounds": true,
     "bounded_app_notification_transition_polling": true,
     "transition_verify_timeout_ms": 2500,
-    "transition_verify_poll_ms": 120
+    "transition_verify_poll_ms": 120,
+    "runtime_message_long_press_copy": true,
+    "latest_error_one_tap_copy": true
   },
   "next_steps": [
-    "Download/install JarvisMobile-d7421e8.apk from artifact/d7421e8 on the Samsung Galaxy A52.",
-    "Confirm installed build identity begins d7421e8 and run Self-Test.",
+    "Re-enable JarvisAccessibilityService on the Samsung Galaxy A52; the 2026-10-07 22:31 self-test shows NOT_CONFIGURED after the d7421e8 update.",
     "Re-test: 'вернись на главный экран и открой последнее приложение' and verify completed steps are not repeated.",
     "Re-test: 'открой камеру но не делай фото' and verify no shutter action occurs.",
     "Re-test: 'открой камеру и сделай снимок' and verify Camera launch is observed and exactly one photo is taken.",
-    "Run Voice Stop cancellation and verify no late Android action/TTS/history publication after Stop."
+    "Run Voice Stop cancellation and verify no late Android action/TTS/history publication after Stop.",
+    "Rebuild latest feature/runtime-self-test before expecting the new one-tap 'Копировать ошибку' control on device."
   ],
   "critical_warnings": [
-    "Current branch HEAD contains post-d878 fixes and is not yet build-verified.",
+    "The installed d7421e8 APK is build-verified, but the latest 2026-10-07 22:31 self-test has Accessibility NOT_CONFIGURED; Accessibility-dependent regressions are invalid until it is re-enabled.",
+    "Current branch contains unbuilt runtime-message/error-copy UI changes after d7421e8. Do not treat current HEAD as Gradle-verified until scripts/build_runtime_self_test.sh succeeds.",
     "Do not infer photo-negation PASS from d878 camera tests: both commands stopped before any shutter action because app launch verification failed.",
     "Do not weaken the four-Android-action hard cap to hide planner repetition; preserve the cap and fix planner state/context instead.",
     "Do not use GitHub Actions as the current build path.",
     "Confirmation target binding across screen changes remains an architectural follow-up."
   ],
   "last_updated": "2026-10-07",
-  "state_based_on_head_before_this_state_commit": "39daf3626235fc5106181edafc7779b961c6b1bf"
+  "state_based_on_head_before_this_state_commit": "a456b35f18708fc49a9d25baecc1abc351510ab0"
 }

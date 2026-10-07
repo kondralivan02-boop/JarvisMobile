@@ -17,6 +17,18 @@ Read, in order:
 
 Do not switch routine stabilization work to `main` or `stabilize/first-apk`.
 
+
+## 2026-10-07 current checkpoint
+
+The verified d7421e8 APK is installed on the Samsung Galaxy A52. The 22:31:20 Self-Test confirms the exact d7421e8 build, Notification Listener PASS, OpenAI session PASS, OwnerGate AUTHORIZED, no 429s, and healthy runtime load (84 MB PSS, 6 MB heap, low_memory=false, agent_busy=false). Accessibility is currently NOT_CONFIGURED, so observed-screen regressions must wait until it is re-enabled.
+
+After that verified APK, the branch gained runtime copy ergonomics:
+- runtime message bubbles can be long-pressed to copy their exact visible text;
+- an explicit `Копировать ошибку` control copies the latest ERROR/FAIL/BLOCKED/NOT_CONFIGURED/UNVERIFIED/security diagnostic;
+- the UI validator now enforces this contract.
+
+Latest code head for those changes is `a456b35f18708fc49a9d25baecc1abc351510ab0`. It is not yet Gradle/build/device verified. Build the latest branch tip before expecting the new copy control on the phone.
+
 ## 2026-10-07 post-d878 device-regression checkpoint
 
 Before building, also read `CODEX_BUILD_CHECKPOINT.md`. It is the authoritative short build contract for the current branch tip.
@@ -77,13 +89,13 @@ After BUILD SUCCESSFUL, report the exact build HEAD and only then produce/use th
 
 Runtime stabilization on the real Samsung Galaxy A52 / Android 14 test device.
 
-The latest device-tested APK was built from:
+The latest installed build-verified APK is:
 
-`d878d553ce37c11e854dde38a1badd70a4412bed`
+`d7421e8e1bcdb8d084e6bc13cff4343ea33e9435`
 
 with SHA-256:
 
-`08feb3dde0441614eb2fd2023e21ae4ce7fb8a8e568aea48aabd11a429505f36`
+`09e6a0128c5992b62ea39912772a7a4bca6b51de5d297f2ec44a0be8bd601bde`
 
 That APK was installed on the Samsung Galaxy A52 and confirmed:
 - Accessibility connected;

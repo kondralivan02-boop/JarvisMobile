@@ -1,29 +1,44 @@
 # Codex build checkpoint
 
-Status: BUILD_VERIFIED_AWAITING_DEVICE_REGRESSION
+Status: REBUILD_REQUIRED_FOR_ERROR_COPY
 
 Branch: `feature/runtime-self-test`
 
-Expected branch HEAD before Codex starts: `750f85ccecd9a8ca9672b377715de2da0c0334e3`
+Latest code head requiring executable verification:
+`a456b35f18708fc49a9d25baecc1abc351510ab0`
 
-Last device-tested APK build:
-`d878d553ce37c11e854dde38a1badd70a4412bed`
+Last build-verified/runtime APK:
+`d7421e8e1bcdb8d084e6bc13cff4343ea33e9435`
 
-Last device-tested APK SHA-256:
-`08feb3dde0441614eb2fd2023e21ae4ce7fb8a8e568aea48aabd11a429505f36`
+Last verified APK SHA-256:
+`09e6a0128c5992b62ea39912772a7a4bca6b51de5d297f2ec44a0be8bd601bde`
 
-The current branch tip contains two post-device-regression fixes that are intentionally **not yet built**:
+## Latest real-device evidence
 
-1. carry executed Android action history across planner rounds so completed steps are not repeated until the four-action budget is wasted;
-2. poll Accessibility for a bounded 2.5 s transition window after app/notification launch instead of judging success from one early screen sample.
+The d7421e8 APK is installed on the Samsung Galaxy A52.
 
-These fixes were motivated by real Samsung Galaxy A52 tests on d878:
-- `вернись на главный экран и открой последнее приложение` executed Home -> Recents -> Tap -> Home and exhausted the action budget;
-- both camera commands stopped at `UNVERIFIED_APP_OPEN` immediately after Camera launch dispatch.
+Self-Test at 2026-10-07 22:31:20 confirmed:
+- build identity exactly d7421e8e1bcdb8d084e6bc13cff4343ea33e9435;
+- Notification Listener PASS;
+- OpenAI saved session PASS;
+- OwnerGate AUTHORIZED;
+- Voice mode running=false;
+- OpenAI telemetry commands=2 last_requests=2 max_requests=2 rate_limits_429=0;
+- runtime load process_pss_mb=84 heap_used_mb=6 system_avail_mb=752 low_memory=false agent_busy=false;
+- JarvisAccessibilityService NOT_CONFIGURED;
+- ScreenCaptureService BLOCKED because current MediaProjection consent is absent, which is expected until the user grants it.
 
-Do not classify photo negation or single-shot capture as device-verified from those camera runs because the chain never reached the shutter.
+Do not run Accessibility-dependent regression conclusions until Accessibility is re-enabled.
 
-## Required first pass
+## Changes after the verified d7421e8 build
+
+- a534e89b4e96d0f890f83430b93f8bca42cdd43c: runtime message bubbles are selectable and long-press copies the visible message.
+- c69d70d371a659a16cfdbf1071f836325b820c5b: explicit `Копировать ошибку` control copies the latest runtime error/failure/unverified diagnostic.
+- a456b35f18708fc49a9d25baecc1abc351510ab0: UI validator enforces the one-tap error-copy contract.
+
+These changes are COMMITTED + SOURCE-INSPECTED only. They are not yet Gradle/build/device verified.
+
+## Required build pass
 
 ```bash
 git switch feature/runtime-self-test
@@ -33,9 +48,7 @@ git diff --check
 bash scripts/build_runtime_self_test.sh
 ```
 
-Do not skip validators or JVM refresh tests. Do not weaken `MAX_ANDROID_ACTIONS = 4` to make the failing multi-step test appear successful.
-
-If anything fails, fix only the first concrete validator/compiler/Gradle defect, commit it to `feature/runtime-self-test`, and rerun the same build entrypoint.
+Do not use GitHub Actions as a substitute. Do not skip a failing validator. If the first failure is a validator defect, fix that concrete defect and rerun the same entrypoint.
 
 ## Required report
 
@@ -51,34 +64,10 @@ APKSIGNER: <actual result or NOT RUN>
 FIRST FAILURE: <exact concise error if failed>
 ```
 
-After BUILD SUCCESSFUL, stop. Do not add unrelated features. Device verification is a separate step.
+After BUILD SUCCESSFUL, install as an update and verify:
+1. `Копировать ошибку` is visible in the horizontally scrollable top controls;
+2. trigger or reuse a harmless diagnostic failure and confirm the button copies its exact line;
+3. long-press a runtime message and confirm that exact visible message is copied;
+4. re-enable Accessibility before continuing Home/Recents, Camera, notification-open, and other observed-screen regressions.
 
-
-## Verified build result
-
-HEAD: `d7421e8e1bcdb8d084e6bc13cff4343ea33e9435`
-
-VALIDATORS: 17/17 PASS
-
-JVM REFRESH TESTS: 23/23 PASS
-
-GRADLE: BUILD SUCCESSFUL
-
-APK SIZE: 1230072 bytes
-
-SHA256: `09e6a0128c5992b62ea39912772a7a4bca6b51de5d297f2ec44a0be8bd601bde`
-
-APKSIGNER: verifies; v2 PASS; 1 signer
-
-Published artifact branch:
-`artifact/d7421e8`
-
-Artifact commit:
-`70090dc5060a8537d0d58e7eac336b598576d457`
-
-Artifact filename:
-`JarvisMobile-d7421e8.apk`
-
-GitHub Release was not created because the Codex `gh` token was invalid. The artifact branch is the download path for this build.
-
-Next status transition requires real-device installation and regression tests. Do not mark DEVICE_VERIFIED before those tests.
+Safety invariants remain unchanged: OwnerGate, confirmation gates, password redaction, four-action cap, and truthful dispatch-vs-observed-success semantics must not be weakened.
