@@ -44,8 +44,9 @@ require("PHOTO_REQUEST_PATTERNS" in orchestrator,
         "Explicit photo requests must be recognized independently of the planner")
 require("PHOTO_NEGATION_PATTERNS" in orchestrator
         and "PHOTO_NEGATION_LOOKBACK_CHARS" in orchestrator
-        and "return !PHOTO_NEGATION_PATTERNS.any" in orchestrator,
-        "Negated photo requests must not authorize a camera capture")
+        and "requestMatches.any" in orchestrator
+        and "!PHOTO_NEGATION_PATTERNS.any" in orchestrator,
+        "Photo authorization must accept only a locally non-negated explicit request")
 require(r'Regex("""\b(сфотографируй|сфоткай|сними\s+фото|сделай\s+(мне\s+)?фото|сделай\s+снимок)\b""")' in orchestrator,
         "Russian explicit-photo regex must use Kotlin raw-string escapes correctly")
 require(r'Regex("""\b(take|make|shoot)\s+(a\s+)?(photo|picture)\b""")' in orchestrator,
