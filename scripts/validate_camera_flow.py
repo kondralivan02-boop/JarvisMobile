@@ -42,9 +42,9 @@ require("explicitPhotoCapturesRemaining" in orchestrator
         "One explicit photo request must authorize at most one successful camera capture")
 require("PHOTO_REQUEST_PATTERNS" in orchestrator,
         "Explicit photo requests must be recognized independently of the planner")
-require(r'Regex("""\\b(сфотографируй|сфоткай|сними\\s+фото|сделай\\s+(мне\\s+)?фото|сделай\\s+снимок)\\b""")' in orchestrator,
+require(r'Regex("""\b(сфотографируй|сфоткай|сними\s+фото|сделай\s+(мне\s+)?фото|сделай\s+снимок)\b""")' in orchestrator,
         "Russian explicit-photo regex must use Kotlin raw-string escapes correctly")
-require(r'Regex("""\\b(take|make|shoot)\\s+(a\\s+)?(photo|picture)\\b""")' in orchestrator,
+require(r'Regex("""\b(take|make|shoot)\s+(a\s+)?(photo|picture)\b""")' in orchestrator,
         "English explicit-photo regex must use Kotlin raw-string escapes correctly")
 require("tapWithContext(action)" in engine,
         "Tap execution must preserve target context")
@@ -54,7 +54,7 @@ require("camera shutter" in client and "take-photo" in client,
         "Planner must understand successful camera shutter taps")
 require("do not request another tap" in client,
         "Planner must stop after a successful single-photo shutter tap")
-require("do not request open_app for the same app again" in client,
+require("do not request open_app for the same app again" in client.lower(),
         "Planner must avoid immediate duplicate app relaunches")
 
 if errors:
