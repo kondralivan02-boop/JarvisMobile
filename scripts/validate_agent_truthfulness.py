@@ -30,11 +30,12 @@ require(
     "Planner instructions must forbid premature success claims",
 )
 require(
-    "GestureResultCallback()" in accessibility
-    and "onCompleted(" in accessibility
-    and "onCancelled(" in accessibility
-    and "TAP_COMPLETION_TIMEOUT_MS" in accessibility,
-    "Coordinate taps must wait for Android gesture completion before reporting success",
+    accessibility.count("GestureResultCallback()") >= 2
+    and accessibility.count("onCompleted(") >= 2
+    and accessibility.count("onCancelled(") >= 2
+    and "TAP_COMPLETION_TIMEOUT_MS" in accessibility
+    and "GESTURE_COMPLETION_TIMEOUT_MS" in accessibility,
+    "Coordinate taps and swipes must wait for Android gesture completion before reporting success",
 )
 
 if errors:
