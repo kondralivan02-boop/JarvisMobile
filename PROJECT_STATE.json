@@ -82,9 +82,9 @@
     "phone_wide_lag_after_jarvis_activity": "NOT_REPRODUCED_IN_LATEST_BASIC_REGRESSION",
     "dns_api_openai_failure_observed": true,
     "latest_runtime_self_test": {
-      "timestamp": "2026-10-07 22:31:20",
+      "timestamp": "2026-10-07 23:13:20",
       "build": "d7421e8e1bcdb8d084e6bc13cff4343ea33e9435",
-      "accessibility": "NOT_CONFIGURED",
+      "accessibility": "PASS",
       "notification_listener": "PASS",
       "screen_capture": "BLOCKED_requires_current_MediaProjection_user_consent",
       "openai_session": "PASS",
@@ -93,13 +93,13 @@
       "voice_errors": 15,
       "voice_error_no_match_7": 15,
       "voice_running": false,
-      "openai_commands": 2,
-      "openai_last_requests": 2,
-      "openai_max_requests": 2,
+      "openai_commands": 5,
+      "openai_last_requests": 3,
+      "openai_max_requests": 4,
       "rate_limits_429": 0,
-      "process_pss_mb": 84,
-      "heap_used_mb": 6,
-      "system_avail_mb": 752,
+      "process_pss_mb": 90,
+      "heap_used_mb": 9,
+      "system_avail_mb": 492,
       "low_memory": false,
       "agent_busy": false,
       "diagnostic_storage": "PASS"
@@ -179,7 +179,26 @@
       "interpretation": "Camera action chain stops at app-launch verification. Photo-negation and single-shot behavior are not considered device-verified on d878 because the flow never reached the shutter."
     },
     "voice_stop_cancellation": "NOT_DEVICE_VERIFIED_YET",
-    "d7421e8_device_status": "INSTALLED_SELF_TEST_PASS_ACCESSIBILITY_NOT_CONFIGURED"
+    "d7421e8_device_status": "INSTALLED_SELF_TEST_PASS_ACCESSIBILITY_NOT_CONFIGURED",
+    "d7421e8_camera_negative": {
+      "command": "открой камеру но не делай фото",
+      "result": "PASS",
+      "actions": [
+        "App launch request sent for com.sec.android.app.camera"
+      ],
+      "openai_requests": 2,
+      "evidence": "Camera opened; no shutter action was logged and user observed no photo."
+    },
+    "d7421e8_camera_positive": {
+      "command": "открой камеру и сделай снимок",
+      "result": "PASS_SINGLE_SHOT",
+      "actions": [
+        "App launch request sent for com.sec.android.app.camera",
+        "Click view id OK"
+      ],
+      "openai_requests": 3,
+      "evidence": "Jarvis reported 'Снимок сделан.' and device flow logged one shutter click."
+    }
   },
   "latest_runtime_changes": {
     "shared_agent_execution_gate": true,
@@ -237,11 +256,8 @@
     "latest_error_one_tap_copy": true
   },
   "next_steps": [
-    "Re-enable JarvisAccessibilityService on the Samsung Galaxy A52; the 2026-10-07 22:31 self-test shows NOT_CONFIGURED after the d7421e8 update.",
-    "Re-test: 'вернись на главный экран и открой последнее приложение' and verify completed steps are not repeated.",
-    "Re-test: 'открой камеру но не делай фото' and verify no shutter action occurs.",
-    "Re-test: 'открой камеру и сделай снимок' and verify Camera launch is observed and exactly one photo is taken.",
     "Run Voice Stop cancellation and verify no late Android action/TTS/history publication after Stop.",
+    "Investigate the redundant second Recents action observed on d7421e8 after the Home -> Recents regression; do not weaken MAX_ANDROID_ACTIONS=4.",
     "Rebuild latest feature/runtime-self-test before expecting the new one-tap 'Копировать ошибку' control on device."
   ],
   "critical_warnings": [
