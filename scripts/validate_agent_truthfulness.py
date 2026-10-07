@@ -6,6 +6,7 @@ ROOT = Path(__file__).resolve().parents[1]
 orch = (ROOT / "app/src/main/java/io/jarvis/mobile/agent/AgentOrchestrator.kt").read_text(encoding="utf-8")
 client = (ROOT / "app/src/main/java/io/jarvis/mobile/openai/OpenAiClient.kt").read_text(encoding="utf-8")
 accessibility = (ROOT / "app/src/main/java/io/jarvis/mobile/accessibility/JarvisAccessibilityService.kt").read_text(encoding="utf-8")
+engine = (ROOT / "app/src/main/java/io/jarvis/mobile/agent/ActionEngine.kt").read_text(encoding="utf-8")
 
 errors = []
 
@@ -39,6 +40,12 @@ require(
     and "transportControls.pause()" in
         (ROOT / "app/src/main/java/io/jarvis/mobile/agent/ActionEngine.kt").read_text(encoding="utf-8"),
     "Media play/pause must verify the MediaSession state transition before reporting success",
+)
+require(
+    "getStreamVolume(AudioManager.STREAM_MUSIC)" in engine
+    and "Media volume change was not confirmed" in engine
+    and "confirmed" in engine,
+    "Media volume must be read back before reporting success",
 )
 require(
     accessibility.count("GestureResultCallback()") >= 2
