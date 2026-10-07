@@ -281,6 +281,24 @@ class AgentOrchestrator(
                             "Запрос на звонок передан приложению телефона. " +
                                 "Состояние вызова пока не подтверждено."
 
+                        previousResult?.startsWith(
+                            "Open request sent for "
+                        ) == true ->
+                            "Запрос на открытие системного экрана отправлен Android. " +
+                                "Открытие пока не подтверждено."
+
+                        previousResult?.startsWith(
+                            "SMS composer request sent for "
+                        ) == true ->
+                            "Запрос на открытие редактора SMS отправлен Android. " +
+                                "Открытие и отправка сообщения не подтверждены."
+
+                        previousResult?.startsWith(
+                            "Calendar event editor request sent for "
+                        ) == true ->
+                            "Запрос на открытие редактора события отправлен Android. " +
+                                "Создание события пока не подтверждено."
+
                         else -> null
                     }
 
