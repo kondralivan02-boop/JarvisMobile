@@ -49,10 +49,16 @@
     "strict_schema_types": 43,
     "action_contract": "pass_static",
     "runtime_performance_contract": "pass_static",
-    "agent_truthfulness_contract": "present_requires_execution",
-    "security_contract": "pass_static",
-    "attachment_contract": "pass_static",
-    "ui_contract": "pass_static"
+    "agent_truthfulness_contract": "updated_requires_execution",
+    "security_contract": "updated_requires_execution",
+    "attachment_contract": "updated_requires_execution",
+    "ui_contract": "updated_requires_execution",
+    "agent_navigation_contract": "updated_requires_execution",
+    "camera_flow_contract": "updated_requires_execution",
+    "voice_lifecycle_contract": "updated_requires_execution",
+    "refresh_lifecycle_contract": "updated_requires_execution",
+    "notification_contract": "updated_requires_execution",
+    "openai_contract": "updated_requires_execution"
   },
   "confirmed_device_results": {
     "owner_gate": "LOCKED_AUTHORIZED",
@@ -165,21 +171,37 @@
     "same_key_repost_detection": true,
     "tap_result_target_context": true,
     "camera_single_shot_stop_instruction": true,
-    "camera_flow_validator": true
+    "camera_flow_validator": true,
+    "observed_click_target_context_for_text_and_view_id": true,
+    "exact_accessibility_package_token_verification": true,
+    "local_photo_negation_authorization_guard": true,
+    "voice_command_generation_cancellation": true,
+    "ui_new_chat_command_generation_cancellation": true,
+    "attachment_generation_guard": true,
+    "refresh_network_off_session_storage_lock": true,
+    "refresh_stale_session_write_guard": true,
+    "dispatch_only_truthful_final_replies": true,
+    "action_failure_persists_across_planner_rounds": true,
+    "tts_failure_recovery": true,
+    "unique_tts_utterance_generation": true,
+    "notification_removed_history_bounded": true,
+    "oauth_callback_socket_read_timeout": true,
+    "pdf_renderer_constructor_descriptor_guard": true
   },
   "next_steps": [
-    "Build current feature/runtime-self-test HEAD",
-    "Install resulting APK and confirm build=<exact SHA>",
-    "Retest 'Открой камеру и сделай снимок'",
-    "Expected: one OpenApp, one shutter tap with target context, no second tap and no spurious confirmation after the photo",
-    "Then continue notification repost semantics, SMS compose, calls with confirmation, Screen Vision and stress"
+    "In Codex/remote Android environment, pull latest feature/runtime-self-test HEAD and run git diff --check",
+    "Run bash scripts/build_runtime_self_test.sh without skipping validators or JVM refresh tests",
+    "Fix only concrete validator/compiler/Gradle failures, rerunning the same build entrypoint until success or one evidenced blocker remains",
+    "On success, report exact HEAD, validator results, JVM refresh result, Gradle result, APK path/size/SHA-256 and apksigner result",
+    "Install only the resulting exact-SHA APK on the Samsung Galaxy A52 and retest voice stop cancellation, New Chat cancellation, attachment replacement race, negative photo phrasing, semantic risky click context, notification open/dismiss and auth refresh"
   ],
   "critical_warnings": [
-    "Current HEAD is not yet build-verified",
-    "A clearable notification can be successfully dismissed and then immediately reposted by its app; do not confuse repost with failed dismissal",
-    "Notification open success still requires observed-screen evidence",
-    "Do not use GitHub Actions as the current build path"
+    "Current HEAD is not yet build-verified; all changes after the last verified APK are COMMITTED/INSPECTED only until executable verification",
+    "Do not use GitHub Actions as the current build path",
+    "Do not treat dispatch-only Android intents as confirmed user-visible success",
+    "Confirmation target binding across screen changes remains an architectural follow-up; do not claim it solved by observed-context preflight alone",
+    "A clearable notification can be successfully dismissed and then immediately reposted by its app; do not confuse repost with failed dismissal"
   ],
   "last_updated": "2026-10-07",
-  "state_based_on_head_before_this_state_commit": "318b5f54e4d8ee6bd2d475c07fa7188dade1107f"
+  "state_based_on_head_before_this_state_commit": "5ca268aec38ac7947a9b48a1b8d583d3f872f1ce"
 }
