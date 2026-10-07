@@ -48,6 +48,7 @@ class AgentOrchestrator(
         var previousAction: Action? = null
         var openAiRequestCount = 0
         var executedActions = 0
+        var hadActionFailure = false
         var explicitPhotoCapturesRemaining =
             if (userExplicitlyRequestedPhoto(userText)) 1 else 0
 
@@ -303,8 +304,8 @@ class AgentOrchestrator(
                     }
 
                 finalReply = when {
-                    previousFailed ->
-                        "Не удалось выполнить действие"
+                    hadActionFailure || previousFailed ->
+                        "Не удалось выполнить одно из действий"
 
                     dispatchOnlyReply != null ->
                         dispatchOnlyReply
@@ -520,6 +521,9 @@ class AgentOrchestrator(
                 onFailure = { "ERROR: " + (it.message ?: "unknown Android action failure") }
             )
             results += resultText
+            if (execution.isFailure) {
+                hadActionFailure = true
+            }
             previousResult = resultText
             previousAction = action
             executedActions += 1
