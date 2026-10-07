@@ -13,6 +13,7 @@ class LoopbackCallbackServer : AutoCloseable {
     fun awaitCallback(timeoutMs: Int = 180_000): Map<String, String> {
         server.soTimeout = timeoutMs
         server.accept().use { socket ->
+            socket.soTimeout = timeoutMs.coerceAtMost(CALLBACK_READ_TIMEOUT_MS)
             val reader = socket.getInputStream().bufferedReader()
             val requestLine = reader.readLine() ?: error("Empty OAuth callback")
             val requestParts = requestLine.split(' ')
@@ -57,5 +58,6 @@ class LoopbackCallbackServer : AutoCloseable {
 
     companion object {
         private const val CALLBACK_PATH = "/auth/callback"
+        private const val CALLBACK_READ_TIMEOUT_MS = 10_000
     }
 }
