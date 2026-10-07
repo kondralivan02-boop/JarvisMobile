@@ -63,6 +63,10 @@ class MainActivity : Activity() {
     private var pendingConfirmation: Action? = null
     @Volatile
     private var pendingAttachment: AttachmentReader.Attachment? = null
+    private val attachmentGeneration =
+        java.util.concurrent.atomic.AtomicLong(0L)
+    private val commandGeneration =
+        java.util.concurrent.atomic.AtomicLong(0L)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -321,6 +325,8 @@ class MainActivity : Activity() {
     }
 
     private fun newConversation() {
+        commandGeneration.incrementAndGet()
+        attachmentGeneration.incrementAndGet()
         conversationStore.clear()
         pendingConfirmation = null
         pendingAttachment = null
@@ -389,6 +395,9 @@ class MainActivity : Activity() {
                     }
                 }
 
+                val generation =
+                    attachmentGeneration.incrementAndGet()
+                pendingAttachment = null
                 attachmentStatus.text =
                     "Вложение: загрузка…"
 
@@ -397,8 +406,20 @@ class MainActivity : Activity() {
                         attachmentReader.read(uri)
                     }
                         .onSuccess { attachment ->
+                            if (
+                                attachmentGeneration.get() !=
+                                generation
+                            ) {
+                                return@onSuccess
+                            }
                             pendingAttachment = attachment
                             runOnUiThread {
+                                if (
+                                    attachmentGeneration.get() !=
+                                    generation
+                                ) {
+                                    return@runOnUiThread
+                                }
                                 attachmentStatus.text =
                                     "Вложение: " +
                                         attachment.name
@@ -409,8 +430,20 @@ class MainActivity : Activity() {
                             }
                         }
                         .onFailure { error ->
+                            if (
+                                attachmentGeneration.get() !=
+                                generation
+                            ) {
+                                return@onFailure
+                            }
                             pendingAttachment = null
                             runOnUiThread {
+                                if (
+                                    attachmentGeneration.get() !=
+                                    generation
+                                ) {
+                                    return@runOnUiThread
+                                }
                                 attachmentStatus.text =
                                     "Вложение: ошибка"
                                 append(
@@ -657,9 +690,16 @@ class MainActivity : Activity() {
 
             pendingAttachment = null
             attachmentStatus.text = "Вложение: нет"
+            val generation = commandGeneration.incrementAndGet()
+            val commandIsActive = {
+                commandGeneration.get() == generation
+            }
 
             Thread {
                 try {
+                    if (!commandIsActive()) {
+                        return@Thread
+                    }
                     val execution =
                         orchestrator.executeConfirmed(
                             localMatch.action,
@@ -731,6 +771,10 @@ class MainActivity : Activity() {
 
         pendingAttachment = null
         attachmentStatus.text = "Вложение: нет"
+        val generation = commandGeneration.incrementAndGet()
+        val commandIsActive = {
+            commandGeneration.get() == generation
+        }
 
         Thread {
             try {
@@ -775,10 +819,14 @@ class MainActivity : Activity() {
                     attachmentName = attachmentName,
                     attachmentText = attachmentText,
                     attachmentImageDataUrls =
-                        attachmentImages
+                        attachmentImages,
+                    shouldContinue = commandIsActive
                 )
             }
                 .onSuccess { outcome ->
+                    if (!commandIsActive()) {
+                        return@onSuccess
+                    }
                     OpenAiCommandMetrics.record(
                         requestCount =
                             outcome.openAiRequestCount,
@@ -880,6 +928,9 @@ class MainActivity : Activity() {
                     }
                 }
                 .onFailure { error ->
+                    if (!commandIsActive()) {
+                        return@onFailure
+                    }
                     runOnUiThread {
                         append(
                             "ERROR: " +
