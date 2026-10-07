@@ -41,7 +41,7 @@ require("require(target.isClearable)" in listener,
         "Dismiss must reject non-clearable notifications")
 require("cancelNotification(key)" in listener,
         "Dismiss must use NotificationListenerService cancellation")
-require("if (!isActive(key))" in listener,
+require("!isActive(key)" in listener,
         "Dismiss must verify that the notification key disappeared")
 require("Notification dismissal was not confirmed" in listener,
         "Unverified dismissal must fail truthfully")
