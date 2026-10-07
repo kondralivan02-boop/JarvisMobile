@@ -51,6 +51,13 @@ require(
     and 'screenSummary.contains(' not in orch,
     "App and notification verification must compare parsed package tokens, not substrings",
 )
+require(
+    "observeScreenAfterTransition" in orch
+    and "TRANSITION_VERIFY_TIMEOUT_MS" in orch
+    and "TRANSITION_VERIFY_POLL_MS" in orch
+    and "Thread.sleep(" in orch,
+    "App/notification transitions must be polled for bounded Accessibility verification instead of relying on one fixed settle sample",
+)
 if errors:
     print("AGENT NAVIGATION CONTRACT: FAIL")
     for item in errors:
