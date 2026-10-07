@@ -46,6 +46,9 @@ for token in ('EXPIRED_REFRESH_AVAILABLE', 'REAUTH_REQUIRED'):
     require(token in diag, f'Passive diagnostic must distinguish {token}')
 require('auth.refresh(' not in diag and 'withFreshSession(' not in diag,
         'Runtime self-test must never refresh')
+require("REFRESH_LOCK = Any()" in auth
+        and "fun refresh(session: OpenAiSession): OpenAiSession = synchronized(REFRESH_LOCK)" in auth,
+        "Network refresh must not hold the TokenVault session lock")
 if errors:
     print('REFRESH LIFECYCLE CONTRACT: FAIL\n' + '\n'.join(errors))
     sys.exit(1)
