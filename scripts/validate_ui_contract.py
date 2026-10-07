@@ -64,11 +64,6 @@ require("commandGeneration" in text
         and "commandGeneration.incrementAndGet()" in text
         and "shouldContinue = commandIsActive" in text,
         "New-chat lifecycle must invalidate stale in-flight UI agent results")
-if errors:
-    print("\n".join(errors), file=sys.stderr)
-    raise SystemExit(1)
-
-print("UI contract OK")
 
 require(
     'button("Копировать ошибку")' in text
@@ -81,3 +76,9 @@ require(
     and 'ClipData.newPlainText(\n                "Jarvis error",\n                error' in text,
     "Latest runtime error must be retained and copied to the clipboard",
 )
+
+if errors:
+    print("\n".join(errors), file=sys.stderr)
+    raise SystemExit(1)
+
+print("UI contract OK")
