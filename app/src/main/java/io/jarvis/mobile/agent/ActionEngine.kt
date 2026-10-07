@@ -248,7 +248,7 @@ class ActionEngine(private val context: Context) {
         context.startActivity(
             Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         )
-        return "Opened $label"
+        return "Open request sent for $label"
     }
 
     private fun openNotificationAccessSettings(): String {
@@ -256,7 +256,7 @@ class ActionEngine(private val context: Context) {
             Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         )
-        return "Opened notification access settings"
+        return "Open request sent for notification access settings"
     }
 
     private fun requireService(): JarvisAccessibilityService =
@@ -311,7 +311,7 @@ class ActionEngine(private val context: Context) {
             Intent(Intent.ACTION_VIEW, uri)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         )
-        return "Opened calendar"
+        return "Open request sent for calendar"
     }
 
     private fun createCalendarEvent(action: Action.CreateCalendarEvent): String {
@@ -340,7 +340,7 @@ class ActionEngine(private val context: Context) {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
         context.startActivity(intent)
-        return "Opened calendar event editor for " + action.title
+        return "Calendar event editor request sent for " + action.title
     }
 
     private fun setAlarm(hour: Int, minute: Int, message: String): String {
