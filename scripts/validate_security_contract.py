@@ -256,6 +256,12 @@ require(
     "Voice confirmation must re-check owner authorization",
 )
 require(
+    "if (pending != null) {" in voice
+    and "val replacementCommand = stripWakePhrase(raw)" in voice
+    and "pendingConfirmation = null" in voice,
+    "A new wake-word command must clear a stale pending voice confirmation",
+)
+require(
     "auth.existingSession()" in voice
     and "session = null" in voice,
     "Voice mode must reload the persisted session before command authorization",
