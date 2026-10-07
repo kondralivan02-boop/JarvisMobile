@@ -9,6 +9,11 @@ engine = (
     / "app/src/main/java/io/jarvis/mobile/agent/ActionEngine.kt"
 ).read_text(encoding="utf-8")
 
+safety = (
+    ROOT
+    / "app/src/main/java/io/jarvis/mobile/agent/ActionSafetyPolicy.kt"
+).read_text(encoding="utf-8")
+
 client = (
     ROOT
     / "app/src/main/java/io/jarvis/mobile/openai/OpenAiClient.kt"
@@ -20,6 +25,10 @@ def require(ok: bool, message: str) -> None:
     if not ok:
         errors.append(message)
 
+require('"camera shutter"' in safety and '"shutter"' in safety and '"capture"' in safety,
+        "Camera shutter/capture taps must require explicit confirmation")
+require('"сфотограф"' in safety and '"затвор"' in safety,
+        "Russian camera capture labels must require explicit confirmation")
 require("tapWithContext(action)" in engine,
         "Tap execution must preserve target context")
 require("Tap OK | target=" in engine,
