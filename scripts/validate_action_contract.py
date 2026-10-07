@@ -46,6 +46,16 @@ if "Создание пока не подтверждено." not in orch_text:
 if "Запуск пока не подтвержден." not in orch_text:
     errors.append("Orchestrator must not convert timer dispatch into confirmed start")
 
+
+if "Call request sent to" not in engine_text:
+    errors.append("Call action must report dispatch, not unverified call state")
+if "No phone app can handle ACTION_CALL" not in engine_text:
+    errors.append("Call action must verify an intent handler exists")
+if "A Call request sent result confirms only" not in client_text:
+    errors.append("Planner must preserve call dispatch-only semantics")
+if "Состояние вызова пока не подтверждено." not in orch_text:
+    errors.append("Orchestrator must not convert call dispatch into confirmed call state")
+
 if errors:
     print("\n".join(errors), file=sys.stderr)
     raise SystemExit(1)
