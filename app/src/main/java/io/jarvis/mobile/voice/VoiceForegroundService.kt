@@ -102,6 +102,9 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             ACTION_STOP -> {
                 running = false
                 serviceRunning = false
+                pendingConfirmation = null
+                awaitingCommand = false
+                commandDeadlineMs = 0L
                 stopListening()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
@@ -129,6 +132,9 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     override fun onDestroy() {
         running = false
         serviceRunning = false
+        pendingConfirmation = null
+        awaitingCommand = false
+        commandDeadlineMs = 0L
         mainHandler.removeCallbacksAndMessages(null)
         runCatching { recognizer.cancel() }
         recognizer.destroy()
