@@ -35,13 +35,13 @@
     "github_actions_is_current_build_path": false,
     "github_actions_blocker": "runner allocation/account limitation; failed probe had runner_id=0 and no steps",
     "preferred_build_path": "Codex/remote Android environment",
-    "last_known_owner_bound_apk_commit": "a61beb24a2ac3b6363df3dd4a69544d505473112",
-    "last_known_owner_bound_apk_sha256": "154243cb0c3b3136d39510a88a5fc0bc068b14390560d6cbdf3ccd27197963d1",
-    "last_verified_runtime_head": "a61beb24a2ac3b6363df3dd4a69544d505473112",
-    "last_verified_runtime_apk_sha256": "154243cb0c3b3136d39510a88a5fc0bc068b14390560d6cbdf3ccd27197963d1",
-    "last_verified_runtime_apk_size_bytes": 1102515,
+    "last_known_owner_bound_apk_commit": "d878d553ce37c11e854dde38a1badd70a4412bed",
+    "last_known_owner_bound_apk_sha256": "08feb3dde0441614eb2fd2023e21ae4ce7fb8a8e568aea48aabd11a429505f36",
+    "last_verified_runtime_head": "d878d553ce37c11e854dde38a1badd70a4412bed",
+    "last_verified_runtime_apk_sha256": "08feb3dde0441614eb2fd2023e21ae4ce7fb8a8e568aea48aabd11a429505f36",
+    "last_verified_runtime_apk_size_bytes": 1106301,
     "last_apksigner": "PASS_v2_one_signer",
-    "last_build_first_failure": "NONE"
+    "last_build_first_failure": "validate_agent_truthfulness.py:73 NameError orchestrator; validator/JVM harness only, fixed before successful d878 build"
   },
   "contracts": {
     "action_classes": 43,
@@ -58,7 +58,8 @@
     "voice_lifecycle_contract": "updated_requires_execution",
     "refresh_lifecycle_contract": "updated_requires_execution",
     "notification_contract": "updated_requires_execution",
-    "openai_contract": "updated_requires_execution"
+    "openai_contract": "updated_requires_execution",
+    "agent_step_budget_contract": "updated_requires_execution"
   },
   "confirmed_device_results": {
     "owner_gate": "LOCKED_AUTHORIZED",
@@ -77,12 +78,12 @@
       "openai_session": "PASS",
       "owner_gate": "AUTHORIZED",
       "openai_commands": 6,
-      "openai_last_requests": 0,
+      "openai_last_requests": 2,
       "openai_max_requests": 5,
       "rate_limits_429": 0,
-      "process_pss_mb": 85,
-      "heap_used_mb": 6,
-      "system_avail_mb": 583,
+      "process_pss_mb": 95,
+      "heap_used_mb": 7,
+      "system_avail_mb": 730,
       "low_memory": false,
       "agent_busy": false
     },
@@ -99,7 +100,7 @@
     "fifth_android_action_blocked": "PASS",
     "pending_confirmation_cancelled_by_new_command": "PASS",
     "blank_assistant_bubble_fix": "PASS",
-    "build_identity": "PASS_a61beb24_exact_sha_visible",
+    "build_identity": "PASS_d878d553_exact_sha_visible",
     "notification_open_dispatch": "PASS_content_intent_sent_but_success_claim_unverified_when_accessibility_disabled",
     "notification_dismiss_verified_clearable": "PASS_screenshot_notification_removed_after_confirmation",
     "notification_dismiss_mi_fitness": "BUG_query_spanned_title_and_text_but_matcher_checked_each_field_separately",
@@ -137,7 +138,30 @@
       "duplicate_open_suppressed": true,
       "photo_taken_before_later_confirmation": true,
       "interpretation": "The first successful Tap took the photo. A later extra raw tap triggered confirmation, so the remaining bug is an unnecessary post-capture planner action, not failure to take the photo."
-    }
+    },
+    "d878_multi_step_last_app": {
+      "status": "FAIL_RUNTIME",
+      "command": "вернись на главный экран и открой последнее приложение",
+      "observed_actions": [
+        "Home OK",
+        "Recents OK",
+        "Tap OK | target=android:id/content",
+        "Home OK"
+      ],
+      "openai_requests": 5,
+      "interpretation": "Planner repeated a completed step and exhausted the four-action budget because follow-up rounds carried only the immediately previous action result."
+    },
+    "d878_camera_launch_verification": {
+      "status": "FAIL_RUNTIME",
+      "commands": [
+        "открой камеру но не делай фото",
+        "открой камеру и сделай снимок"
+      ],
+      "observed": "App launch request sent for com.sec.android.app.camera followed by UNVERIFIED_APP_OPEN before next action",
+      "openai_requests": 2,
+      "interpretation": "Camera action chain stops at app-launch verification. Photo-negation and single-shot behavior are not considered device-verified on d878 because the flow never reached the shutter."
+    },
+    "voice_stop_cancellation": "NOT_DEVICE_VERIFIED_YET"
   },
   "latest_runtime_changes": {
     "shared_agent_execution_gate": true,
@@ -186,22 +210,29 @@
     "unique_tts_utterance_generation": true,
     "notification_removed_history_bounded": true,
     "oauth_callback_socket_read_timeout": true,
-    "pdf_renderer_constructor_descriptor_guard": true
+    "pdf_renderer_constructor_descriptor_guard": true,
+    "planner_action_history_across_rounds": true,
+    "bounded_app_notification_transition_polling": true,
+    "transition_verify_timeout_ms": 2500,
+    "transition_verify_poll_ms": 120
   },
   "next_steps": [
-    "In Codex/remote Android environment, pull latest feature/runtime-self-test HEAD and run git diff --check",
-    "Run bash scripts/build_runtime_self_test.sh without skipping validators or JVM refresh tests",
-    "Fix only concrete validator/compiler/Gradle failures, rerunning the same build entrypoint until success or one evidenced blocker remains",
-    "On success, report exact HEAD, validator results, JVM refresh result, Gradle result, APK path/size/SHA-256 and apksigner result",
-    "Install only the resulting exact-SHA APK on the Samsung Galaxy A52 and retest voice stop cancellation, New Chat cancellation, attachment replacement race, negative photo phrasing, semantic risky click context, notification open/dismiss and auth refresh"
+    "In Codex/remote Android environment, pull latest feature/runtime-self-test HEAD and run git diff --check.",
+    "Run bash scripts/build_runtime_self_test.sh without skipping validators or JVM refresh tests.",
+    "Fix only concrete validator/compiler/Gradle failures and rerun the same build entrypoint.",
+    "After BUILD SUCCESSFUL, report exact HEAD, all validator results, JVM refresh result, Gradle result, APK path/size/SHA-256 and apksigner result.",
+    "Install the exact resulting APK on the Samsung Galaxy A52.",
+    "Re-test: 'вернись на главный экран и открой последнее приложение' and confirm no repeated Home after successful Recents/Tap flow.",
+    "Re-test both camera commands: 'открой камеру но не делай фото' and 'открой камеру и сделай снимок'; only then judge negation/single-shot behavior.",
+    "Run Voice Stop cancellation: start Voice mode, issue an OpenAI command, press notification action 'Остановить' while processing, then verify no late Android action, speech, history publication, Voice mode running=false, agent_busy=false."
   ],
   "critical_warnings": [
-    "Current HEAD is not yet build-verified; all changes after the last verified APK are COMMITTED/INSPECTED only until executable verification",
-    "Do not use GitHub Actions as the current build path",
-    "Do not treat dispatch-only Android intents as confirmed user-visible success",
-    "Confirmation target binding across screen changes remains an architectural follow-up; do not claim it solved by observed-context preflight alone",
-    "A clearable notification can be successfully dismissed and then immediately reposted by its app; do not confuse repost with failed dismissal"
+    "Current branch HEAD contains post-d878 fixes and is not yet build-verified.",
+    "Do not infer photo-negation PASS from d878 camera tests: both commands stopped before any shutter action because app launch verification failed.",
+    "Do not weaken the four-Android-action hard cap to hide planner repetition; preserve the cap and fix planner state/context instead.",
+    "Do not use GitHub Actions as the current build path.",
+    "Confirmation target binding across screen changes remains an architectural follow-up."
   ],
   "last_updated": "2026-10-07",
-  "state_based_on_head_before_this_state_commit": "5ca268aec38ac7947a9b48a1b8d583d3f872f1ce"
+  "state_based_on_head_before_this_state_commit": "39daf3626235fc5106181edafc7779b961c6b1bf"
 }
