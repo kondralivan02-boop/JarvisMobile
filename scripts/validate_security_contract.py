@@ -262,6 +262,12 @@ require(
     "A new wake-word command must clear a stale pending voice confirmation",
 )
 require(
+    voice.count("pendingConfirmation = null") >= 4
+    and "override fun onDestroy()" in voice
+    and "ACTION_STOP -> {" in voice,
+    "Stopping or destroying voice mode must invalidate pending confirmations",
+)
+require(
     "auth.existingSession()" in voice
     and "session = null" in voice,
     "Voice mode must reload the persisted session before command authorization",
