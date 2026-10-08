@@ -97,6 +97,32 @@ require("activeUtteranceId" in service
 listen_now = service[service.find('private fun listenNow()'):service.find('private fun stopListening()')]
 require('activeUtteranceId != null' in listen_now,
         'SpeechRecognizer must not restart while Jarvis TTS is still speaking')
+# Regression contract: Android SpeechRecognizer rate limiting must remain
+# in force even when a command worker or TTS callback requests a faster retry.
+foreground_error = method(service, 'onError')
+schedule = service[service.find('private fun scheduleListen('):service.find('private fun speakIfActive(')]
+require(
+    'recognitionCooldownUntilMs = SystemClock.elapsedRealtime() + 5_000L' in foreground_error
+    and foreground_error.index('recognitionCooldownUntilMs =') <
+        foreground_error.index('if (processing.get())')
+    and 'ERROR_TOO_MANY_REQUESTS' in foreground_error,
+    'Voice rate-limit cooldown must be set before processing-mode retry shortcut',
+)
+require(
+    'recognitionCooldownUntilMs - SystemClock.elapsedRealtime()' in schedule
+    and 'maxOf(delayMs, cooldownRemaining)' in schedule
+    and 'mainHandler.removeCallbacks(listenRunnable)' in schedule,
+    'Every foreground recognition restart must respect the existing rate-limit deadline',
+)
+cancel = service[service.find('private fun cancelCurrentCommand()'):service.find('private fun executeCommand(')]
+require(
+    'AgentCommandCancellation.cancel()' in cancel
+    and 'commandGeneration.incrementAndGet()' in cancel
+    and 'scheduleListen(250L)' in cancel
+    and 'if (!processing.get())' not in cancel
+    and 'AgentExecutionGate.release()' not in cancel,
+    'Cancellation must resume listening without prematurely releasing the command execution gate',
+)
 if errors:
     print('VOICE LIFECYCLE CONTRACT: FAIL\n' + '\n'.join(errors))
     sys.exit(1)
