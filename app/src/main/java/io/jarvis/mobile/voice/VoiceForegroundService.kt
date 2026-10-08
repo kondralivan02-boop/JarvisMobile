@@ -461,6 +461,12 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     }
 
     private fun executeCommand(command: String) {
+        // Resolve the local fast-path before touching the saved OpenAI session.
+        // Local phone commands must remain responsive even when the session is
+        // expired or the device is completely offline.
+        val localMatch =
+            LocalCommandRouter.match(command)
+
         val current =
             auth.existingSession()
                 ?.also {
@@ -479,9 +485,6 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 speak("Голосовой агент пока не активирован для этого устройства")
                 return
             }
-
-        val localMatch =
-            LocalCommandRouter.match(command)
 
         if (!AgentExecutionGate.tryAcquire()) {
             speak("Предыдущая команда ещё выполняется")
