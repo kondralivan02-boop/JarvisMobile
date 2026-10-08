@@ -1,7 +1,7 @@
 # JarvisMobile — UI stage 1 build gate
 
 Branch: feature/runtime-self-test
-Latest unbuilt source checkpoint: 7689168346ad629c0a8c91eb905aa5dad928a9d0
+Latest unbuilt source checkpoint: ad6aaa97de0664bfe2f481fa7201b6242fd4aff5
 Last Android build-verified code: 0eb89aa8254d4870b4703d1e49924eef71d8e66e
 
 ## Implemented, source only
@@ -41,3 +41,11 @@ Do not label source checks as Samsung runtime success.
 
 Finish and test UI before changing the system TTS voice.
 Continue diagnosing runtime/voice errors in parallel.
+
+## Follow-up UI commit checkpoint, 2026-10-08
+
+- `44905248`: all screen spacing now uses density-aware dp where changed, buttons styled consistently, ChatGPT-like flatter reply layout.
+- `ad6aaa97`: idle attachment badge hidden, populated attachment badge shown when reading a file, microphone/attachment/send affordances have accessibility labels.
+- Source changes in these commits are UNBUILT; latest built APK is still `0eb89aa`.
+- The planned Codex build is a dedicated checkpoint after the UI stage, not required after each visual tweak.
+- Verify the updated UI via actual Gradle build, tests and device before declaring pass. Preserve OwnerGate, confirmation and 4-action budget.
