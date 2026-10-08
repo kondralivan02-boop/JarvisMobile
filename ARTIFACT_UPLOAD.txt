@@ -1,0 +1,9 @@
+JarvisMobile artifact publication target
+
+Source build HEAD: 0eb89aa8254d4870b4703d1e49924eef71d8e66e
+Expected APK: JarvisMobile-0eb89aa.apk
+Expected size: 1234303 bytes
+Expected SHA-256: d75969b73c67345f9fcbaebed3c33e0ef4be7d0f4ae64960b35485b44d7e41b6
+
+This branch exists only to publish the already-built APK from the Codex workspace.
+Do not modify application source here.
