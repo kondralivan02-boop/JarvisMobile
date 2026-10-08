@@ -38,6 +38,7 @@ test -d "$SDK_ROOT/build-tools/36.0.0"
 echo "== Validators =="
 python3 scripts/validate_build_doctor.py
 python3 scripts/validate_voice_lifecycle.py
+python3 scripts/test_voice_cancellation.py
 python3 scripts/validate_runtime_diagnostics.py
 python3 scripts/validate_action_contract.py
 python3 scripts/validate_agent_truthfulness.py
