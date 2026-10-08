@@ -42,9 +42,10 @@ require(
     "Voice mode button must reflect foreground-service state after return",
 )
 require(
-    "if (VoiceForegroundService.serviceRunning) {" in text
+    "if (VoiceForegroundService.serviceRunning || voiceModeStartRequested) {" in text
     and 'voiceStatus?.text = "Голосовой режим уже слушает.' in text
-    and "voice.listen()" in text,
+    and "voice.listen()" in text
+    and "voice.cancelListening()" in text,
     "Chat dictation must not start a second recognizer while Voice mode is running",
 )
 require(
@@ -58,6 +59,20 @@ require(
     'append("Jarvis Mobile ${BuildConfig.VERSION_NAME}")' not in text
     and 'append("DEVICE FP: ${ownerGate.deviceFingerprint()}")' not in text,
     "Startup telemetry must not pollute the conversation",
+)
+require(
+    "emptyChatHint = TextView(this)" in text
+    and 'text = "Чем могу помочь?"' in text
+    and "emptyChatHint.visibility = View.GONE" in text
+    and "emptyChatHint.visibility = View.VISIBLE" in text,
+    "Welcome state must show only for an empty chat and return on new chat",
+)
+require(
+    'append("MODEL: " + picked.second)' not in text
+    and 'append("MODELS: " + models.size)' not in text
+    and 'append("SELECTED: " + models[selectedIndex].second)' not in text
+    and 'append("\\nМодель: ").append(it)' in text,
+    "Successful model setup must update settings without polluting chat",
 )
 require(
     "logView" not in text,

@@ -54,6 +54,15 @@ class VoiceController(
         }
     }
 
+    // Called from MainActivity's UI thread before starting the foreground recognizer.
+    fun cancelListening() {
+        if (destroyed) return
+        mainHandler.removeCallbacks(retryListening)
+        recognitionActive = false
+        consecutiveNoMatch = 0
+        runCatching { recognizer.cancel() }
+    }
+
     fun speak(text: String) {
         val clean = text.trim()
         if (clean.isBlank()) return
@@ -93,7 +102,9 @@ class VoiceController(
     override fun onBeginningOfSpeech() = Unit
     override fun onRmsChanged(rmsdB: Float) = Unit
     override fun onBufferReceived(buffer: ByteArray?) = Unit
-    override fun onEndOfSpeech() { onStatus("Обрабатываю…") }
+    override fun onEndOfSpeech() {
+        if (recognitionActive && !destroyed) onStatus("Обрабатываю…")
+    }
     override fun onError(error: Int) {
         diagnostics.recordVoiceError(error)
         if (!recognitionActive || destroyed) return

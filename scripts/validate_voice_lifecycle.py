@@ -62,6 +62,15 @@ for name, sink in [('VoiceController', 'onText(text)'),
 main = (root / 'app/src/main/java/io/jarvis/mobile/MainActivity.kt').read_text()
 service = (root / 'app/src/main/java/io/jarvis/mobile/voice/VoiceForegroundService.kt').read_text()
 require('append("VOICE: $status")' not in main, 'Voice status must not append conversation messages')
+controller = (root / 'app/src/main/java/io/jarvis/mobile/voice/VoiceController.kt').read_text()
+require(
+    "fun cancelListening()" in controller
+    and "mainHandler.removeCallbacks(retryListening)" in controller
+    and "recognitionActive = false" in controller
+    and "recognizer.cancel()" in controller
+    and "voice.cancelListening()" in main,
+    "One-shot recognizer must be cancelled before the foreground voice recognizer starts",
+)
 require('if (VoiceForegroundService.serviceRunning)' in main
         and main.find('if (VoiceForegroundService.serviceRunning)') < main.find('startForegroundService(intent)'),
         'Voice mode start must be idempotent and avoid duplicate service starts/messages')

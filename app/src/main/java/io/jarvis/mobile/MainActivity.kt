@@ -59,6 +59,7 @@ class MainActivity : Activity() {
     private lateinit var attachmentStatus: TextView
     private lateinit var modelSpinner: Spinner
     private lateinit var runtimeInfo: TextView
+    private lateinit var emptyChatHint: TextView
     private var voiceStatus: TextView? = null
     private var voiceModeButton: Button? = null
     private var voiceModeStartRequested = false
@@ -113,6 +114,9 @@ class MainActivity : Activity() {
             current?.takeIf { it.subject.isNotBlank() }?.let {
                 append("\nАккаунт: ").append(ownerGate.accountFingerprint(it))
                 append("\nOwnerGate: ").append(ownerGate.authorizationStatus(it))
+            }
+            modelOptions.firstOrNull { it.first == selectedModel }?.second?.let {
+                append("\nМодель: ").append(it)
             }
         }
     }
@@ -232,7 +236,7 @@ class MainActivity : Activity() {
                     val picked = modelOptions.getOrNull(position) ?: return
                     selectedModel = picked.first
                     modelPreference.set(picked.first)
-                    append("MODEL: " + picked.second)
+                    updateRuntimeInfo()
                 }
 
                 override fun onNothingSelected(parent: AdapterView<*>?) = Unit
@@ -284,8 +288,29 @@ class MainActivity : Activity() {
             )
         )
 
-        root.addView(
+        val conversationFrame = FrameLayout(this)
+        conversationFrame.addView(
             conversationScroll,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        emptyChatHint = TextView(this).apply {
+            text = "Чем могу помочь?"
+            textSize = 25f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+        }
+        conversationFrame.addView(
+            emptyChatHint,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        root.addView(
+            conversationFrame,
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 0,
@@ -329,7 +354,7 @@ class MainActivity : Activity() {
 
         row.addView(
             button("🎙") {
-                if (VoiceForegroundService.serviceRunning) {
+                if (VoiceForegroundService.serviceRunning || voiceModeStartRequested) {
                     voiceStatus?.text = "Голосовой режим уже слушает. Скажите «Джарвис»."
                 } else {
                     voice.listen()
@@ -415,7 +440,8 @@ class MainActivity : Activity() {
         attachmentStatus.text = "Вложение: нет"
         input.setText("")
         messageContainer.removeAllViews()
-        append("SYSTEM: Новый чат")
+        emptyChatHint.visibility = View.VISIBLE
+        voiceStatus?.text = "Новый чат"
     }
 
     private fun pickAttachment() {
@@ -620,6 +646,8 @@ class MainActivity : Activity() {
             return
         }
 
+        // The one-shot dictation recognizer must release the microphone first.
+        voice.cancelListening()
         val intent = Intent(this, VoiceForegroundService::class.java)
             .setAction(VoiceForegroundService.ACTION_START)
         voiceModeStartRequested = true
@@ -657,7 +685,7 @@ class MainActivity : Activity() {
                         if (models.isEmpty()) {
                             selectedModel = null
                             modelPreference.set(null)
-                            append("MODELS: none")
+                            updateRuntimeInfo()
                             return@runOnUiThread
                         }
 
@@ -678,9 +706,7 @@ class MainActivity : Activity() {
                             setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
                         }
                         modelSpinner.setSelection(selectedIndex, false)
-
-                        append("MODELS: " + models.size)
-                        append("SELECTED: " + models[selectedIndex].second)
+                        updateRuntimeInfo()
                     }
                 }
                 .onFailure {
@@ -1232,6 +1258,7 @@ class MainActivity : Activity() {
                 )
             }
 
+        emptyChatHint.visibility = View.GONE
         messageContainer.addView(
             bubble,
             params
