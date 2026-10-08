@@ -94,15 +94,19 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) = Unit
                 override fun onError(utteranceId: String?) {
-                    if (utteranceId == activeUtteranceId) {
-                        activeUtteranceId = null
-                        scheduleListen(700L)
+                    mainHandler.post {
+                        if (running && utteranceId == activeUtteranceId) {
+                            activeUtteranceId = null
+                            scheduleListen(700L)
+                        }
                     }
                 }
                 override fun onDone(utteranceId: String?) {
-                    if (utteranceId == activeUtteranceId) {
-                        activeUtteranceId = null
-                        scheduleListen(500L)
+                    mainHandler.post {
+                        if (running && utteranceId == activeUtteranceId) {
+                            activeUtteranceId = null
+                            scheduleListen(500L)
+                        }
                     }
                 }
             })
@@ -635,7 +639,13 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 processing.set(false)
                 AgentExecutionGate.release()
                 if (running) {
-                    mainHandler.post { scheduleListen(250L) }
+                    // Do not restart recognition over a queued or active TTS reply.
+                    // Its completion callback owns the post-speech restart.
+                    mainHandler.post {
+                        if (activeUtteranceId == null && pendingSpeech == null) {
+                            scheduleListen(250L)
+                        }
+                    }
                 }
             }
         }.start()
@@ -775,7 +785,14 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     }
 
     private fun scheduleListen(delayMs: Long) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { scheduleListen(delayMs) }
+            return
+        }
         if (!running) return
+        // TTS and recognition must not overlap. The matching TTS callback
+        // schedules the next recognition attempt after speech has finished.
+        if (activeUtteranceId != null || pendingSpeech != null) return
         mainHandler.removeCallbacks(listenRunnable)
         mainHandler.postDelayed(listenRunnable, delayMs)
     }
