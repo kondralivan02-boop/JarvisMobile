@@ -63,6 +63,7 @@ class MainActivity : Activity() {
     private var voiceStatus: TextView? = null
     private var voiceModeButton: Button? = null
     private var voiceModeStartRequested = false
+    private var voiceModeStopPending = false
     private var session: OpenAiSession? = null
     private var selectedModel: String? = null
     private var modelOptions: List<Pair<String, String>> = emptyList()
@@ -362,7 +363,7 @@ class MainActivity : Activity() {
 
         row.addView(
             button("🎙") {
-                if (VoiceForegroundService.serviceRunning || voiceModeStartRequested) {
+                if (VoiceForegroundService.serviceRunning || voiceModeStartRequested || voiceModeStopPending) {
                     voiceStatus?.text = "Голосовой режим уже слушает. Скажите «Джарвис»."
                 } else {
                     voice.listen()
@@ -624,19 +625,25 @@ class MainActivity : Activity() {
     }
 
     private fun toggleVoiceMode() {
+        if (voiceModeStopPending) {
+            voiceStatus?.text = "Голосовой режим останавливается…"
+            return
+        }
         if (VoiceForegroundService.serviceRunning || voiceModeStartRequested) {
+            // Do not allow dictation to start until the old service has stopped.
+            voiceModeStopPending = true
             voiceModeStartRequested = false
-            // ACTION_STOP cancels the current voice command and terminates listening.
             runCatching {
                 startService(
                     Intent(this, VoiceForegroundService::class.java)
                         .setAction(VoiceForegroundService.ACTION_STOP)
                 )
             }.onSuccess {
-                voiceModeButton?.text = "Голосовой режим"
+                voiceModeButton?.text = "Останавливаю…"
                 voiceStatus?.text = "Остановка голосового режима запрошена"
+                waitForVoiceModeStop(16)
             }.onFailure { error ->
-                voiceModeStartRequested = true
+                voiceModeStopPending = false
                 voiceModeButton?.text = "Остановить голос"
                 voiceStatus?.text = "Не удалось остановить голосовой режим"
                 append("VOICE MODE ERROR: " + (error.message ?: "stop failed"))
@@ -646,10 +653,32 @@ class MainActivity : Activity() {
         startVoiceMode()
     }
 
+    private fun waitForVoiceModeStop(remainingChecks: Int) {
+        voiceModeButton?.postDelayed({
+            if (!voiceModeStopPending) return@postDelayed
+            val active = VoiceForegroundService.serviceRunning
+            if (!active || remainingChecks == 0) {
+                voiceModeStopPending = false
+                voiceModeButton?.text =
+                    if (active) "Остановить голос" else "Голосовой режим"
+                voiceStatus?.text =
+                    if (active) "Остановка не подтверждена"
+                    else "Голосовой режим выключен"
+            } else {
+                waitForVoiceModeStop(remainingChecks - 1)
+            }
+        }, 300L)
+    }
+
     override fun onResume() {
         super.onResume()
         val active = VoiceForegroundService.serviceRunning
-        voiceModeStartRequested = voiceModeStartRequested && !active
+        if (active) voiceModeStartRequested = false
+        if (voiceModeStopPending) {
+            voiceModeButton?.text = "Останавливаю…"
+            voiceStatus?.text = "Остановка голосового режима запрошена"
+            return
+        }
         voiceModeButton?.text =
             if (active || voiceModeStartRequested) "Остановить голос"
             else "Голосовой режим"
@@ -1319,6 +1348,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         commandGeneration.incrementAndGet()
         attachmentGeneration.incrementAndGet()
+        voiceModeStopPending = false
         voice.destroy()
         super.onDestroy()
     }

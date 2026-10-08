@@ -38,11 +38,12 @@ require(
 )
 require(
     "override fun onResume()" in text
-    and 'if (active || voiceModeStartRequested) "Остановить голос"' in text,
+    and 'if (active || voiceModeStartRequested) "Остановить голос"' in text
+    and 'if (voiceModeStopPending) {' in text,
     "Voice mode button must reflect foreground-service state after return",
 )
 require(
-    "if (VoiceForegroundService.serviceRunning || voiceModeStartRequested) {" in text
+    "if (VoiceForegroundService.serviceRunning || voiceModeStartRequested || voiceModeStopPending) {" in text
     and 'voiceStatus?.text = "Голосовой режим уже слушает.' in text
     and "voice.listen()" in text
     and "voice.cancelListening()" in text,
@@ -123,6 +124,13 @@ require(
     and 'updateRuntimeInfo()' in text
     and 'append("OPENAI ERROR: ${it.message}")' in text,
     "Routine sign-in status must stay in settings, but auth errors remain visible",
+)
+require(
+    "voiceModeStopPending = true" in text
+    and 'voiceModeButton?.text = "Останавливаю…"' in text
+    and "waitForVoiceModeStop(16)" in text
+    and "remainingChecks - 1" in text,
+    "Voice stop must gate dictation during asynchronous service shutdown",
 )
 require(
     "logView" not in text,
