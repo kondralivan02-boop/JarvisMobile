@@ -29,6 +29,7 @@ import io.jarvis.mobile.agent.Action
 import io.jarvis.mobile.agent.ActionEngine
 import io.jarvis.mobile.agent.AgentOrchestrator
 import io.jarvis.mobile.agent.AgentExecutionGate
+import io.jarvis.mobile.agent.AgentCommandCancellation
 import io.jarvis.mobile.agent.LocalCommandRouter
 import io.jarvis.mobile.diagnostics.OpenAiCommandMetrics
 import io.jarvis.mobile.diagnostics.RuntimeDiagnostics
@@ -41,6 +42,7 @@ import io.jarvis.mobile.security.OwnerGate
 import io.jarvis.mobile.storage.ConversationStore
 import io.jarvis.mobile.voice.VoiceController
 import io.jarvis.mobile.voice.VoiceForegroundService
+import io.jarvis.mobile.voice.VoiceStopPhrases
 import io.jarvis.mobile.vision.ScreenCaptureService
 
 class MainActivity : Activity() {
@@ -629,6 +631,23 @@ class MainActivity : Activity() {
         append("YOU: " + command)
         input.setText("")
 
+        // Cancellation must work while the agent gate is busy and without
+        // requiring a new OpenAI request or a fresh authenticated session.
+        if (attachment == null && VoiceStopPhrases.matches(command)) {
+            AgentCommandCancellation.cancel()
+            commandGeneration.incrementAndGet()
+            pendingConfirmation = null
+            if (VoiceForegroundService.serviceRunning) {
+                startService(
+                    Intent(this, VoiceForegroundService::class.java)
+                        .setAction(VoiceForegroundService.ACTION_CANCEL_COMMAND)
+                )
+            }
+            append("SYSTEM: Команда отменена; уже отправленное Android-действие нельзя отозвать")
+            voice.speak("Отменено")
+            return
+        }
+
         val s = session ?: run {
             append("SYSTEM: Connect ChatGPT first")
             return
@@ -669,8 +688,10 @@ class MainActivity : Activity() {
 
             pendingConfirmation = null
             val generation = commandGeneration.incrementAndGet()
+            val cancellationEpoch = AgentCommandCancellation.snapshot()
             val commandIsActive = {
-                commandGeneration.get() == generation
+                commandGeneration.get() == generation &&
+                    AgentCommandCancellation.isActive(cancellationEpoch)
             }
             Thread {
                 try {
@@ -686,20 +707,26 @@ class MainActivity : Activity() {
                             if (!commandIsActive()) {
                                 return@onSuccess
                             }
-                            append("ACTION: " + result)
-                            voice.speak("Подтверждено")
+                            runOnUiThread {
+                                if (!commandIsActive()) return@runOnUiThread
+                                append("ACTION: " + result)
+                                voice.speak("Подтверждено")
+                            }
                         }
                         .onFailure { error ->
                             if (!commandIsActive()) {
                                 return@onFailure
                             }
-                            append(
-                                "ACTION ERROR: " +
-                                    (error.message ?: "unknown")
-                            )
-                            voice.speak(
-                                "Не удалось выполнить подтвержденное действие"
-                            )
+                            runOnUiThread {
+                                if (!commandIsActive()) return@runOnUiThread
+                                append(
+                                    "ACTION ERROR: " +
+                                        (error.message ?: "unknown")
+                                )
+                                voice.speak(
+                                    "Не удалось выполнить подтвержденное действие"
+                                )
+                            }
                         }
                 } finally {
                     AgentExecutionGate.release()
@@ -743,8 +770,10 @@ class MainActivity : Activity() {
             pendingAttachment = null
             attachmentStatus.text = "Вложение: нет"
             val generation = commandGeneration.incrementAndGet()
+            val cancellationEpoch = AgentCommandCancellation.snapshot()
             val commandIsActive = {
-                commandGeneration.get() == generation
+                commandGeneration.get() == generation &&
+                    AgentCommandCancellation.isActive(cancellationEpoch)
             }
 
             Thread {
@@ -787,6 +816,7 @@ class MainActivity : Activity() {
                     )
 
                     runOnUiThread {
+                        if (!commandIsActive()) return@runOnUiThread
                         append("AI: " + reply)
 
                         execution
@@ -828,8 +858,10 @@ class MainActivity : Activity() {
         pendingAttachment = null
         attachmentStatus.text = "Вложение: нет"
         val generation = commandGeneration.incrementAndGet()
+        val cancellationEpoch = AgentCommandCancellation.snapshot()
         val commandIsActive = {
-            commandGeneration.get() == generation
+            commandGeneration.get() == generation &&
+                AgentCommandCancellation.isActive(cancellationEpoch)
         }
 
         Thread {
@@ -915,6 +947,7 @@ class MainActivity : Activity() {
                     }
 
                     runOnUiThread {
+                        if (!commandIsActive()) return@runOnUiThread
                         if (outcome.reply.isNotBlank()) {
                             append(
                                 "AI: " +
@@ -988,6 +1021,7 @@ class MainActivity : Activity() {
                         return@onFailure
                     }
                     runOnUiThread {
+                        if (!commandIsActive()) return@runOnUiThread
                         append(
                             "ERROR: " +
                                 (
