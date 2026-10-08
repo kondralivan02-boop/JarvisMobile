@@ -128,10 +128,14 @@ class MainActivity : Activity() {
         }
     }
 
+    // Convert layout spacing from density-independent pixels.
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density + 0.5f).toInt()
+
     private fun buildUi(): LinearLayout {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(20, 20, 20, 20)
+            setPadding(dp(16), dp(12), dp(16), dp(16))
             setBackgroundColor(Color.rgb(23, 23, 23))
         }
 
@@ -159,13 +163,14 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         val voiceToggle = button("Голосовой режим") { toggleVoiceMode() }
+        voiceToggle.contentDescription = "Включить или выключить голосовой режим"
         voiceModeButton = voiceToggle
         voiceRow.addView(voiceToggle)
         voiceStatus = TextView(this).apply {
             text = "Нажмите для голосового общения"
             setTextColor(Color.LTGRAY)
             textSize = 12f
-            setPadding(12, 0, 0, 0)
+            setPadding(dp(10), 0, 0, 0)
         }
         voiceRow.addView(
             voiceStatus,
@@ -176,7 +181,7 @@ class MainActivity : Activity() {
         val settingsPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
-            setPadding(0, 12, 0, 12)
+            setPadding(0, dp(12), 0, dp(12))
         }
         settingsPanel.addView(TextView(this).apply {
             text = "Настройки и диагностика"
@@ -205,7 +210,7 @@ class MainActivity : Activity() {
         runtimeInfo = TextView(this).apply {
             textSize = 12f
             setTextColor(Color.LTGRAY)
-            setPadding(12, 12, 12, 12)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
             setTextIsSelectable(true)
         }
         settingsPanel.addView(runtimeInfo)
@@ -264,7 +269,7 @@ class MainActivity : Activity() {
             text = "Вложение: нет"
             setTextColor(Color.GRAY)
             textSize = 13f
-            setPadding(0, 8, 0, 8)
+            setPadding(0, dp(8), 0, dp(8))
         }
         root.addView(attachmentStatus)
 
@@ -277,7 +282,7 @@ class MainActivity : Activity() {
             LinearLayout(this).apply {
                 orientation =
                     LinearLayout.VERTICAL
-                setPadding(4, 12, 4, 12)
+                setPadding(dp(4), dp(12), dp(4), dp(12))
             }
 
         conversationScroll.addView(
@@ -301,6 +306,7 @@ class MainActivity : Activity() {
             textSize = 25f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
+            setPadding(dp(20), 0, dp(20), 0)
         }
         conversationFrame.addView(
             emptyChatHint,
@@ -320,7 +326,7 @@ class MainActivity : Activity() {
 
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.BOTTOM
+            gravity = Gravity.CENTER_VERTICAL
         }
 
         row.addView(
@@ -336,9 +342,10 @@ class MainActivity : Activity() {
             setSingleLine(false)
             maxLines = 5
             textSize = 16f
-            setPadding(20, 12, 20, 12)
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            minHeight = dp(46)
             background = GradientDrawable().apply {
-                cornerRadius = 30f
+                cornerRadius = dp(24).toFloat()
                 setColor(Color.rgb(40, 40, 40))
             }
         }
@@ -375,6 +382,17 @@ class MainActivity : Activity() {
 
     private fun button(text: String, click: () -> Unit): Button = Button(this).apply {
         this.text = text
+        isAllCaps = false
+        textSize = 13f
+        setTextColor(Color.WHITE)
+        minHeight = dp(44)
+        minimumHeight = dp(44)
+        setPadding(dp(12), dp(8), dp(12), dp(8))
+        background = GradientDrawable().apply {
+            cornerRadius = dp(22).toFloat()
+            setColor(Color.rgb(43, 43, 43))
+            setStroke(dp(1), Color.rgb(62, 62, 62))
+        }
         setOnClickListener { click() }
     }
 
@@ -1188,7 +1206,7 @@ class MainActivity : Activity() {
                         Color.WHITE
                 }
             )
-            setPadding(20, 14, 20, 14)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
             maxWidth = (
                 resources.displayMetrics
                     .widthPixels * 0.84f
@@ -1196,27 +1214,12 @@ class MainActivity : Activity() {
 
             background =
                 GradientDrawable().apply {
-                    cornerRadius = 28f
+                    cornerRadius = dp(20).toFloat()
                     setColor(
                         when (kind) {
-                            MessageKind.USER ->
-                                Color.rgb(
-                                    45,
-                                    70,
-                                    95
-                                )
-                            MessageKind.ASSISTANT ->
-                                Color.rgb(
-                                    42,
-                                    42,
-                                    42
-                                )
-                            MessageKind.SYSTEM ->
-                                Color.rgb(
-                                    30,
-                                    30,
-                                    30
-                                )
+                            MessageKind.USER -> Color.rgb(47, 47, 47)
+                            MessageKind.ASSISTANT -> Color.TRANSPARENT
+                            MessageKind.SYSTEM -> Color.TRANSPARENT
                         }
                     )
                 }
@@ -1251,10 +1254,10 @@ class MainActivity : Activity() {
                     Gravity.START
                 }
                 setMargins(
-                    4,
-                    6,
-                    4,
-                    6
+                    dp(4),
+                    dp(6),
+                    dp(4),
+                    dp(6)
                 )
             }
 

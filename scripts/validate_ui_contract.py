@@ -75,6 +75,21 @@ require(
     "Successful model setup must update settings without polluting chat",
 )
 require(
+    "private fun dp(value: Int): Int" in text
+    and "setPadding(dp(16), dp(12), dp(16), dp(16))" in text
+    and "setPadding(dp(14), dp(12), dp(14), dp(12))" in text
+    and "cornerRadius = dp(20).toFloat()" in text,
+    "Chat dimensions and spacing must be density-independent",
+)
+require(
+    "isAllCaps = false" in text
+    and "minHeight = dp(44)" in text
+    and "setStroke(dp(1), Color.rgb(62, 62, 62))" in text
+    and "MessageKind.ASSISTANT -> Color.TRANSPARENT" in text
+    and "MessageKind.SYSTEM -> Color.TRANSPARENT" in text,
+    "Chat-first buttons and flat assistant messages must stay styled",
+)
+require(
     "logView" not in text,
     "Legacy monolithic logView must not return",
 )
