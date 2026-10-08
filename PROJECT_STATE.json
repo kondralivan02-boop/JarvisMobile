@@ -50,7 +50,7 @@
     "artifact_filename": "JarvisMobile-d7421e8.apk",
     "release_created": false,
     "release_blocker": "gh token invalid in Codex environment",
-    "unbuilt_code_head": "3522cf19dd7296ba8135a2e36c49b04f0867ba17"
+    "unbuilt_code_head": "aacd0a50a09c715d15b8c4133da3aa621b8a77ca"
   },
   "contracts": {
     "action_classes": 43,

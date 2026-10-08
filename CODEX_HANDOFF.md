@@ -20,12 +20,13 @@ Do not switch routine stabilization work to `main` or `stabilize/first-apk`.
 
 ## 2026-10-08 latest source and JVM test checkpoint
 
-Latest unbuilt voice-cancellation source/test head: `3522cf19dd7296ba8135a2e36c49b04f0867ba17`.
+Latest unbuilt voice-cancellation source/test head: `aacd0a50a09c715d15b8c4133da3aa621b8a77ca`.
 
 - `2fb1ddb`: fix missing closing brace in `VoiceStopPhrases.kt` (found by checking actual GitHub source against Kotlin compilation).
 - `7c8b72f`: expand deterministic JVM cancellation scenarios to 5: cancel before first dispatch; cancel between actions; cancel while network is in flight; stop follow-up action after an already completed dispatch; suppress stale replies.
 - `e1edf72`: capture uncaught worker-thread test exceptions and fail the JVM tests.
 - `3522cf1`: source validator rejects truncated stop-phrase object.
+- `aacd0a5`: block SpeechRecognizer while Jarvis TTS is speaking and make Voice mode start idempotent; lifecycle validator enforces both.
 
 Execution in this chat's separate JDK 21/Kotlin container (NOT an Android SDK environment): source files verified by matching Git blob SHAs to current GitHub; actual Kotlin compiler and JVM test passed; 50 consecutive JVM runs with 0 failures. 15/15 additional read-only source integration predicates passed, but the full repository validator suite was NOT executed here. Android Gradle build, apksigner and new device APK are NOT VERIFIED (no Android SDK 37 or JDK 17 in this container). GitHub Actions quota remains unavailable. Run the repository's `bash scripts/build_runtime_self_test.sh` in the prepared Android environment with the authorized local owner-binding values, and only then attempt a Samsung install/regression.
 

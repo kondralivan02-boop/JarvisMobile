@@ -5,7 +5,7 @@ Status: REBUILD_REQUIRED_FOR_VOICE_CANCELLATION
 Branch: `feature/runtime-self-test`
 
 Latest code head requiring executable verification:
-`3522cf19dd7296ba8135a2e36c49b04f0867ba17`
+`aacd0a50a09c715d15b8c4133da3aa621b8a77ca`
 
 Last build-verified/runtime APK:
 `d7421e8e1bcdb8d084e6bc13cff4343ea33e9435`
@@ -104,3 +104,12 @@ Next: In the existing Codex Android environment run the authoritative build entr
 
 The voice parser lacked a terminating closing brace after commit 70902be5. Fixed at 2fb1ddb; regression test added at 3522cf1.
 Five cancellation JVM scenarios now compile and pass, including worker failure capture. In the conversation's Linux container, 50 JVM repetitions passed; Kotlin source SHA hashes matched the GitHub blobs. This does not verify Android integration. Current environment only has JDK 21 and lacks Android SDK 37, so Gradle/app signing was NOT run. No fresh APK produced. Obtain JDK 17 and SDK 37 in the authorized Android build environment, with local owner SHA-256 values; never commit those values.
+
+## 2026-10-08 voice self-listening / duplicate start fix
+
+Code head `aacd0a50a09c715d15b8c4133da3aa621b8a77ca` adds two unbuilt runtime fixes:
+- SpeechRecognizer does not restart while `activeUtteranceId != null`, preventing Jarvis TTS from being fed back as user speech. Recognition during agent processing remains allowed so explicit stop phrases can still interrupt before TTS reply begins.
+- MainActivity refuses duplicate Voice mode start requests when `VoiceForegroundService.serviceRunning` is already true, avoiding repeated foreground-service starts and repeated conversation clutter.
+- `validate_voice_lifecycle.py` now enforces both contracts.
+
+Source inspection on the GitHub HEAD: 7/7 targeted invariants PASS. Android/Gradle/device verification is still required.
