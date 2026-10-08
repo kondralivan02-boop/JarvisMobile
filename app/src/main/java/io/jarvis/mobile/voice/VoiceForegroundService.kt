@@ -623,9 +623,14 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 if (!commandIsActive()) {
                     return@Thread
                 }
-                speakIfActive(if (error is io.jarvis.mobile.openai.ReauthRequiredException) {
-                    "Требуется ручной вход в ChatGPT"
-                } else "Не удалось выполнить команду", commandIsActive)
+                val message = when (error) {
+                    is io.jarvis.mobile.openai.ReauthRequiredException ->
+                        "Требуется ручной вход в ChatGPT"
+                    is io.jarvis.mobile.openai.NetworkUnavailableException ->
+                        "Нет подключения к интернету"
+                    else -> "Не удалось выполнить команду"
+                }
+                speakIfActive(message, commandIsActive)
             } finally {
                 processing.set(false)
                 AgentExecutionGate.release()
