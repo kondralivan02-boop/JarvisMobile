@@ -653,6 +653,25 @@ class MainActivity : Activity() {
         startVoiceMode()
     }
 
+    private fun waitForVoiceModeStart(remainingChecks: Int) {
+        voiceModeButton?.postDelayed({
+            if (!voiceModeStartRequested || voiceModeStopPending) return@postDelayed
+            when {
+                VoiceForegroundService.serviceRunning -> {
+                    voiceModeStartRequested = false
+                    voiceModeButton?.text = "Остановить голос"
+                    voiceStatus?.text = "Слушаю «Джарвис»"
+                }
+                remainingChecks == 0 -> {
+                    voiceModeStartRequested = false
+                    voiceModeButton?.text = "Голосовой режим"
+                    voiceStatus?.text = "Запуск голосового режима не подтверждён"
+                }
+                else -> waitForVoiceModeStart(remainingChecks - 1)
+            }
+        }, 300L)
+    }
+
     private fun waitForVoiceModeStop(remainingChecks: Int) {
         voiceModeButton?.postDelayed({
             if (!voiceModeStopPending) return@postDelayed
@@ -713,6 +732,7 @@ class MainActivity : Activity() {
         }.onSuccess {
             voiceModeButton?.text = "Остановить голос"
             voiceStatus?.text = "Запускаю голосовой режим…"
+            waitForVoiceModeStart(16)
         }.onFailure { error ->
             voiceModeStartRequested = false
             voiceModeButton?.text = "Голосовой режим"
