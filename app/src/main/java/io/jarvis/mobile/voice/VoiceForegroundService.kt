@@ -165,7 +165,6 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
 
     override fun onDestroy() {
         commandGeneration.incrementAndGet()
-        AgentCommandCancellation.cancel()
         running = false
         interruptActiveCommand()
         running = false
@@ -487,7 +486,10 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     }
 
     private fun interruptActiveCommand() {
-        commandWorker?.let { openAiClient.cancelRequestsFor(it) }
+        commandWorker?.let { worker ->
+            openAiClient.cancelRequestsFor(worker)
+            auth.cancelRequestsFor(worker)
+        }
     }
 
     private fun cancelCurrentCommand() {
