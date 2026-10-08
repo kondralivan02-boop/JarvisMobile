@@ -133,6 +133,13 @@ require(
     "Voice stop must gate dictation during asynchronous service shutdown",
 )
 require(
+    "waitForVoiceModeStart(16)" in text
+    and "if (!voiceModeStartRequested || voiceModeStopPending) return@postDelayed" in text
+    and 'VoiceForegroundService.serviceRunning -> {' in text
+    and 'voiceStatus?.text = "Запуск голосового режима не подтверждён"' in text,
+    "Voice start must time out its pending UI state if Android never starts the service",
+)
+require(
     "logView" not in text,
     "Legacy monolithic logView must not return",
 )
