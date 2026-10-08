@@ -61,6 +61,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     private lateinit var auth: OpenAiAuthManager
     private lateinit var ownerGate: OwnerGate
     private lateinit var orchestrator: AgentOrchestrator
+    private lateinit var openAiClient: OpenAiClient
+    @Volatile private var commandWorker: Thread? = null
     private lateinit var modelPreference: ModelPreference
     private lateinit var conversationStore: ConversationStore
 
@@ -84,7 +86,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         ownerGate = OwnerGate(this)
         modelPreference = ModelPreference(this)
         conversationStore = ConversationStore(this)
-        orchestrator = AgentOrchestrator(ActionEngine(this), OpenAiClient(auth))
+        openAiClient = OpenAiClient(auth)
+        orchestrator = AgentOrchestrator(ActionEngine(this), openAiClient)
         session = auth.existingSession()
         selectedModel = null
 
@@ -131,6 +134,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 AgentCommandCancellation.cancel()
                 commandGeneration.incrementAndGet()
                 running = false
+                interruptActiveCommand()
                 serviceRunning = false
                 pendingConfirmation = null
                 awaitingCommand = false
@@ -161,6 +165,9 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
 
     override fun onDestroy() {
         commandGeneration.incrementAndGet()
+        AgentCommandCancellation.cancel()
+        running = false
+        interruptActiveCommand()
         running = false
         serviceRunning = false
         pendingConfirmation = null
@@ -377,7 +384,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                     AgentCommandCancellation.isActive(cancellationEpoch)
             }
             scheduleListen(150L)
-            Thread {
+            val worker = Thread {
                 try {
                     val activeSession =
                         auth.existingSession()
@@ -411,11 +418,14 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 } finally {
                     processing.set(false)
                     AgentExecutionGate.release()
+                    if (commandWorker === Thread.currentThread()) commandWorker = null
                     if (running) {
                         mainHandler.post { scheduleListen(250L) }
                     }
                 }
-            }.start()
+            }
+            commandWorker = worker
+            worker.start()
             return
         }
 
@@ -476,9 +486,14 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             .trim(' ', ',', '.', ':', ';', '-', '!')
     }
 
+    private fun interruptActiveCommand() {
+        commandWorker?.let { openAiClient.cancelRequestsFor(it) }
+    }
+
     private fun cancelCurrentCommand() {
         AgentCommandCancellation.cancel()
         commandGeneration.incrementAndGet()
+        interruptActiveCommand()
         pendingConfirmation = null
         awaitingCommand = false
         commandDeadlineMs = 0L
@@ -539,7 +554,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         }
         scheduleListen(350L)
 
-        Thread {
+        val worker = Thread {
             try {
                 val fresh = current
 
@@ -647,6 +662,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             } finally {
                 processing.set(false)
                 AgentExecutionGate.release()
+                if (commandWorker === Thread.currentThread()) commandWorker = null
                 if (running) {
                     // Do not restart recognition over a queued or active TTS reply.
                     // Its completion callback owns the post-speech restart.
@@ -657,7 +673,9 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                     }
                 }
             }
-        }.start()
+        }
+        commandWorker = worker
+        worker.start()
     }
 
     private fun loadModelIfPossible() {
@@ -680,7 +698,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     }
 
     private fun chooseAvailableModel(current: OpenAiSession): String? {
-        val models = OpenAiClient(auth).listModels(current)
+        val models = openAiClient.listModels(current)
         if (models.isEmpty()) {
             modelPreference.set(null)
             return null
