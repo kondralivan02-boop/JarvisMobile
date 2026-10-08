@@ -118,6 +118,13 @@ require(
     "Successful sign-in must not print identity diagnostics into the conversation",
 )
 require(
+    'append("OPENAI: opening sign-in…")' not in text
+    and 'append("OPENAI: подключено")' not in text
+    and 'updateRuntimeInfo()' in text
+    and 'append("OPENAI ERROR: ${it.message}")' in text,
+    "Routine sign-in status must stay in settings, but auth errors remain visible",
+)
+require(
     "logView" not in text,
     "Legacy monolithic logView must not return",
 )

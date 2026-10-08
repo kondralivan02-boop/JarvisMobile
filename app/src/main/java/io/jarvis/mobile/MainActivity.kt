@@ -693,14 +693,12 @@ class MainActivity : Activity() {
     }
 
     private fun connectOpenAi() {
-        append("OPENAI: opening sign-in…")
         auth.beginSignIn { result ->
             runOnUiThread {
                 result.onSuccess {
                     session = it
                     selectedModel = null
                     updateRuntimeInfo()
-                    append("OPENAI: подключено")
                     loadModels(it)
                 }.onFailure {
                     append("OPENAI ERROR: ${it.message}")
