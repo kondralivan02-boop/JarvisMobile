@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -51,6 +52,9 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     @Volatile
     private var recognitionActive = false
     private var consecutiveNoMatch = 0
+    // The platform can rate-limit recognition. Never shorten its cooldown
+    // when command completion or another callback requests a quicker retry.
+    private var recognitionCooldownUntilMs = 0L
 
     private lateinit var recognizer: SpeechRecognizer
     private lateinit var tts: TextToSpeech
@@ -213,6 +217,9 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             return
         }
         recognitionActive = false
+        if (error == SpeechRecognizer.ERROR_TOO_MANY_REQUESTS) {
+            recognitionCooldownUntilMs = SystemClock.elapsedRealtime() + 5_000L
+        }
 
         if (error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
             updateNotification("Ошибка распознавания: $error")
@@ -795,8 +802,11 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         // TTS and recognition must not overlap. The matching TTS callback
         // schedules the next recognition attempt after speech has finished.
         if (activeUtteranceId != null || pendingSpeech != null) return
+        val cooldownRemaining =
+            (recognitionCooldownUntilMs - SystemClock.elapsedRealtime())
+                .coerceAtLeast(0L)
         mainHandler.removeCallbacks(listenRunnable)
-        mainHandler.postDelayed(listenRunnable, delayMs)
+        mainHandler.postDelayed(listenRunnable, maxOf(delayMs, cooldownRemaining))
     }
 
     private fun speakIfActive(
