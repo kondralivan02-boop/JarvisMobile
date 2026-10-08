@@ -691,7 +691,16 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     }
 
     private fun listenNow() {
-        if (!running || recognitionActive) return
+        // Do not let Jarvis feed its own TTS reply back into SpeechRecognizer.
+        // Processing may still keep the recognizer active so an explicit stop
+        // command can interrupt a long-running agent task.
+        if (
+            !running ||
+            recognitionActive ||
+            activeUtteranceId != null
+        ) {
+            return
+        }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             updateNotification("Распознавание речи недоступно")
             return

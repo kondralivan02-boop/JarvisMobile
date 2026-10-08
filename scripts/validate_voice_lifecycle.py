@@ -62,6 +62,9 @@ for name, sink in [('VoiceController', 'onText(text)'),
 main = (root / 'app/src/main/java/io/jarvis/mobile/MainActivity.kt').read_text()
 service = (root / 'app/src/main/java/io/jarvis/mobile/voice/VoiceForegroundService.kt').read_text()
 require('append("VOICE: $status")' not in main, 'Voice status must not append conversation messages')
+require('if (VoiceForegroundService.serviceRunning)' in main
+        and main.find('if (VoiceForegroundService.serviceRunning)') < main.find('startForegroundService(intent)'),
+        'Voice mode start must be idempotent and avoid duplicate service starts/messages')
 require("commandGeneration" in service and "commandIsActive" in service
         and "shouldContinue = commandIsActive" in service,
         "Voice stop/destroy must invalidate in-flight agent commands")
@@ -70,6 +73,9 @@ require("activeUtteranceId" in service
         and "status == TextToSpeech.SUCCESS" in service
         and "Озвучивание недоступно; продолжаю слушать" in service,
         "TTS failure and stale callbacks must not stop or corrupt the listen loop")
+listen_now = service[service.find('private fun listenNow()'):service.find('private fun stopListening()')]
+require('activeUtteranceId != null' in listen_now,
+        'SpeechRecognizer must not restart while Jarvis TTS is still speaking')
 if errors:
     print('VOICE LIFECYCLE CONTRACT: FAIL\n' + '\n'.join(errors))
     sys.exit(1)

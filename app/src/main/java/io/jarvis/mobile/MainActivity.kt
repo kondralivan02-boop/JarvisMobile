@@ -537,6 +537,11 @@ class MainActivity : Activity() {
     }
 
     private fun startVoiceMode() {
+        if (VoiceForegroundService.serviceRunning) {
+            voiceStatus?.text = "Voice mode уже включён"
+            return
+        }
+
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             append("VOICE MODE: нужно разрешение на микрофон")
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 11)
