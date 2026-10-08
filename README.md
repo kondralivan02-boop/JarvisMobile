@@ -1,5 +1,9 @@
 # Jarvis Mobile — personal Android/OpenAI assistant
 
+📘 **[Справочник на русском: возможности, команды, безопасность и диагностика](docs/USER_GUIDE_RU.md)**
+
+> The Russian user guide reflects the tested 0.7.0-dev source snapshot; its verified/unverified distinctions take precedence over older roadmap text below.
+
 Version: 0.7.0-dev
 
 Jarvis Mobile is an independent Android assistant prototype. It is **not** the official ChatGPT app and must not be presented as an OpenAI product.
