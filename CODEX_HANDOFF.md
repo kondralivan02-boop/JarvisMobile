@@ -18,6 +18,19 @@ Read, in order:
 Do not switch routine stabilization work to `main` or `stabilize/first-apk`.
 
 
+## 2026-10-08 latest source and JVM test checkpoint
+
+Latest unbuilt voice-cancellation source/test head: `3522cf19dd7296ba8135a2e36c49b04f0867ba17`.
+
+- `2fb1ddb`: fix missing closing brace in `VoiceStopPhrases.kt` (found by checking actual GitHub source against Kotlin compilation).
+- `7c8b72f`: expand deterministic JVM cancellation scenarios to 5: cancel before first dispatch; cancel between actions; cancel while network is in flight; stop follow-up action after an already completed dispatch; suppress stale replies.
+- `e1edf72`: capture uncaught worker-thread test exceptions and fail the JVM tests.
+- `3522cf1`: source validator rejects truncated stop-phrase object.
+
+Execution in this chat's separate JDK 21/Kotlin container (NOT an Android SDK environment): source files verified by matching Git blob SHAs to current GitHub; actual Kotlin compiler and JVM test passed; 50 consecutive JVM runs with 0 failures. 15/15 additional read-only source integration predicates passed, but the full repository validator suite was NOT executed here. Android Gradle build, apksigner and new device APK are NOT VERIFIED (no Android SDK 37 or JDK 17 in this container). GitHub Actions quota remains unavailable. Run the repository's `bash scripts/build_runtime_self_test.sh` in the prepared Android environment with the authorized local owner-binding values, and only then attempt a Samsung install/regression.
+
+Important: JVM tests use fake action workers and do not demonstrate that Android SpeechRecognizer will reliably capture stop utterances while handling audio focus, TTS and microphone lifecycle on the Samsung A52. No already-dispatched action can be reversed.
+
 ## 2026-10-08 priority handoff: unbuilt voice cancellation code
 
 Build latest `feature/runtime-self-test` HEAD. Code-through-tests baseline: `70902be55f092722c00f07a2f488e6ab1412a3de`. Subsequent commits may be documentation only.

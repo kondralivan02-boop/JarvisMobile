@@ -5,7 +5,7 @@ Status: REBUILD_REQUIRED_FOR_VOICE_CANCELLATION
 Branch: `feature/runtime-self-test`
 
 Latest code head requiring executable verification:
-`70902be55f092722c00f07a2f488e6ab1412a3de`
+`3522cf19dd7296ba8135a2e36c49b04f0867ba17`
 
 Last build-verified/runtime APK:
 `d7421e8e1bcdb8d084e6bc13cff4343ea33e9435`
@@ -99,3 +99,8 @@ Evidence available in this conversation: 10/10 GitHub-source static invariants c
 Known limitations: the voice service uses the existing single SpeechRecognizer in a receive-stop-while-processing loop, NOT a separately proven hotword/audio subsystem; Android recognizer/TTS conflicts and microphone ownership require device testing. Cancellation is cooperative, cannot undo an already-dispatched Android action, and an in-flight HTTP call may retain the execution gate until it returns. History append versus cancellation has a small concurrency window. VoiceService + VoiceController simultaneous microphone use needs investigation. Duplicate Recents/calendar actions remain untriaged.
 
 Next: In the existing Codex Android environment run the authoritative build entrypoint with owner hashes supplied securely, not committed. After successful APK install on Samsung Galaxy A52 remind user to enable JarvisAccessibilityService. Test with a slow two-step command and 'Стоп, Джарвис', capturing action logs and runtime identity; do not rely on human reaction race or claim device PASS without observed evidence.
+
+## 2026-10-08 runnable Kotlin sanity pass
+
+The voice parser lacked a terminating closing brace after commit 70902be5. Fixed at 2fb1ddb; regression test added at 3522cf1.
+Five cancellation JVM scenarios now compile and pass, including worker failure capture. In the conversation's Linux container, 50 JVM repetitions passed; Kotlin source SHA hashes matched the GitHub blobs. This does not verify Android integration. Current environment only has JDK 21 and lacks Android SDK 37, so Gradle/app signing was NOT run. No fresh APK produced. Obtain JDK 17 and SDK 37 in the authorized Android build environment, with local owner SHA-256 values; never commit those values.
