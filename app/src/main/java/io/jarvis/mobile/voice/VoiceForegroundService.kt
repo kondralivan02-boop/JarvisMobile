@@ -112,6 +112,11 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action ?: ACTION_START) {
+            ACTION_CANCEL_COMMAND -> {
+                cancelCurrentCommand()
+                return START_NOT_STICKY
+            }
+
             ACTION_STOP -> {
                 commandGeneration.incrementAndGet()
                 running = false
@@ -413,6 +418,23 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             .trim(' ', ',', '.', ':', ';', '-', '!')
     }
 
+    private fun cancelCurrentCommand() {
+        commandGeneration.incrementAndGet()
+        pendingConfirmation = null
+        awaitingCommand = false
+        commandDeadlineMs = 0L
+        pendingSpeech = null
+        activeUtteranceId = null
+        mainHandler.post {
+            if (!running) return@post
+            runCatching { tts.stop() }
+            updateNotification("Команда отменена")
+            if (!processing.get()) {
+                scheduleListen(250L)
+            }
+        }
+    }
+
     private fun executeCommand(command: String) {
         val current =
             auth.existingSession()
@@ -553,6 +575,9 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             } finally {
                 processing.set(false)
                 AgentExecutionGate.release()
+                if (running && commandGeneration.get() != generation) {
+                    mainHandler.post { scheduleListen(250L) }
+                }
             }
         }.start()
     }
@@ -748,6 +773,13 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val cancelIntent = PendingIntent.getService(
+            this,
+            2,
+            Intent(this, VoiceForegroundService::class.java).setAction(ACTION_CANCEL_COMMAND),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
         val stopIntent = PendingIntent.getService(
             this,
             1,
@@ -761,6 +793,13 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             .setContentText(status)
             .setContentIntent(openIntent)
             .setOngoing(true)
+            .addAction(
+                Notification.Action.Builder(
+                    null,
+                    "Отменить команду",
+                    cancelIntent
+                ).build()
+            )
             .addAction(
                 Notification.Action.Builder(
                     null,
@@ -792,6 +831,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
 
         const val ACTION_START = "io.jarvis.mobile.voice.START"
         const val ACTION_STOP = "io.jarvis.mobile.voice.STOP"
+        const val ACTION_CANCEL_COMMAND = "io.jarvis.mobile.voice.CANCEL_COMMAND"
 
         private const val CHANNEL_ID = "jarvis_voice_mode"
         private const val NOTIFICATION_ID = 1001
