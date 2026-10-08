@@ -90,6 +90,18 @@ require(
     "Chat-first buttons and flat assistant messages must stay styled",
 )
 require(
+    'text = ""\n            visibility = View.GONE' in text
+    and "attachmentStatus.visibility = View.VISIBLE" in text
+    and text.count("attachmentStatus.visibility = View.GONE") >= 3,
+    "Attachment badge must be hidden when idle and shown only during loading or selection",
+)
+require(
+    'contentDescription = "Прикрепить файл"' in text
+    and 'contentDescription = "Продиктовать сообщение"' in text
+    and 'contentDescription = "Отправить сообщение"' in text,
+    "Icon composer actions must have accessible descriptions",
+)
+require(
     "logView" not in text,
     "Legacy monolithic logView must not return",
 )

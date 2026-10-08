@@ -266,7 +266,8 @@ class MainActivity : Activity() {
         }
 
         attachmentStatus = TextView(this).apply {
-            text = "Вложение: нет"
+            text = ""
+            visibility = View.GONE
             setTextColor(Color.GRAY)
             textSize = 13f
             setPadding(0, dp(8), 0, dp(8))
@@ -332,7 +333,7 @@ class MainActivity : Activity() {
         row.addView(
             button("＋") {
                 pickAttachment()
-            }
+            }.apply { contentDescription = "Прикрепить файл" }
         )
 
         input = EditText(this).apply {
@@ -366,13 +367,13 @@ class MainActivity : Activity() {
                 } else {
                     voice.listen()
                 }
-            }
+            }.apply { contentDescription = "Продиктовать сообщение" }
         )
 
         row.addView(
             button("↑") {
                 send(input.text.toString())
-            }
+            }.apply { contentDescription = "Отправить сообщение" }
         )
 
         root.addView(row)
@@ -455,7 +456,7 @@ class MainActivity : Activity() {
         conversationStore.clear()
         pendingConfirmation = null
         pendingAttachment = null
-        attachmentStatus.text = "Вложение: нет"
+        attachmentStatus.visibility = View.GONE
         input.setText("")
         messageContainer.removeAllViews()
         emptyChatHint.visibility = View.VISIBLE
@@ -524,6 +525,7 @@ class MainActivity : Activity() {
                 val generation =
                     attachmentGeneration.incrementAndGet()
                 pendingAttachment = null
+                attachmentStatus.visibility = View.VISIBLE
                 attachmentStatus.text =
                     "Вложение: загрузка…"
 
@@ -892,7 +894,7 @@ class MainActivity : Activity() {
             }
 
             pendingAttachment = null
-            attachmentStatus.text = "Вложение: нет"
+            attachmentStatus.visibility = View.GONE
             val generation = commandGeneration.incrementAndGet()
             val cancellationEpoch = AgentCommandCancellation.snapshot()
             val commandIsActive = {
@@ -980,7 +982,7 @@ class MainActivity : Activity() {
         }
 
         pendingAttachment = null
-        attachmentStatus.text = "Вложение: нет"
+        attachmentStatus.visibility = View.GONE
         val generation = commandGeneration.incrementAndGet()
         val cancellationEpoch = AgentCommandCancellation.snapshot()
         val commandIsActive = {
