@@ -1,6 +1,6 @@
 # JarvisMobile — current Codex handoff
 
-Updated: 2026-10-07
+Updated: 2026-10-08
 
 ## Start here
 
@@ -17,6 +17,14 @@ Read, in order:
 
 Do not switch routine stabilization work to `main` or `stabilize/first-apk`.
 
+
+## 2026-10-08 priority handoff: unbuilt voice cancellation code
+
+Build latest `feature/runtime-self-test` HEAD. Code-through-tests baseline: `70902be55f092722c00f07a2f488e6ab1412a3de`. Subsequent commits may be documentation only.
+
+Voice/chat-mic cancellation is now wired to a shared atomic epoch; background recognition attempts to hear exact stop commands during processing; confirmation path and stale UI/TTS callbacks have guards. New `scripts/test_voice_cancellation.py` runs static source contracts, and when available, JVM Kotlin fake-executor scenarios. **Do not call this Android/device-verified.** Last installed APK remains d7421e8. Local environment lacked Android SDK and could not resolve dl.google.com.
+
+Read `CODEX_BUILD_CHECKPOINT.md` for the new voice interruption issue, build requirements, known cancellation and microphone limitations. Before all phone regressions re-enable JarvisAccessibilityService if necessary.
 
 ## 2026-10-07 current checkpoint
 

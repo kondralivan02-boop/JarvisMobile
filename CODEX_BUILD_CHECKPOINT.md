@@ -1,11 +1,11 @@
 # Codex build checkpoint
 
-Status: REBUILD_REQUIRED_FOR_ERROR_COPY
+Status: REBUILD_REQUIRED_FOR_VOICE_CANCELLATION
 
 Branch: `feature/runtime-self-test`
 
 Latest code head requiring executable verification:
-`a456b35f18708fc49a9d25baecc1abc351510ab0`
+`70902be55f092722c00f07a2f488e6ab1412a3de`
 
 Last build-verified/runtime APK:
 `d7421e8e1bcdb8d084e6bc13cff4343ea33e9435`
@@ -84,3 +84,18 @@ Required next engineering work:
 5. Run scripts/build_runtime_self_test.sh and report exact build/APK evidence. Existing current HEAD is NOT Gradle verified.
 
 Device preflight: remind user to enable JarvisAccessibilityService after APK update. The 2026-10-08 03:44:31 Self-Test on d7421e8 had Accessibility PASS, Voice running=true, voice success=28 errors=27, PSS=90MB, heap=5MB, agent_busy=false; this does not establish successful cancellation.
+
+## 2026-10-08 implementation and verification checkpoint
+
+Latest code changes since the installed d7421e8 APK:
+- 9066884: separate CANCEL_COMMAND notification action from full voice STOP (unbuilt).
+- 39807c1: recognizer rearmed while voice agent processes; exact stop utterances accepted (unbuilt).
+- 6d19be8: process-wide atomic cancellation epoch, shared stop phrase parser, stale TTS checks, interruptible confirmed voice path (unbuilt).
+- 932e1cf: typed/chat-mic stop bypasses auth and busy gate; UI worker epochs and UI-thread publication guards (unbuilt).
+- 70902be: static voice cancellation integration contract, Kotlin/JVM fake-executor regression tests and build script integration (unbuilt).
+
+Evidence available in this conversation: 10/10 GitHub-source static invariants checked; separate Kotlin/JVM standalone helpers and 2 deterministic fake-executor cancellation scenarios PASS in local tool environment. Android Gradle/app compilation and device testing NOT RUN. The local container has no Android SDK/Gradle installation and cannot resolve dl.google.com to install the SDK. No current owner-binding hashes in build environment. DO NOT represent those results as full APK pass.
+
+Known limitations: the voice service uses the existing single SpeechRecognizer in a receive-stop-while-processing loop, NOT a separately proven hotword/audio subsystem; Android recognizer/TTS conflicts and microphone ownership require device testing. Cancellation is cooperative, cannot undo an already-dispatched Android action, and an in-flight HTTP call may retain the execution gate until it returns. History append versus cancellation has a small concurrency window. VoiceService + VoiceController simultaneous microphone use needs investigation. Duplicate Recents/calendar actions remain untriaged.
+
+Next: In the existing Codex Android environment run the authoritative build entrypoint with owner hashes supplied securely, not committed. After successful APK install on Samsung Galaxy A52 remind user to enable JarvisAccessibilityService. Test with a slow two-step command and 'Стоп, Джарвис', capturing action logs and runtime identity; do not rely on human reaction race or claim device PASS without observed evidence.
