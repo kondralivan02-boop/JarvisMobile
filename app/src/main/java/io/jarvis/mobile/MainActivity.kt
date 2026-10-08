@@ -627,12 +627,20 @@ class MainActivity : Activity() {
         if (VoiceForegroundService.serviceRunning || voiceModeStartRequested) {
             voiceModeStartRequested = false
             // ACTION_STOP cancels the current voice command and terminates listening.
-            startService(
-                Intent(this, VoiceForegroundService::class.java)
-                    .setAction(VoiceForegroundService.ACTION_STOP)
-            )
-            voiceModeButton?.text = "Голосовой режим"
-            voiceStatus?.text = "Остановка голосового режима запрошена"
+            runCatching {
+                startService(
+                    Intent(this, VoiceForegroundService::class.java)
+                        .setAction(VoiceForegroundService.ACTION_STOP)
+                )
+            }.onSuccess {
+                voiceModeButton?.text = "Голосовой режим"
+                voiceStatus?.text = "Остановка голосового режима запрошена"
+            }.onFailure { error ->
+                voiceModeStartRequested = true
+                voiceModeButton?.text = "Остановить голос"
+                voiceStatus?.text = "Не удалось остановить голосовой режим"
+                append("VOICE MODE ERROR: " + (error.message ?: "stop failed"))
+            }
             return
         }
         startVoiceMode()
@@ -671,9 +679,17 @@ class MainActivity : Activity() {
         val intent = Intent(this, VoiceForegroundService::class.java)
             .setAction(VoiceForegroundService.ACTION_START)
         voiceModeStartRequested = true
-        startForegroundService(intent)
-        voiceModeButton?.text = "Остановить голос"
-        voiceStatus?.text = "Запускаю голосовой режим…"
+        runCatching {
+            startForegroundService(intent)
+        }.onSuccess {
+            voiceModeButton?.text = "Остановить голос"
+            voiceStatus?.text = "Запускаю голосовой режим…"
+        }.onFailure { error ->
+            voiceModeStartRequested = false
+            voiceModeButton?.text = "Голосовой режим"
+            voiceStatus?.text = "Не удалось включить голосовой режим"
+            append("VOICE MODE ERROR: " + (error.message ?: "start failed"))
+        }
     }
 
     private fun connectOpenAi() {
@@ -685,8 +701,6 @@ class MainActivity : Activity() {
                     selectedModel = null
                     updateRuntimeInfo()
                     append("OPENAI: подключено")
-                    append("ACCOUNT FP: ${ownerGate.accountFingerprint(it)}")
-                    append("OWNER STATUS: ${ownerGate.authorizationStatus(it)}")
                     loadModels(it)
                 }.onFailure {
                     append("OPENAI ERROR: ${it.message}")

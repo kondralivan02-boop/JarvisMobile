@@ -102,6 +102,22 @@ require(
     "Icon composer actions must have accessible descriptions",
 )
 require(
+    'runCatching {\n            startForegroundService(intent)' in text
+    and 'voiceModeStartRequested = false\n            voiceModeButton?.text = "Голосовой режим"' in text
+    and 'append("VOICE MODE ERROR: " + (error.message ?: "start failed"))' in text,
+    "Voice mode launch failure must recover the main toggle and report error",
+)
+require(
+    'startService(\n                    Intent(this, VoiceForegroundService::class.java)' in text
+    and 'append("VOICE MODE ERROR: " + (error.message ?: "stop failed"))' in text,
+    "Voice mode stop failure must not falsely claim success",
+)
+require(
+    'append("ACCOUNT FP: ${ownerGate.accountFingerprint(it)}")' not in text
+    and 'append("OWNER STATUS: ${ownerGate.authorizationStatus(it)}")' not in text,
+    "Successful sign-in must not print identity diagnostics into the conversation",
+)
+require(
     "logView" not in text,
     "Legacy monolithic logView must not return",
 )
