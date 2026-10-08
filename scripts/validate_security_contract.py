@@ -81,7 +81,12 @@ require(
 require(
     "cameraCaptureAuthorized =" in orchestrator
     and "userExplicitlyRequestedPhoto(userText)" in orchestrator,
-    "Camera capture authorization must come from the original user request",
+    "Photo intent must be interpreted from the original user request",
+)
+require(
+    'if (isCameraCaptureTarget(label)) {\n            return "Подтвердить съёмку фотографии"' in policy
+    and "return if (cameraCaptureAuthorized)" not in policy,
+    "Original photo intent cannot replace separate user shutter confirmation",
 )
 require(
     "Contact has multiple phone numbers" in contact_resolver
