@@ -2,6 +2,8 @@ package io.jarvis.mobile.openai
 
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import io.jarvis.mobile.storage.TokenVault
 import org.json.JSONObject
@@ -116,6 +118,7 @@ class OpenAiAuthManager(private val context: Context) {
     }
 
     fun <T> withFreshSession(session: OpenAiSession, request: (OpenAiSession) -> T): T {
+        if (!hasNetwork()) throw NetworkUnavailableException()
         var active = currentSession(session)
         var refreshAttempted = false
         if (active.expiresAtEpochSeconds <= System.currentTimeMillis() / 1000L + EXPIRY_SAFETY_SECONDS) {
@@ -155,6 +158,13 @@ class OpenAiAuthManager(private val context: Context) {
             }
             throw OpenAiRequestAfterRefreshException(error)
         }
+    }
+
+    private fun hasNetwork(): Boolean {
+        val manager = context.getSystemService(ConnectivityManager::class.java) ?: return false
+        val network = manager.activeNetwork ?: return false
+        val capabilities = manager.getNetworkCapabilities(network) ?: return false
+        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
     private fun currentSession(session: OpenAiSession): OpenAiSession = synchronized(TokenVault.SESSION_LOCK) {
@@ -304,6 +314,7 @@ class OpenAiAuthManager(private val context: Context) {
     }
 }
 
+class NetworkUnavailableException : java.io.IOException("Нет подключения к интернету")
 class ReauthRequiredException : IllegalStateException("Требуется ручной вход в ChatGPT: сессия не может быть обновлена")
 class SessionRefreshException : java.io.IOException("Не удалось обновить сессию OpenAI; повторите запрос позже")
 class AuthProtocolException : java.io.IOException("OpenAI refresh protocol/auth error; session preserved")
