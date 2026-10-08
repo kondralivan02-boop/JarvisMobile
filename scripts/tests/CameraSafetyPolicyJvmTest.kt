@@ -4,8 +4,8 @@ import io.jarvis.mobile.agent.ActionSafetyPolicy
 fun main() {
     var passed = 0
 
-    fun test(name: String, check: () -> Boolean) {
-        check(check()) { "FAIL: $name" }
+    fun test(name: String, condition: () -> Boolean) {
+        check(condition()) { "FAIL: $name" }
         passed += 1
         println("PASS: $name")
     }
