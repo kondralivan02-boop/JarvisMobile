@@ -110,13 +110,19 @@ class VoiceController(
         if (!recognitionActive || destroyed) return
         recognitionActive = false
         if (error == SpeechRecognizer.ERROR_NO_MATCH) {
-            consecutiveNoMatch = (consecutiveNoMatch + 1).coerceAtMost(3)
+            // One-shot dictation must not retry forever when no speech is detected.
+            // Three bounded retries are allowed; the fourth NO_MATCH ends the attempt.
+            consecutiveNoMatch = (consecutiveNoMatch + 1).coerceAtMost(4)
+            mainHandler.removeCallbacks(retryListening)
+            if (consecutiveNoMatch >= 4) {
+                onStatus("Не расслышала. Нажмите микрофон ещё раз.")
+                return
+            }
             val delay = when (consecutiveNoMatch) {
                 1 -> 750L
                 2 -> 1_500L
                 else -> 2_500L
             }
-            mainHandler.removeCallbacks(retryListening)
             mainHandler.postDelayed(retryListening, delay)
             return
         }
