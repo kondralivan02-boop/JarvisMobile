@@ -123,6 +123,45 @@ require(
     and 'AgentExecutionGate.release()' not in cancel,
     'Cancellation must resume listening without prematurely releasing the command execution gate',
 )
+# Active cancellation of network calls must remain scoped to the command's
+# actual worker thread. A cancelled stream must not leave the execution gate
+# permanently occupied, nor may cancellation release a gate it does not own.
+client = (root / 'app/src/main/java/io/jarvis/mobile/openai/OpenAiClient.kt').read_text()
+auth = (root / 'app/src/main/java/io/jarvis/mobile/openai/OpenAiAuthManager.kt').read_text()
+require(
+    'fun cancelRequestsFor(worker: Thread)' in client
+    and 'activeConnections[worker]?.disconnect()' in client
+    and 'activeConnections.remove(worker, conn)' in client
+    and client.count('val worker = registerConnection(conn)') == 2,
+    'OpenAI model discovery and Responses connections must be tracked and cancellable',
+)
+require(
+    'fun cancelRequestsFor(worker: Thread)' in auth
+    and 'activeConnections[worker]?.disconnect()' in auth
+    and 'activeConnections.remove(worker, conn)' in auth
+    and 'worker.isInterrupted' in auth,
+    'OpenAI session refresh connections must be interruptible and cleaned up',
+)
+require(
+    'private fun interruptActiveCommand()' in service
+    and 'openAiClient.cancelRequestsFor(worker)' in service
+    and 'auth.cancelRequestsFor(worker)' in service
+    and service.count('commandWorker = worker') == 2
+    and service.count('if (commandWorker === Thread.currentThread()) commandWorker = null') == 2,
+    'Both voice command worker paths must have ownership-scoped cancellation and cleanup',
+)
+require(
+    'interruptActiveCommand()' in cancel
+    and 'AgentExecutionGate.release()' not in cancel
+    and 'commandGeneration.incrementAndGet()' in cancel,
+    'Cancelling a voice command must abort in-flight work without prematurely releasing execution gate',
+)
+stop = service[service.find('ACTION_STOP -> {'):service.find('ACTION_START -> {')]
+require(
+    'interruptActiveCommand()' in stop
+    and 'running = false' in stop,
+    'Stopping voice mode must terminate its active network worker',
+)
 if errors:
     print('VOICE LIFECYCLE CONTRACT: FAIL\n' + '\n'.join(errors))
     sys.exit(1)
