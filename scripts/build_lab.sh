@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Independent Android package, never install or overwrite the stable app.
+SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/workspaces/.android-sdk}}"
+export ANDROID_SDK_ROOT="$SDK_ROOT"
+export ANDROID_HOME="$SDK_ROOT"
+export PATH="$SDK_ROOT/cmdline-tools/latest/bin:$SDK_ROOT/platform-tools:$PATH"
+export JARVIS_BUILD_REF="$(git rev-parse HEAD)"
+
+echo "== Lab static contracts =="
+python3 scripts/validate_lab_variant.py
+python3 scripts/validate_shared_agent_runtime.py
+python3 scripts/validate_build_doctor.py
+python3 scripts/validate_security_contract.py
+python3 scripts/validate_action_contract.py
+
+echo "== Build isolated Jarvis Lab (does not assemble stable debug app) =="
+./gradlew --no-daemon --stacktrace :app:assembleLab
+
+APK="app/build/outputs/apk/lab/app-lab.apk"
+test -f "$APK"
+APKSIGNER="$(find "$SDK_ROOT/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+test -n "$APKSIGNER"
+"$APKSIGNER" verify --verbose --print-certs "$APK"
+
+APK_ANALYZER="$(find "$SDK_ROOT" -type f -name apkanalyzer | head -n 1)"
+test -n "$APK_ANALYZER"
+PACKAGE_ID="$("$APK_ANALYZER" manifest application-id "$APK" | tr -d '\r\n')"
+[[ "$PACKAGE_ID" == "io.jarvis.mobile.lab" ]] || {
+    echo "Wrong Lab applicationId: $PACKAGE_ID" >&2
+    exit 1
+}
+
+OUT="${JARVIS_LAB_ARTIFACT_DIR:-artifacts/lab}"
+mkdir -p "$OUT"
+cp "$APK" "$OUT/JarvisLab.apk"
+sha256sum "$OUT/JarvisLab.apk" | tee "$OUT/JarvisLab.sha256"
+echo "LAB PACKAGE: $PACKAGE_ID"
+echo "LAB APK: $OUT/JarvisLab.apk"
+echo "LAB MODE: enrollment-only unless BOTH JARVIS_LAB_OWNER_* SHA-256 hashes are supplied"

@@ -7,6 +7,8 @@ fun envOrProperty(name: String): String =
 
 val ownerDeviceSha256 = envOrProperty("JARVIS_OWNER_DEVICE_SHA256")
 val ownerAccountSha256 = envOrProperty("JARVIS_OWNER_ACCOUNT_SHA256")
+val labOwnerDeviceSha256 = envOrProperty("JARVIS_LAB_OWNER_DEVICE_SHA256")
+val labOwnerAccountSha256 = envOrProperty("JARVIS_LAB_OWNER_ACCOUNT_SHA256")
 val buildRef = envOrProperty("JARVIS_BUILD_REF").ifBlank { "unknown" }
 val sha256Hex = Regex("^[0-9a-fA-F]{64}$")
 val gitSha = Regex("^[0-9a-fA-F]{40}$")
@@ -21,6 +23,12 @@ require(
     buildRef == "unknown" || gitSha.matches(buildRef)
 ) {
     "JARVIS_BUILD_REF must be a 40-character git SHA when provided"
+}
+require(
+    (labOwnerDeviceSha256.isBlank() && labOwnerAccountSha256.isBlank()) ||
+        (sha256Hex.matches(labOwnerDeviceSha256) && sha256Hex.matches(labOwnerAccountSha256))
+) {
+    "Lab owner binding must provide either two empty hashes (enrollment) or two 64-hex SHA-256 values"
 }
 
 android {
@@ -56,6 +64,25 @@ android {
     }
 
     buildTypes {
+        // Independently installed test app. The stable debug/release variants are unchanged.
+        create("lab") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".lab"
+            versionNameSuffix = "-lab"
+            matchingFallbacks += listOf("debug")
+            // Never inherit owner fingerprints from the stable installation.
+            buildConfigField(
+                "String",
+                "OWNER_DEVICE_SHA256",
+                "\"${labOwnerDeviceSha256.lowercase()}\""
+            )
+            buildConfigField(
+                "String",
+                "OWNER_ACCOUNT_SHA256",
+                "\"${labOwnerAccountSha256.lowercase()}\""
+            )
+        }
+
         release {
             isMinifyEnabled = true
             isShrinkResources = true
