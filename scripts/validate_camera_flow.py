@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 from pathlib import Path
+import shutil
+import subprocess
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -73,4 +76,22 @@ if errors:
         print(" - " + item)
     sys.exit(1)
 
-print("CAMERA FLOW CONTRACT: PASS")
+print("CAMERA FLOW CONTRACT: PASS (static source checks)")
+
+compiler = shutil.which("kotlinc")
+if compiler is None:
+    print("CAMERA SAFETY JVM: SKIPPED (kotlinc unavailable; Android Gradle build still required)")
+    sys.exit(0)
+
+with tempfile.TemporaryDirectory(prefix="jarvis-camera-safety-") as temporary:
+    jar = Path(temporary) / "camera-safety.jar"
+    sources = [
+        ROOT / "app/src/main/java/io/jarvis/mobile/agent/Action.kt",
+        ROOT / "app/src/main/java/io/jarvis/mobile/agent/ActionSafetyPolicy.kt",
+        ROOT / "scripts/tests/CameraSafetyPolicyJvmTest.kt",
+    ]
+    subprocess.run(
+        [compiler, *map(str, sources), "-include-runtime", "-d", str(jar)],
+        check=True,
+    )
+    subprocess.run(["java", "-jar", str(jar)], check=True)
