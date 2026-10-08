@@ -11,6 +11,7 @@ export JARVIS_BUILD_REF="$(git rev-parse HEAD)"
 echo "== Lab static contracts =="
 python3 scripts/validate_lab_variant.py
 python3 scripts/validate_shared_agent_runtime.py
+python3 scripts/validate_intent_layer.py
 python3 scripts/validate_build_doctor.py
 python3 scripts/validate_security_contract.py
 python3 scripts/validate_action_contract.py

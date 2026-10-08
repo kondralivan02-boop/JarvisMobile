@@ -1,6 +1,8 @@
 package io.jarvis.mobile.agent
 
 import io.jarvis.mobile.openai.OpenAiClient
+import io.jarvis.mobile.agent.intent.IntentClassifier
+import io.jarvis.mobile.agent.intent.IntentActionGuard
 import io.jarvis.mobile.openai.OpenAiHttpException
 import io.jarvis.mobile.openai.OpenAiSession
 import org.json.JSONObject
@@ -42,6 +44,14 @@ class AgentOrchestrator(
         attachmentImageDataUrls: List<String> = emptyList(),
         shouldContinue: () -> Boolean = { true }
     ): Outcome {
+        val commandIntent = IntentClassifier.classify(userText)
+        if (commandIntent.ambiguousCapture) {
+            return Outcome(
+                reply = "Уточни: сделать фотографию камерой или снимок экрана?",
+                results = listOf("INTENT_AMBIGUOUS: capture target unspecified"),
+                openAiRequestCount = 0
+            )
+        }
         val results = mutableListOf<String>()
         var finalReply = ""
         var previousResult: String? = null
@@ -506,6 +516,15 @@ class AgentOrchestrator(
 
             val isCameraCapture =
                 engine.isCameraCaptureAction(action)
+            val mismatch = IntentActionGuard.mismatch(commandIntent, action, isCameraCapture)
+            if (mismatch != null) {
+                results += "SEMANTIC_MISMATCH: " + mismatch
+                return Outcome(
+                    reply = "Команда не выполнена: предложенное действие не соответствует запросу.",
+                    results = results,
+                    openAiRequestCount = openAiRequestCount
+                )
+            }
             val confirmation = engine.confirmationText(
                 action = action,
                 cameraCaptureAuthorized =
