@@ -3,7 +3,7 @@
   "repository": "kondralivan02-boop/JarvisMobile",
   "working_branch": "feature/runtime-self-test",
   "default_branch": "main",
-  "current_milestone": "runtime_stabilization",
+  "current_milestone": "chat_first_ui_and_runtime_stabilization",
   "freeze_unrelated_features": true,
   "app": {
     "namespace": "io.jarvis.mobile",
@@ -30,8 +30,8 @@
     "runtime_build_entrypoint": "scripts/build_runtime_self_test.sh"
   },
   "build_status": {
-    "current_head_gradle_verified": true,
-    "current_head_apk_produced": true,
+    "current_head_gradle_verified": false,
+    "current_head_apk_produced": false,
     "github_actions_is_current_build_path": false,
     "github_actions_blocker": "runner allocation/account limitation; failed probe had runner_id=0 and no steps",
     "preferred_build_path": "Codex/remote Android environment",
@@ -50,11 +50,12 @@
     "artifact_filename": "JarvisMobile-d7421e8.apk",
     "release_created": false,
     "release_blocker": "gh token invalid in Codex environment",
-    "unbuilt_code_head": null,
+    "unbuilt_code_head": "44905248afb02ac8b510530bf52e562a08e9b6e5",
     "latest_built_apk_size_bytes": 1234303,
     "last_build_voice_jvm_tests": "5 cancellation scenarios PASS; 9 stop phrases + 5 normal phrases PASS",
     "latest_build_artifact_filename": "JarvisMobile-0eb89aa.apk",
-    "latest_build_artifact_path_codex": "/workspace/artifacts/JarvisMobile-0eb89aa.apk"
+    "latest_build_artifact_path_codex": "/workspace/artifacts/JarvisMobile-0eb89aa.apk",
+    "latest_ui_source_review": "Source-only precommit predicates PASS; repository Python validators, Gradle and Samsung NOT RUN for current HEAD"
   },
   "contracts": {
     "action_classes": 43,
@@ -265,13 +266,12 @@
     "Investigate SpeechRecognizer and separate chat mic audio ownership, duplicate Recents/calendar, and cancellation versus already-dispatched action truthfulness."
   ],
   "critical_warnings": [
+    "Latest UI HEAD 44905248 is source-only and has not passed Gradle; last signed APK remains 0eb89aa, without new UI.",
     "The installed d7421e8 APK is build-verified, but the latest 2026-10-07 22:31 self-test has Accessibility NOT_CONFIGURED; Accessibility-dependent regressions are invalid until it is re-enabled.",
-    "Current branch contains unbuilt runtime-message/error-copy UI changes after d7421e8. Do not treat current HEAD as Gradle-verified until scripts/build_runtime_self_test.sh succeeds.",
     "Do not infer photo-negation PASS from d878 camera tests: both commands stopped before any shutter action because app launch verification failed.",
     "Do not weaken the four-Android-action hard cap to hide planner repetition; preserve the cap and fix planner state/context instead.",
     "Do not use GitHub Actions as the current build path.",
-    "Confirmation target binding across screen changes remains an architectural follow-up.",
-    "New voice cancellation changes are COMMITTED only: 10/10 static source checks and standalone JVM test are not a Gradle build or real-device PASS."
+    "Confirmation target binding across screen changes remains an architectural follow-up."
   ],
   "last_updated": "2026-10-08",
   "state_based_on_head_before_this_state_commit": "70902be55f092722c00f07a2f488e6ab1412a3de",
@@ -295,5 +295,26 @@
       "already_dispatched_action_not_reversible",
       "voice_mic_and_chat_mic_audio_conflict_not_device_tested"
     ]
+  },
+  "ui_redesign_2026_10_08": {
+    "priority": "ChatGPT-like UI first, voice TTS replacement afterward; investigate runtime regressions in parallel",
+    "stage": "chat_screen_source_implementation",
+    "code_checkpoint": "44905248afb02ac8b510530bf52e562a08e9b6e5",
+    "confirmed_in_source": [
+      "diagnostic settings collapsed by default",
+      "manual model selection retained",
+      "clear chat welcome state",
+      "no successful model loading chatter in transcript",
+      "one main Voice mode toggle",
+      "recognizer ownership guards for voice mode and chat mic",
+      "Android dp density-aware spacing and rounded button styling",
+      "flat assistant messages and gray user bubbles"
+    ],
+    "safety_contract": "OwnerGate, confirmation, cancellation generation and action budget unchanged",
+    "source_static_status": "source checks only",
+    "python_validator_status": "NOT_RUN",
+    "gradle_status": "NOT_RUN",
+    "signed_apk_for_ui": "NOT_BUILT",
+    "samsung_runtime": "NOT_TESTED"
   }
 }
