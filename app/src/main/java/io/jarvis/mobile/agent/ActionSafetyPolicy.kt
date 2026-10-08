@@ -63,16 +63,16 @@ object ActionSafetyPolicy {
             else -> false
         }
 
+    // An explicit photo request is not the separate confirmation to press
+    // the shutter. Keep the parameter for existing callers until the next
+    // build-verified API cleanup, but never let it bypass this safety gate.
+    @Suppress("UNUSED_PARAMETER")
     private fun clickConfirmation(
         label: String,
         cameraCaptureAuthorized: Boolean
     ): String? {
         if (isCameraCaptureTarget(label)) {
-            return if (cameraCaptureAuthorized) {
-                null
-            } else {
-                "Подтвердить съёмку фотографии"
-            }
+            return "Подтвердить съёмку фотографии"
         }
         return riskyClickDescription(label)
     }
