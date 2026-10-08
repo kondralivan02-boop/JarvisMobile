@@ -128,19 +128,30 @@ require(
 # permanently occupied, nor may cancellation release a gate it does not own.
 client = (root / 'app/src/main/java/io/jarvis/mobile/openai/OpenAiClient.kt').read_text()
 auth = (root / 'app/src/main/java/io/jarvis/mobile/openai/OpenAiAuthManager.kt').read_text()
+connections = (root / 'app/src/main/java/io/jarvis/mobile/openai/ActiveHttpConnections.kt').read_text()
+require(
+    'class ActiveHttpConnections' in connections
+    and 'ConcurrentHashMap<Thread, HttpURLConnection>()' in connections
+    and 'worker.interrupt()' in connections
+    and 'active[worker]?.disconnect()' in connections
+    and 'active.remove(worker, conn)' in connections
+    and 'if (worker.isInterrupted)' in connections,
+    'Shared network registry must cancel only the worker connection and reject pre-cancelled calls',
+)
 require(
     'fun cancelRequestsFor(worker: Thread)' in client
-    and 'activeConnections[worker]?.disconnect()' in client
-    and 'activeConnections.remove(worker, conn)' in client
-    and client.count('val worker = registerConnection(conn)') == 2,
-    'OpenAI model discovery and Responses connections must be tracked and cancellable',
+    and 'activeConnections.cancel(worker)' in client
+    and client.count('activeConnections.register(conn)') == 2
+    and client.count('activeConnections.close(worker, conn)') == 2,
+    'OpenAI model discovery and Responses connections must use the cancellation registry',
 )
 require(
     'fun cancelRequestsFor(worker: Thread)' in auth
-    and 'activeConnections[worker]?.disconnect()' in auth
-    and 'activeConnections.remove(worker, conn)' in auth
-    and 'worker.isInterrupted' in auth,
-    'OpenAI session refresh connections must be interruptible and cleaned up',
+    and 'activeConnections.cancel(worker)' in auth
+    and 'activeConnections.register(conn)' in auth
+    and 'activeConnections.close(worker, conn)' in auth
+    and 'Thread.currentThread().isInterrupted' in auth,
+    'OpenAI session refresh must use the registry and reject cancelled workers',
 )
 require(
     'private fun interruptActiveCommand()' in service
