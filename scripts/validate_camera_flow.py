@@ -35,7 +35,12 @@ require("cameraCaptureAuthorized" in safety,
 require("isCameraCaptureTarget(label)" in safety,
         "Camera shutter/capture targets must have a dedicated safety gate")
 require('"Подтвердить съёмку фотографии"' in safety,
-        "Unrequested camera capture must require confirmation")
+        "Recognized camera shutter must have a separate confirmation prompt")
+require(
+    'if (isCameraCaptureTarget(label)) {\n            return "Подтвердить съёмку фотографии"' in safety
+    and "return if (cameraCaptureAuthorized)" not in safety,
+    "Explicit photo request must not bypass separate shutter confirmation",
+)
 require("explicitPhotoCapturesRemaining" in orchestrator
         and "explicitPhotoCapturesRemaining -= 1" in orchestrator
         and "engine.isCameraCaptureAction(action)" in orchestrator,
