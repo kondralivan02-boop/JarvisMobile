@@ -481,9 +481,11 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             if (!running) return@post
             runCatching { tts.stop() }
             updateNotification("Команда отменена")
-            if (!processing.get()) {
-                scheduleListen(250L)
-            }
+            // Cancellation invalidates the current work immediately, but
+            // its worker still owns the execution gate until it exits.
+            // Resume recognition even while that worker is finishing so
+            // the listener does not stay silent after a cancel phrase.
+            scheduleListen(250L)
         }
     }
 
