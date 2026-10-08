@@ -34,6 +34,24 @@ require(
     "Voice mode must remain reachable from the main chat screen",
 )
 require(
+    "if (VoiceForegroundService.serviceRunning) {" in text
+    and 'voiceStatus?.text = "Голосовой режим уже слушает.' in text
+    and "voice.listen()" in text,
+    "Chat dictation must not start a second recognizer while Voice mode is running",
+)
+require(
+    "private fun updateRuntimeInfo()" in text
+    and "settingsPanel.addView(runtimeInfo)" in text
+    and "updateRuntimeInfo()" in text
+    and "append(\"\\nOwnerGate: \")" in text,
+    "Build and owner diagnostics must live in settings, not initial chat bubbles",
+)
+require(
+    'append("Jarvis Mobile ${BuildConfig.VERSION_NAME}")' not in text
+    and 'append("DEVICE FP: ${ownerGate.deviceFingerprint()}")' not in text,
+    "Startup telemetry must not pollute the conversation",
+)
+require(
     "logView" not in text,
     "Legacy monolithic logView must not return",
 )

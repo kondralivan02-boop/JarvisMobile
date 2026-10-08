@@ -58,6 +58,7 @@ class MainActivity : Activity() {
     private lateinit var attachmentReader: AttachmentReader
     private lateinit var attachmentStatus: TextView
     private lateinit var modelSpinner: Spinner
+    private lateinit var runtimeInfo: TextView
     private var voiceStatus: TextView? = null
     private var session: OpenAiSession? = null
     private var selectedModel: String? = null
@@ -91,17 +92,27 @@ class MainActivity : Activity() {
         )
         setContentView(buildUi())
         requestRuntimePermissions()
-        append("Jarvis Mobile ${BuildConfig.VERSION_NAME}")
-        append("BUILD: " + BuildConfig.BUILD_REF.take(12))
-        append("SECURITY MODE: ${ownerGate.mode}")
-        append("DEVICE FP: ${ownerGate.deviceFingerprint()}")
-        append(if (session == null) "OpenAI: not connected" else "OpenAI: saved session found")
+        updateRuntimeInfo()
         session?.takeIf { it.subject.isNotBlank() }?.let {
-            append("ACCOUNT FP: ${ownerGate.accountFingerprint(it)}")
-            append("OWNER STATUS: ${ownerGate.authorizationStatus(it)}")
             loadModels(it)
         }
         restoreConversationPreview()
+    }
+
+    private fun updateRuntimeInfo() {
+        val current = session
+        runtimeInfo.text = buildString {
+            append("Версия: ").append(BuildConfig.VERSION_NAME)
+            append("\nСборка: ").append(BuildConfig.BUILD_REF)
+            append("\nБезопасность: ").append(ownerGate.mode)
+            append("\nУстройство: ").append(ownerGate.deviceFingerprint())
+            append("\nOpenAI: ")
+            append(if (current == null) "не подключён" else "сессия сохранена")
+            current?.takeIf { it.subject.isNotBlank() }?.let {
+                append("\nАккаунт: ").append(ownerGate.accountFingerprint(it))
+                append("\nOwnerGate: ").append(ownerGate.authorizationStatus(it))
+            }
+        }
     }
 
     private fun restoreConversationPreview() {
@@ -185,6 +196,13 @@ class MainActivity : Activity() {
             addView(controls)
         }
         settingsPanel.addView(controlsScroll)
+        runtimeInfo = TextView(this).apply {
+            textSize = 12f
+            setTextColor(Color.LTGRAY)
+            setPadding(12, 12, 12, 12)
+            setTextIsSelectable(true)
+        }
+        settingsPanel.addView(runtimeInfo)
         val modelRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -290,6 +308,12 @@ class MainActivity : Activity() {
             setHintTextColor(Color.GRAY)
             setSingleLine(false)
             maxLines = 5
+            textSize = 16f
+            setPadding(20, 12, 20, 12)
+            background = GradientDrawable().apply {
+                cornerRadius = 30f
+                setColor(Color.rgb(40, 40, 40))
+            }
         }
 
         row.addView(
@@ -303,7 +327,11 @@ class MainActivity : Activity() {
 
         row.addView(
             button("🎙") {
-                voice.listen()
+                if (VoiceForegroundService.serviceRunning) {
+                    voiceStatus?.text = "Голосовой режим уже слушает. Скажите «Джарвис»."
+                } else {
+                    voice.listen()
+                }
             }
         )
 
@@ -572,7 +600,8 @@ class MainActivity : Activity() {
                 result.onSuccess {
                     session = it
                     selectedModel = null
-                    append("OPENAI: connected. ChatGPT plan permission=${it.canUseChatGptPlan()}")
+                    updateRuntimeInfo()
+                    append("OPENAI: подключено")
                     append("ACCOUNT FP: ${ownerGate.accountFingerprint(it)}")
                     append("OWNER STATUS: ${ownerGate.authorizationStatus(it)}")
                     loadModels(it)
