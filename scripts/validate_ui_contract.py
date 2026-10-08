@@ -14,7 +14,24 @@ def require(ok: bool, message: str) -> None:
 
 require(
     "HorizontalScrollView" in text,
-    "Top control bar must remain horizontally scrollable",
+    "Advanced settings controls must remain horizontally scrollable",
+)
+require(
+    'button("Настройки")' in text
+    and 'settingsPanel.visibility =' in text
+    and 'visibility = View.GONE' in text,
+    "Advanced settings must be collapsed by default and user-toggleable",
+)
+require(
+    'settingsPanel.addView(controlsScroll)' in text
+    and 'settingsPanel.addView(modelRow)' in text
+    and 'button("Self-test")' in text
+    and 'button("Accessibility")' in text,
+    "Diagnostics and manual model choice must remain in advanced settings",
+)
+require(
+    'button("Голосовой режим") { startVoiceMode() }' in text,
+    "Voice mode must remain reachable from the main chat screen",
 )
 require(
     "logView" not in text,
