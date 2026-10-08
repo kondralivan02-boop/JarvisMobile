@@ -114,74 +114,77 @@ class MainActivity : Activity() {
     private fun buildUi(): LinearLayout {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(24, 24, 24, 24)
-            setBackgroundColor(Color.rgb(20, 20, 20))
+            setPadding(20, 20, 20, 20)
+            setBackgroundColor(Color.rgb(23, 23, 23))
         }
 
-        val title = TextView(this).apply {
-            text = "Jarvis Mobile"
-            textSize = 24f
+        // Everyday controls stay visible. Diagnostics are available on demand,
+        // without removing their underlying functions.
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(
+            TextView(this).apply {
+                text = "Jarvis"
+                textSize = 23f
+                setTextColor(Color.WHITE)
+            },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        header.addView(button("Новый чат") { newConversation() })
+        val settingsButton = button("Настройки") {}
+        header.addView(settingsButton)
+        root.addView(header)
+
+        val voiceRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        voiceRow.addView(
+            button("Голосовой режим") { startVoiceMode() }
+        )
+        voiceStatus = TextView(this).apply {
+            text = "Нажмите для голосового общения"
+            setTextColor(Color.LTGRAY)
+            textSize = 12f
+            setPadding(12, 0, 0, 0)
+        }
+        voiceRow.addView(
+            voiceStatus,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        root.addView(voiceRow)
+
+        val settingsPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setPadding(0, 12, 0, 12)
+        }
+        settingsPanel.addView(TextView(this).apply {
+            text = "Настройки и диагностика"
+            textSize = 16f
             setTextColor(Color.WHITE)
-        }
-        root.addView(title)
-
+        })
         val controls = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        controls.addView(
-            button("Новый чат") {
-                newConversation()
-            }
-        )
         controls.addView(button("ChatGPT") { connectOpenAi() })
         controls.addView(button("Self-test") { runSelfTest() })
         controls.addView(button("Копировать ошибку") { copyLastError() })
         controls.addView(button("Accessibility") {
-            startActivity(
-                Intent(
-                    Settings.ACTION_ACCESSIBILITY_SETTINGS
-                )
-            )
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         })
         controls.addView(button("Уведомления") {
-            startActivity(
-                Intent(
-                    Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS
-                )
-            )
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         })
-        controls.addView(
-            button("Voice mode") {
-                startVoiceMode()
-            }
-        )
-        controls.addView(
-            button("Screen vision") {
-                requestScreenVision()
-            }
-        )
-
-        val controlsScroll =
-            HorizontalScrollView(this).apply {
-                isHorizontalScrollBarEnabled = false
-                addView(controls)
-            }
-
-        root.addView(
-            controlsScroll,
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-        )
-
-        voiceStatus = TextView(this).apply {
-            setTextColor(Color.LTGRAY)
-            textSize = 13f
+        controls.addView(button("Screen vision") { requestScreenVision() })
+        val controlsScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(controls)
         }
-        root.addView(voiceStatus)
-
+        settingsPanel.addView(controlsScroll)
         val modelRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -223,7 +226,15 @@ class MainActivity : Activity() {
                 1f
             )
         )
-        root.addView(modelRow)
+        settingsPanel.addView(modelRow)
+
+
+        root.addView(settingsPanel)
+        settingsButton.setOnClickListener {
+            settingsPanel.visibility =
+                if (settingsPanel.visibility == View.VISIBLE) View.GONE
+                else View.VISIBLE
+        }
 
         attachmentStatus = TextView(this).apply {
             text = "Вложение: нет"
