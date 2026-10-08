@@ -50,12 +50,12 @@
     "artifact_filename": "JarvisMobile-d7421e8.apk",
     "release_created": false,
     "release_blocker": "gh token invalid in Codex environment",
-    "unbuilt_code_head": "e6d735c6a32294795f1501944dfc94076bbebb7e",
+    "unbuilt_code_head": "118e2591cadad44d1b6e667582d86d1a0c8735a2",
     "latest_built_apk_size_bytes": 1234303,
     "last_build_voice_jvm_tests": "5 cancellation scenarios PASS; 9 stop phrases + 5 normal phrases PASS",
     "latest_build_artifact_filename": "JarvisMobile-0eb89aa.apk",
     "latest_build_artifact_path_codex": "/workspace/artifacts/JarvisMobile-0eb89aa.apk",
-    "latest_ui_source_review": "41/41 targeted pre-review read-only source assertions PASS; 16/16 post-fix targeted source checks PASS; Python validators, Gradle and Samsung NOT RUN"
+    "latest_ui_source_review": "2026-10-08 GitHub re-review: 15/15 targeted source assertions PASS at 118e2591; Python validators, Gradle, APK signing and Samsung NOT RUN"
   },
   "contracts": {
     "action_classes": 43,
@@ -299,7 +299,7 @@
   "ui_redesign_2026_10_08": {
     "priority": "ChatGPT-like UI first, voice TTS replacement afterward; investigate runtime regressions in parallel",
     "stage": "chat_screen_source_implementation",
-    "code_checkpoint": "e6d735c6a32294795f1501944dfc94076bbebb7e",
+    "code_checkpoint": "118e2591cadad44d1b6e667582d86d1a0c8735a2",
     "confirmed_in_source": [
       "diagnostic settings collapsed by default",
       "manual model selection retained",
@@ -321,12 +321,15 @@
     "review_fixes": [
       "47c54a46: voice service start/stop dispatch failures are reported, state reset on synchronous start failure",
       "bbc52ef4: successful OpenAI sign-in does not write routine status into conversation",
-      "e6d735c6: while voice service is stopping, block one-shot dictation until a bounded stop-state check resolves"
+      "e6d735c6: while voice service is stopping, block one-shot dictation until a bounded stop-state check resolves",
+      "51f8e718: bounded wait for actual voice service startup; UI does not retain pending state indefinitely when Android never starts the service",
+      "118e2591: UI source validator checks startup-state timeout and cancellation guard"
     ],
     "review_risks": [
       "Android SpeechRecognizer callback timing and service start/stop ordering not device verified",
       "Voice mode stop-state polling can only observe serviceRunning; requires Samsung regression",
-      "Python validators, Android build, apksigner, and device verification still pending"
+      "Python validators, Android build, apksigner, and device verification still pending",
+      "Start timeout is UI reconciliation only; does not prove foreground service launch success or exclude delayed Android lifecycle callbacks"
     ]
   }
 }
