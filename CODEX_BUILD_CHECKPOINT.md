@@ -71,3 +71,16 @@ After BUILD SUCCESSFUL, install as an update and verify:
 4. re-enable Accessibility before continuing Home/Recents, Camera, notification-open, and other observed-screen regressions.
 
 Safety invariants remain unchanged: OwnerGate, confirmation gates, password redaction, four-action cap, and truthful dispatch-vs-observed-success semantics must not be weakened.
+
+## 2026-10-08 voice cancellation regression, next implementation pass
+
+Device observation: Voice mode cannot hear spoken 'остановить' while processing, because VoiceForegroundService.executeCommand() calls stopListening() and onResults rejects recognition when processing=true. The chat microphone and background wake-phrase service are distinct pipelines. Typing 'остановить' while the agent is busy is rejected by AgentExecutionGate, not interpreted as cancellation. Calendar launch can occur after this rejected text; duplicate calendar open requests and redundant Recents have been observed. Do not call a user reaction-time race a valid cancellation test.
+
+Required next engineering work:
+1. Implement a shared cancellation intent/controller for chat UI, voice mode and notification; cancel generation before further Android actions, suppress stale TTS and UI/history publication, and distinguish stopping listening from cancelling an action.
+2. Provide an actual speech-interruption mechanism that can receive 'стоп, Джарвис' during processing; do not pretend that adding a keyword to the currently stopped SpeechRecognizer works. Evaluate recognizer ownership and audio focus before implementation; keep microphone/FGS lifecycle bounded.
+3. Add deterministic fake-executor tests with barriers for cancel-before-dispatch, cancel-between-actions, cancel-during-network, and post-dispatch limits. Test no late actions/replies, preserve Android action budget and OwnerGate.
+4. Investigate duplicate Recents and calendar actions; retain truthful dispatched-versus-observed semantics.
+5. Run scripts/build_runtime_self_test.sh and report exact build/APK evidence. Existing current HEAD is NOT Gradle verified.
+
+Device preflight: remind user to enable JarvisAccessibilityService after APK update. The 2026-10-08 03:44:31 Self-Test on d7421e8 had Accessibility PASS, Voice running=true, voice success=28 errors=27, PSS=90MB, heap=5MB, agent_busy=false; this does not establish successful cancellation.
