@@ -4,8 +4,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.net.HttpURLConnection
-import java.io.InterruptedIOException
-import java.util.concurrent.ConcurrentHashMap
 import java.net.URL
 import java.time.Duration
 import java.time.Instant
@@ -56,25 +54,9 @@ class OpenAiHttpException(
 
 class OpenAiClient(private val auth: OpenAiAuthManager) {
 
-    // One connection per request worker. Cancellation never disconnects an
-    // unrelated command or a request from another OpenAiClient instance.
-    private val activeConnections = ConcurrentHashMap<Thread, HttpURLConnection>()
+    private val activeConnections = ActiveHttpConnections()
 
-    fun cancelRequestsFor(worker: Thread) {
-        worker.interrupt()
-        activeConnections[worker]?.disconnect()
-    }
-
-    private fun registerConnection(conn: HttpURLConnection): Thread {
-        val worker = Thread.currentThread()
-        activeConnections[worker] = conn
-        if (worker.isInterrupted) {
-            activeConnections.remove(worker, conn)
-            conn.disconnect()
-            throw InterruptedIOException("OpenAI request cancelled")
-        }
-        return worker
-    }
+    fun cancelRequestsFor(worker: Thread) = activeConnections.cancel(worker)
 
     fun listModels(session: OpenAiSession): List<Pair<String, String>> =
         auth.withFreshSession(session) { active -> listModels(active.accessToken) }
@@ -107,7 +89,7 @@ class OpenAiClient(private val auth: OpenAiAuthManager) {
 
     private fun listModels(accessToken: String): List<Pair<String, String>> {
         val conn = URL("https://api.openai.com/v1/models").openConnection() as HttpURLConnection
-        val worker = registerConnection(conn)
+        val worker = activeConnections.register(conn)
         try {
             conn.requestMethod = "GET"
             conn.connectTimeout = 15_000
@@ -127,8 +109,7 @@ class OpenAiClient(private val auth: OpenAiAuthManager) {
                 }
             }
         } finally {
-            activeConnections.remove(worker, conn)
-            conn.disconnect()
+            activeConnections.close(worker, conn)
         }
     }
 
@@ -276,7 +257,7 @@ class OpenAiClient(private val auth: OpenAiAuthManager) {
         val conn =
             URL("https://api.openai.com/v1/responses")
                 .openConnection() as HttpURLConnection
-        val worker = registerConnection(conn)
+        val worker = activeConnections.register(conn)
         try {
             conn.requestMethod = "POST"
             conn.doOutput = true
@@ -322,8 +303,7 @@ class OpenAiClient(private val auth: OpenAiAuthManager) {
                 conn.inputStream.bufferedReader()
             )
         } finally {
-            activeConnections.remove(worker, conn)
-            conn.disconnect()
+            activeConnections.close(worker, conn)
         }
     }
 
