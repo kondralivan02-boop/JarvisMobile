@@ -342,10 +342,13 @@ class MainActivity : Activity() {
             setTextColor(Color.WHITE)
             setHintTextColor(Color.GRAY)
             setSingleLine(false)
-            maxLines = 5
+            minLines = 2
+            maxLines = 8
             textSize = 16f
+            gravity = Gravity.TOP or Gravity.START
             setPadding(dp(16), dp(12), dp(16), dp(12))
-            minHeight = dp(46)
+            minHeight = dp(64)
+            overScrollMode = View.OVER_SCROLL_NEVER
             background = GradientDrawable().apply {
                 cornerRadius = dp(24).toFloat()
                 setColor(Color.rgb(40, 40, 40))
