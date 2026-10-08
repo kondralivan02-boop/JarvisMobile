@@ -30,8 +30,16 @@ require(
     "Diagnostics and manual model choice must remain in advanced settings",
 )
 require(
-    'button("Голосовой режим") { startVoiceMode() }' in text,
-    "Voice mode must remain reachable from the main chat screen",
+    'button("Голосовой режим") { toggleVoiceMode() }' in text
+    and "voiceModeButton = voiceToggle" in text
+    and "VoiceForegroundService.ACTION_STOP" in text
+    and "voiceModeStartRequested" in text,
+    "Voice mode main control must toggle listening and support stop",
+)
+require(
+    "override fun onResume()" in text
+    and 'if (active || voiceModeStartRequested) "Остановить голос"' in text,
+    "Voice mode button must reflect foreground-service state after return",
 )
 require(
     "if (VoiceForegroundService.serviceRunning) {" in text

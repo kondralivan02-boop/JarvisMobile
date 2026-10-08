@@ -60,6 +60,8 @@ class MainActivity : Activity() {
     private lateinit var modelSpinner: Spinner
     private lateinit var runtimeInfo: TextView
     private var voiceStatus: TextView? = null
+    private var voiceModeButton: Button? = null
+    private var voiceModeStartRequested = false
     private var session: OpenAiSession? = null
     private var selectedModel: String? = null
     private var modelOptions: List<Pair<String, String>> = emptyList()
@@ -152,9 +154,9 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        voiceRow.addView(
-            button("Голосовой режим") { startVoiceMode() }
-        )
+        val voiceToggle = button("Голосовой режим") { toggleVoiceMode() }
+        voiceModeButton = voiceToggle
+        voiceRow.addView(voiceToggle)
         voiceStatus = TextView(this).apply {
             text = "Нажмите для голосового общения"
             setTextColor(Color.LTGRAY)
@@ -575,9 +577,40 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun toggleVoiceMode() {
+        if (VoiceForegroundService.serviceRunning || voiceModeStartRequested) {
+            voiceModeStartRequested = false
+            // ACTION_STOP cancels the current voice command and terminates listening.
+            startService(
+                Intent(this, VoiceForegroundService::class.java)
+                    .setAction(VoiceForegroundService.ACTION_STOP)
+            )
+            voiceModeButton?.text = "Голосовой режим"
+            voiceStatus?.text = "Остановка голосового режима запрошена"
+            return
+        }
+        startVoiceMode()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val active = VoiceForegroundService.serviceRunning
+        voiceModeStartRequested = voiceModeStartRequested && !active
+        voiceModeButton?.text =
+            if (active || voiceModeStartRequested) "Остановить голос"
+            else "Голосовой режим"
+        voiceStatus?.text = when {
+            active -> "Слушаю «Джарвис»"
+            voiceModeStartRequested -> "Запускаю голосовой режим…"
+            else -> "Голосовой режим выключен"
+        }
+    }
+
     private fun startVoiceMode() {
         if (VoiceForegroundService.serviceRunning) {
-            voiceStatus?.text = "Voice mode уже включён"
+            voiceModeStartRequested = false
+            voiceModeButton?.text = "Остановить голос"
+            voiceStatus?.text = "Голосовой режим уже включён"
             return
         }
 
@@ -589,8 +622,10 @@ class MainActivity : Activity() {
 
         val intent = Intent(this, VoiceForegroundService::class.java)
             .setAction(VoiceForegroundService.ACTION_START)
+        voiceModeStartRequested = true
         startForegroundService(intent)
-        append("VOICE MODE: включён, wake-phrase «Джарвис»")
+        voiceModeButton?.text = "Остановить голос"
+        voiceStatus?.text = "Запускаю голосовой режим…"
     }
 
     private fun connectOpenAi() {
