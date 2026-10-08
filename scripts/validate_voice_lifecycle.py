@@ -71,6 +71,18 @@ require(
     and "voice.cancelListening()" in main,
     "One-shot recognizer must be cancelled before the foreground voice recognizer starts",
 )
+# One-shot mic has a finite NO_MATCH retry budget; the background voice service
+# intentionally has a different persistent listening policy.
+one_shot_error = method(controller, 'onError')
+require(
+    "consecutiveNoMatch = (consecutiveNoMatch + 1).coerceAtMost(4)" in one_shot_error
+    and "mainHandler.removeCallbacks(retryListening)" in one_shot_error
+    and "if (consecutiveNoMatch >= 4)" in one_shot_error
+    and 'onStatus("Не расслышала. Нажмите микрофон ещё раз.")' in one_shot_error
+    and one_shot_error.index("if (consecutiveNoMatch >= 4)") <
+        one_shot_error.index("mainHandler.postDelayed(retryListening, delay)"),
+    "One-shot NO_MATCH retries must stop after a bounded attempt count",
+)
 require('if (VoiceForegroundService.serviceRunning)' in main
         and main.find('if (VoiceForegroundService.serviceRunning)') < main.find('startForegroundService(intent)'),
         'Voice mode start must be idempotent and avoid duplicate service starts/messages')
