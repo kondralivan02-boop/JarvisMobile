@@ -9,7 +9,6 @@ import io.jarvis.mobile.storage.TokenVault
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.io.InterruptedIOException
-import java.util.concurrent.ConcurrentHashMap
 import java.net.URL
 import java.net.URLEncoder
 import java.util.UUID
@@ -20,12 +19,9 @@ class OpenAiAuthManager(private val context: Context) {
         val REFRESH_LOCK = Any()
     }
     private val vault = TokenVault(context)
-    private val activeConnections = ConcurrentHashMap<Thread, HttpURLConnection>()
+    private val activeConnections = ActiveHttpConnections()
 
-    fun cancelRequestsFor(worker: Thread) {
-        worker.interrupt()
-        activeConnections[worker]?.disconnect()
-    }
+    fun cancelRequestsFor(worker: Thread) = activeConnections.cancel(worker)
     private val hostPrefs = context.getSharedPreferences("jarvis_openai_host", Context.MODE_PRIVATE)
 
     fun existingSession(): OpenAiSession? = vault.load()
@@ -291,13 +287,7 @@ class OpenAiAuthManager(private val context: Context) {
 
     private fun postForm(endpoint: String, body: String): JSONObject {
         val conn = URL(endpoint).openConnection() as HttpURLConnection
-        val worker = Thread.currentThread()
-        activeConnections[worker] = conn
-        if (worker.isInterrupted) {
-            activeConnections.remove(worker, conn)
-            conn.disconnect()
-            throw InterruptedIOException("OpenAI token request cancelled")
-        }
+        val worker = activeConnections.register(conn)
         try {
             conn.requestMethod = "POST"
             conn.doOutput = true
@@ -313,8 +303,7 @@ class OpenAiAuthManager(private val context: Context) {
             }
             return runCatching { JSONObject(text) }.getOrElse { error("Invalid OpenAI token response") }
         } finally {
-            activeConnections.remove(worker, conn)
-            conn.disconnect()
+            activeConnections.close(worker, conn)
         }
     }
 
