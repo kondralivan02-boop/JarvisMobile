@@ -25,6 +25,12 @@ APKSIGNER="$(find "$SDK_ROOT/build-tools" -type f -name apksigner | sort -V | ta
 test -n "$APKSIGNER"
 "$APKSIGNER" verify --verbose --print-certs "$APK"
 
+# When upgrading an installed Lab, do not silently switch signing keys.
+# Pass the previously published Lab APK through JARVIS_LAB_PREVIOUS_APK.
+if [[ -n "${JARVIS_LAB_PREVIOUS_APK:-}" ]]; then
+    bash scripts/verify_lab_update.sh "$JARVIS_LAB_PREVIOUS_APK" "$APK"
+fi
+
 APK_ANALYZER="$(find "$SDK_ROOT" -type f -name apkanalyzer | head -n 1)"
 test -n "$APK_ANALYZER"
 PACKAGE_ID="$("$APK_ANALYZER" manifest application-id "$APK" | tr -d '\r\n')"

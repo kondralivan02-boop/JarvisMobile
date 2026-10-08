@@ -51,3 +51,20 @@ Do not run both apps' continuous voice modes concurrently: both compete for
 the microphone and can otherwise respond to the same wake word.
 
 The old stable APK remains unchanged. This branch only adds a new build variant.
+
+## Updating an existing Lab installation
+
+Before distributing a new Lab APK as an **update**, compare it with the previously
+installed release, for example `JarvisLab-021e893.apk` from the private
+`artifact/lab-021e893` branch:
+
+```bash
+JARVIS_LAB_PREVIOUS_APK=/path/to/JarvisLab-021e893.apk bash scripts/build_lab.sh
+```
+
+The optional verification fails closed if the package ID or signing
+certificate SHA-256 differs. Lab uses Android's debug signing unless configured
+otherwise; a newly provisioned build environment may generate a different
+debug key. In that case **do not call the new APK an in-place update**, and do
+not uninstall Lab without explicit user consent (its private state will be lost).
+The stable `io.jarvis.mobile` APK is unrelated and must remain untouched.
