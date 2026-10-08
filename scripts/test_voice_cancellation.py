@@ -71,6 +71,8 @@ require("AtomicLong" in gate and "fun snapshot()" in gate and "fun cancel()" in 
         "Cancellation epoch must be atomic")
 require("fun matches(raw: String)" in phrases,
         "Shared exact stop phrase matcher must exist")
+require(phrases.rstrip().endswith("}\n}"),
+        "VoiceStopPhrases object must be closed: regression from unbuilt code")
 
 if problems:
     print("VOICE CANCELLATION CONTRACT: FAIL\n" + "\n".join(problems))
