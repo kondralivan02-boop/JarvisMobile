@@ -45,7 +45,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         java.util.concurrent.atomic.AtomicLong(0L)
     private val diagnostics by lazy { RuntimeDiagnostics(this) }
     private val listenRunnable = Runnable {
-        if (running && !processing.get()) listenNow()
+        if (running) listenNow()
     }
     @Volatile
     private var recognitionActive = false
@@ -199,7 +199,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
 
     override fun onError(error: Int) {
         diagnostics.recordVoiceError(error)
-        if (!recognitionActive || !running || processing.get()) {
+        if (!recognitionActive || !running) {
             return
         }
         recognitionActive = false
@@ -269,7 +269,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     override fun onEvent(eventType: Int, params: android.os.Bundle?) = Unit
 
     override fun onResults(results: android.os.Bundle?) {
-        if (!recognitionActive || !running || processing.get()) return
+        if (!recognitionActive || !running) return
         recognitionActive = false
         mainHandler.removeCallbacks(listenRunnable)
 
@@ -286,7 +286,26 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
 
         consecutiveNoMatch = 0
         diagnostics.recordVoiceSuccess()
-        handleRecognizedText(text)
+        if (isStopPhrase(text)) {
+            cancelCurrentCommand()
+        } else if (processing.get()) {
+            scheduleListen(350L)
+        } else {
+            handleRecognizedText(text)
+        }
+    }
+
+    private fun isStopPhrase(raw: String): Boolean {
+        val normalized = raw.lowercase(Locale.ROOT)
+            .replace('ё', 'е')
+            .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
+            .trim()
+        return normalized in setOf(
+            "стоп", "остановить", "отмена", "отмени",
+            "джарвис стоп", "стоп джарвис",
+            "джарвис остановить", "джарвис отмени",
+            "jarvis stop", "stop jarvis", "cancel"
+        )
     }
 
     private fun handleRecognizedText(raw: String) {
@@ -471,6 +490,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             running &&
                 commandGeneration.get() == generation
         }
+        scheduleListen(350L)
 
         Thread {
             try {
@@ -575,7 +595,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             } finally {
                 processing.set(false)
                 AgentExecutionGate.release()
-                if (running && commandGeneration.get() != generation) {
+                if (running) {
                     mainHandler.post { scheduleListen(250L) }
                 }
             }
@@ -663,7 +683,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     }
 
     private fun listenNow() {
-        if (!running || processing.get() || recognitionActive) return
+        if (!running || recognitionActive) return
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             updateNotification("Распознавание речи недоступно")
             return
