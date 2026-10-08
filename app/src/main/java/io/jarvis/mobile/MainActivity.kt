@@ -28,10 +28,9 @@ import android.widget.TextView
 import io.jarvis.mobile.agent.Action
 import io.jarvis.mobile.agent.ActionEngine
 import io.jarvis.mobile.agent.AgentOrchestrator
+import io.jarvis.mobile.agent.runtime.AgentRuntime
 import io.jarvis.mobile.agent.AgentExecutionGate
 import io.jarvis.mobile.agent.AgentCommandCancellation
-import io.jarvis.mobile.agent.LocalCommandRouter
-import io.jarvis.mobile.diagnostics.OpenAiCommandMetrics
 import io.jarvis.mobile.diagnostics.RuntimeDiagnostics
 import io.jarvis.mobile.files.AttachmentReader
 import io.jarvis.mobile.openai.OpenAiAuthManager
@@ -888,10 +887,10 @@ class MainActivity : Activity() {
                     if (!commandIsActive()) {
                         return@Thread
                     }
-                    orchestrator.executeConfirmed(
-                        pending,
-                        allowAndroidActions =
-                            ownerGate.canExecuteAndroidActions(s)
+                    AgentRuntime.confirm(
+                        orchestrator = orchestrator,
+                        action = pending,
+                        allowAndroidActions = ownerGate.canExecuteAndroidActions(s)
                     )
                         .onSuccess { result ->
                             if (!commandIsActive()) {
@@ -944,12 +943,7 @@ class MainActivity : Activity() {
             )
         }
 
-        val localMatch =
-            if (attachment == null) {
-                LocalCommandRouter.match(command)
-            } else {
-                null
-            }
+        val localMatch = AgentRuntime.matchLocal(command, attachment != null)
 
         if (localMatch != null) {
             if (!AgentExecutionGate.tryAcquire()) {
@@ -971,39 +965,17 @@ class MainActivity : Activity() {
                     if (!commandIsActive()) {
                         return@Thread
                     }
-                    val execution =
-                        orchestrator.executeConfirmed(
-                            localMatch.action,
-                            allowAndroidActions =
-                                ownerGate.canExecuteAndroidActions(s)
-                        )
-
-                    val reply = execution.fold(
-                        onSuccess = {
-                            localMatch.successReply
-                        },
-                        onFailure = {
-                            "Не удалось выполнить действие"
-                        }
+                    val localOutcome = AgentRuntime.executeLocal(
+                        orchestrator = orchestrator,
+                        store = conversationStore,
+                        command = command,
+                        match = localMatch,
+                        allowAndroidActions = ownerGate.canExecuteAndroidActions(s),
+                        shouldContinue = commandIsActive
                     )
-
-                    if (!commandIsActive()) {
-                        return@Thread
-                    }
-
-                    OpenAiCommandMetrics.record(
-                        requestCount = 0,
-                        rateLimited = false
-                    )
-
-                    conversationStore.append(
-                        "user",
-                        command
-                    )
-                    conversationStore.append(
-                        "assistant",
-                        reply
-                    )
+                    val execution = localOutcome.result
+                    val reply = localOutcome.reply
+                    if (!commandIsActive()) return@Thread
 
                     runOnUiThread {
                         if (!commandIsActive()) return@runOnUiThread
@@ -1059,9 +1031,6 @@ class MainActivity : Activity() {
                 runCatching {
                 val fresh = s
 
-                val history =
-                    conversationStore.asPairs(16)
-
                 val attachmentName =
                     attachment?.name
 
@@ -1087,17 +1056,16 @@ class MainActivity : Activity() {
                             emptyList()
                     }
 
-                orchestrator.run(
+                AgentRuntime.plan(
+                    orchestrator = orchestrator,
+                    store = conversationStore,
                     session = fresh,
                     model = model,
-                    userText = command,
-                    conversation = history,
-                    allowAndroidActions =
-                        ownerGate.canExecuteAndroidActions(fresh),
+                    command = command,
+                    allowAndroidActions = ownerGate.canExecuteAndroidActions(fresh),
                     attachmentName = attachmentName,
                     attachmentText = attachmentText,
-                    attachmentImageDataUrls =
-                        attachmentImages,
+                    attachmentImageDataUrls = attachmentImages,
                     shouldContinue = commandIsActive
                 )
             }
@@ -1105,37 +1073,6 @@ class MainActivity : Activity() {
                     if (!commandIsActive()) {
                         return@onSuccess
                     }
-                    OpenAiCommandMetrics.record(
-                        requestCount =
-                            outcome.openAiRequestCount,
-                        rateLimited =
-                            outcome.results.any {
-                                it.startsWith(
-                                    "OPENAI_RATE_LIMIT:"
-                                )
-                            }
-                    )
-
-                    val storedUser = buildString {
-                        append(command)
-                        if (attachment != null) {
-                            append("\n[Вложение: ")
-                            append(attachment.name)
-                            append(']')
-                        }
-                    }
-
-                    conversationStore.append(
-                        "user",
-                        storedUser
-                    )
-                    if (outcome.reply.isNotBlank()) {
-                        conversationStore.append(
-                            "assistant",
-                            outcome.reply
-                        )
-                    }
-
                     runOnUiThread {
                         if (!commandIsActive()) return@runOnUiThread
                         if (outcome.reply.isNotBlank()) {

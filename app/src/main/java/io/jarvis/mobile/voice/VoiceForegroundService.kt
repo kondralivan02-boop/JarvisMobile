@@ -23,10 +23,9 @@ import io.jarvis.mobile.MainActivity
 import io.jarvis.mobile.agent.Action
 import io.jarvis.mobile.agent.ActionEngine
 import io.jarvis.mobile.agent.AgentOrchestrator
+import io.jarvis.mobile.agent.runtime.AgentRuntime
 import io.jarvis.mobile.agent.AgentExecutionGate
 import io.jarvis.mobile.agent.AgentCommandCancellation
-import io.jarvis.mobile.agent.LocalCommandRouter
-import io.jarvis.mobile.diagnostics.OpenAiCommandMetrics
 import io.jarvis.mobile.diagnostics.RuntimeDiagnostics
 import io.jarvis.mobile.openai.OpenAiAuthManager
 import io.jarvis.mobile.openai.OpenAiClient
@@ -401,10 +400,10 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                     if (!commandIsActive()) {
                         return@Thread
                     }
-                    val result = orchestrator.executeConfirmed(
-                        pending,
-                        allowAndroidActions =
-                            allowConfirmedAction
+                    val result = AgentRuntime.confirm(
+                        orchestrator = orchestrator,
+                        action = pending,
+                        allowAndroidActions = allowConfirmedAction
                     )
                     if (!commandIsActive()) {
                         return@Thread
@@ -517,8 +516,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         // Resolve the local fast-path before touching the saved OpenAI session.
         // Local phone commands must remain responsive even when the session is
         // expired or the device is completely offline.
-        val localMatch =
-            LocalCommandRouter.match(command)
+        val localMatch = AgentRuntime.matchLocal(command)
 
         val current =
             auth.existingSession()
@@ -564,41 +562,16 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                     if (!commandIsActive()) {
                         return@Thread
                     }
-                    val execution =
-                        orchestrator.executeConfirmed(
-                            localMatch.action,
-                            allowAndroidActions =
-                                ownerGate.canExecuteAndroidActions(
-                                    fresh
-                                )
-                        )
-
-                    val reply = execution.fold(
-                        onSuccess = {
-                            localMatch.successReply
-                        },
-                        onFailure = {
-                            "Не удалось выполнить действие"
-                        }
+                    val localOutcome = AgentRuntime.executeLocal(
+                        orchestrator = orchestrator,
+                        store = conversationStore,
+                        command = command,
+                        match = localMatch,
+                        allowAndroidActions = ownerGate.canExecuteAndroidActions(fresh),
+                        shouldContinue = commandIsActive
                     )
-
-                    OpenAiCommandMetrics.record(
-                        requestCount = 0,
-                        rateLimited = false
-                    )
-
-                    if (!commandIsActive()) {
-                        return@Thread
-                    }
-
-                    conversationStore.append(
-                        "user",
-                        command
-                    )
-                    conversationStore.append(
-                        "assistant",
-                        reply
-                    )
+                    val reply = localOutcome.reply
+                    if (!commandIsActive()) return@Thread
                     speakIfActive(reply, commandIsActive)
                     return@Thread
                 }
@@ -609,14 +582,13 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                     return@Thread
                 }
 
-                val history = conversationStore.asPairs(16)
-                val outcome = orchestrator.run(
+                val outcome = AgentRuntime.plan(
+                    orchestrator = orchestrator,
+                    store = conversationStore,
                     session = fresh,
                     model = model,
-                    userText = command,
-                    conversation = history,
-                    allowAndroidActions =
-                        ownerGate.canExecuteAndroidActions(fresh),
+                    command = command,
+                    allowAndroidActions = ownerGate.canExecuteAndroidActions(fresh),
                     shouldContinue = commandIsActive
                 )
 
@@ -624,19 +596,6 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                     return@Thread
                 }
 
-                OpenAiCommandMetrics.record(
-                    requestCount =
-                        outcome.openAiRequestCount,
-                    rateLimited =
-                        outcome.results.any {
-                            it.startsWith(
-                                "OPENAI_RATE_LIMIT:"
-                            )
-                        }
-                )
-
-                conversationStore.append("user", command)
-                conversationStore.append("assistant", outcome.reply)
                 pendingConfirmation = outcome.pendingConfirmation
 
                 val confirmation = outcome.confirmationText
