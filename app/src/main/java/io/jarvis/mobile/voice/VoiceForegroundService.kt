@@ -23,6 +23,7 @@ import io.jarvis.mobile.agent.Action
 import io.jarvis.mobile.agent.ActionEngine
 import io.jarvis.mobile.agent.AgentOrchestrator
 import io.jarvis.mobile.agent.AgentExecutionGate
+import io.jarvis.mobile.agent.AgentCommandCancellation
 import io.jarvis.mobile.agent.LocalCommandRouter
 import io.jarvis.mobile.diagnostics.OpenAiCommandMetrics
 import io.jarvis.mobile.diagnostics.RuntimeDiagnostics
@@ -62,6 +63,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     private var session: OpenAiSession? = null
     private var selectedModel: String? = null
     private var pendingConfirmation: Action? = null
+    @Volatile
     private var running = false
     private var ttsReady = false
     private var pendingSpeech: String? = null
@@ -118,6 +120,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             }
 
             ACTION_STOP -> {
+                AgentCommandCancellation.cancel()
                 commandGeneration.incrementAndGet()
                 running = false
                 serviceRunning = false
@@ -183,7 +186,10 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     }
 
     override fun onReadyForSpeech(params: android.os.Bundle?) {
-        updateNotification("Слушаю wake-phrase «Джарвис»")
+        updateNotification(
+            if (processing.get()) "Слушаю «Стоп, Джарвис»"
+            else "Слушаю wake-phrase «Джарвис»"
+        )
     }
 
     override fun onBeginningOfSpeech() {
@@ -232,6 +238,11 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             updateNotification(
                 "Нет разрешения на микрофон"
             )
+            return
+        }
+
+        if (processing.get()) {
+            scheduleListen(750L)
             return
         }
 
@@ -286,26 +297,13 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
 
         consecutiveNoMatch = 0
         diagnostics.recordVoiceSuccess()
-        if (isStopPhrase(text)) {
+        if (VoiceStopPhrases.matches(text)) {
             cancelCurrentCommand()
         } else if (processing.get()) {
             scheduleListen(350L)
         } else {
             handleRecognizedText(text)
         }
-    }
-
-    private fun isStopPhrase(raw: String): Boolean {
-        val normalized = raw.lowercase(Locale.ROOT)
-            .replace('ё', 'е')
-            .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
-            .trim()
-        return normalized in setOf(
-            "стоп", "остановить", "отмена", "отмени",
-            "джарвис стоп", "стоп джарвис",
-            "джарвис остановить", "джарвис отмени",
-            "jarvis stop", "stop jarvis", "cancel"
-        )
     }
 
     private fun handleRecognizedText(raw: String) {
@@ -335,12 +333,16 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
 
             pendingConfirmation = null
             processing.set(true)
+            stopListening()
             updateNotification("Выполняю подтверждённое действие…")
             val generation = commandGeneration.incrementAndGet()
+            val cancellationEpoch = AgentCommandCancellation.snapshot()
             val commandIsActive = {
                 running &&
-                    commandGeneration.get() == generation
+                    commandGeneration.get() == generation &&
+                    AgentCommandCancellation.isActive(cancellationEpoch)
             }
+            scheduleListen(150L)
             Thread {
                 try {
                     val activeSession =
@@ -368,13 +370,16 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                         return@Thread
                     }
                     if (result.isSuccess) {
-                        speak("Подтверждено")
+                        speakIfActive("Подтверждено", commandIsActive)
                     } else {
-                        speak("Не удалось выполнить действие")
+                        speakIfActive("Не удалось выполнить действие", commandIsActive)
                     }
                 } finally {
                     processing.set(false)
                     AgentExecutionGate.release()
+                    if (running) {
+                        mainHandler.post { scheduleListen(250L) }
+                    }
                 }
             }.start()
             return
@@ -438,6 +443,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     }
 
     private fun cancelCurrentCommand() {
+        AgentCommandCancellation.cancel()
         commandGeneration.incrementAndGet()
         pendingConfirmation = null
         awaitingCommand = false
@@ -486,9 +492,11 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         stopListening()
         updateNotification("Выполняю: " + command.take(60))
         val generation = commandGeneration.incrementAndGet()
+        val cancellationEpoch = AgentCommandCancellation.snapshot()
         val commandIsActive = {
             running &&
-                commandGeneration.get() == generation
+                commandGeneration.get() == generation &&
+                AgentCommandCancellation.isActive(cancellationEpoch)
         }
         scheduleListen(350L)
 
@@ -535,13 +543,13 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                         "assistant",
                         reply
                     )
-                    speak(reply)
+                    speakIfActive(reply, commandIsActive)
                     return@Thread
                 }
 
                 val model = selectedModel ?: loadModelBlocking(fresh)
                 if (model == null) {
-                    speak("Не удалось выбрать модель")
+                    speakIfActive("Не удалось выбрать модель", commandIsActive)
                     return@Thread
                 }
 
@@ -584,14 +592,14 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                     outcome.reply.isNotBlank() -> outcome.reply
                     else -> "Готово"
                 }
-                speak(reply)
+                speakIfActive(reply, commandIsActive)
             } catch (error: Throwable) {
                 if (!commandIsActive()) {
                     return@Thread
                 }
-                speak(if (error is io.jarvis.mobile.openai.ReauthRequiredException) {
+                speakIfActive(if (error is io.jarvis.mobile.openai.ReauthRequiredException) {
                     "Требуется ручной вход в ChatGPT"
-                } else "Не удалось выполнить команду")
+                } else "Не удалось выполнить команду", commandIsActive)
             } finally {
                 processing.set(false)
                 AgentExecutionGate.release()
@@ -730,6 +738,19 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         if (!running) return
         mainHandler.removeCallbacks(listenRunnable)
         mainHandler.postDelayed(listenRunnable, delayMs)
+    }
+
+    private fun speakIfActive(
+        text: String,
+        isActive: () -> Boolean
+    ) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post {
+                if (isActive()) speak(text)
+            }
+            return
+        }
+        if (isActive()) speak(text)
     }
 
     private fun speak(text: String) {
