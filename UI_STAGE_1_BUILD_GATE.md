@@ -1,7 +1,7 @@
 # JarvisMobile — UI stage 1 build gate
 
 Branch: feature/runtime-self-test
-Latest unbuilt source checkpoint: e6d735c6a32294795f1501944dfc94076bbebb7e
+Latest unbuilt source checkpoint: 1b92e1c809741a39f48d36097af0629aa4b9f23f
 Last Android build-verified code: 0eb89aa8254d4870b4703d1e49924eef71d8e66e
 
 ## Implemented, source only
@@ -68,3 +68,14 @@ Reviewed `MainActivity.kt`, `VoiceController.kt`, `VoiceForegroundService.kt`, U
 2. Voice start then stop, quick repeated taps during shutdown, then one-shot mic: never start competing recognizers; the main button reflects the real foreground service.
 3. Rejected microphone permission or failed voice service start leaves UI usable, not stuck at `Остановить голос`.
 4. Voice recognition `ERROR_NO_MATCH(7)` backoff, explicit cancellation, and OwnerGate unchanged.
+
+## 2026-10-08 additional regression and safety pass
+
+- One-shot microphone `ERROR_NO_MATCH(7)` retry loop was previously unbounded. `VoiceController.kt` now permits up to 3 retries, with the fourth NO_MATCH ending the attempt and displaying a status message. Persistent voice-mode recognition is unchanged. The lifecycle source validator enforces this constraint.
+- Previously `ActionSafetyPolicy` allowed recognized camera shutter activation without a separate confirmation when the original user message explicitly requested a photo. Now it always returns `Подтвердить съёмку фотографии` for recognized shutter labels regardless of the request-intent flag.
+- Camera target labels extended with `сним`, `съём`, `съем`, and `спуск`.
+- Independent Kotlin/JVM test of exact Git blob-matched `Action.kt`, `ActionSafetyPolicy.kt`, `CameraSafetyPolicyJvmTest.kt`: 24/24 PASS on JDK 21 / Kotlin 1.9.0. Added the test to `scripts/validate_camera_flow.py` when `kotlinc` exists.
+- GitHub-based targeted source checks for voice/UI: 21/21 PASS. This was **not** the full Python validator run.
+- **Unverified:** Android Gradle compile and owner-bound APK signature on current branch, runtime Android recognition backoff, camera UI target labelling, and shutter confirmation on the Samsung device.
+
+Next Codex build must check exact latest HEAD, run `bash scripts/build_runtime_self_test.sh`, and report the first real compiler/validator failure rather than treating source tests as APK success. On Samsung, verify a photo requested by voice/text **does not fire the camera shutter before a separate confirmation**. Preserve OwnerGate, action cap, notification/screen-safety policies and cancellation gates.
