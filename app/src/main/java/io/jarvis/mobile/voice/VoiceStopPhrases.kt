@@ -20,3 +20,4 @@ object VoiceStopPhrases {
             .trim()
         return phrase in commands
     }
+}
