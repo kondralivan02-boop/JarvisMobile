@@ -5,6 +5,7 @@ import io.jarvis.mobile.voice.VoiceStopPhrases
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 fun main() {
     val stops = listOf(
@@ -19,6 +20,16 @@ fun main() {
     check(stops.all(VoiceStopPhrases::matches)) { "Stop phrase was rejected" }
     check(ordinary.none(VoiceStopPhrases::matches)) { "Ordinary phrase caused cancellation" }
 
+    // Exceptions on worker threads must fail the test, not merely print a stack trace.
+    val workerFailure = AtomicReference<Throwable?>(null)
+    fun checkedWorker(block: () -> Unit): Thread = Thread {
+        try {
+            block()
+        } catch (failure: Throwable) {
+            workerFailure.compareAndSet(null, failure)
+        }
+    }
+
     val initial = AgentCommandCancellation.snapshot()
     check(AgentCommandCancellation.isActive(initial))
     AgentCommandCancellation.cancel()
@@ -30,20 +41,20 @@ fun main() {
     val firstDispatched = CountDownLatch(1)
     val releaseSecond = CountDownLatch(1)
     val actions = AtomicInteger(0)
-    val worker = Thread {
+    val worker = checkedWorker {
         val token = AgentCommandCancellation.snapshot()
         if (AgentCommandCancellation.isActive(token)) {
             actions.incrementAndGet()
             firstDispatched.countDown()
         }
-        check(releaseSecond.await(2, TimeUnit.SECONDS))
+        check(releaseSecond.await(5, TimeUnit.SECONDS))
         if (AgentCommandCancellation.isActive(token)) actions.incrementAndGet()
     }
     worker.start()
-    check(firstDispatched.await(2, TimeUnit.SECONDS))
+    check(firstDispatched.await(5, TimeUnit.SECONDS))
     AgentCommandCancellation.cancel()
     releaseSecond.countDown()
-    worker.join(2_000L)
+    worker.join(5_000L)
     check(!worker.isAlive)
     check(actions.get() == 1) { "Second action executed after cancellation" }
 
@@ -51,17 +62,17 @@ fun main() {
     val enteredNetwork = CountDownLatch(1)
     val releaseNetwork = CountDownLatch(1)
     val afterNetwork = AtomicInteger(0)
-    val networkWorker = Thread {
+    val networkWorker = checkedWorker {
         val token = AgentCommandCancellation.snapshot()
         enteredNetwork.countDown()
-        check(releaseNetwork.await(2, TimeUnit.SECONDS))
+        check(releaseNetwork.await(5, TimeUnit.SECONDS))
         if (AgentCommandCancellation.isActive(token)) afterNetwork.incrementAndGet()
     }
     networkWorker.start()
-    check(enteredNetwork.await(2, TimeUnit.SECONDS))
+    check(enteredNetwork.await(5, TimeUnit.SECONDS))
     AgentCommandCancellation.cancel()
     releaseNetwork.countDown()
-    networkWorker.join(2_000L)
+    networkWorker.join(5_000L)
     check(!networkWorker.isAlive)
     check(afterNetwork.get() == 0) { "Network response triggered a post-cancel action" }
 
@@ -70,7 +81,7 @@ fun main() {
     val beforeDispatch = CountDownLatch(1)
     val releaseDispatch = CountDownLatch(1)
     val preDispatchActions = AtomicInteger(0)
-    val preDispatchWorker = Thread {
+    val preDispatchWorker = checkedWorker {
         val token = AgentCommandCancellation.snapshot()
         beforeDispatch.countDown()
         check(releaseDispatch.await(5, TimeUnit.SECONDS))
@@ -88,7 +99,7 @@ fun main() {
     val dispatched = CountDownLatch(1)
     val releaseContinuation = CountDownLatch(1)
     val dispatchedCount = AtomicInteger(0)
-    val postDispatchWorker = Thread {
+    val postDispatchWorker = checkedWorker {
         val token = AgentCommandCancellation.snapshot()
         if (AgentCommandCancellation.isActive(token)) {
             dispatchedCount.incrementAndGet()
@@ -109,7 +120,7 @@ fun main() {
     val beforeReply = CountDownLatch(1)
     val releaseReply = CountDownLatch(1)
     val visibleReplies = AtomicInteger(0)
-    val replyWorker = Thread {
+    val replyWorker = checkedWorker {
         val token = AgentCommandCancellation.snapshot()
         beforeReply.countDown()
         check(releaseReply.await(5, TimeUnit.SECONDS))
@@ -123,5 +134,8 @@ fun main() {
     check(!replyWorker.isAlive)
     check(visibleReplies.get() == 0) { "Cancelled command published a stale reply" }
 
+    check(workerFailure.get() == null) {
+        "Worker failed: " + workerFailure.get()
+    }
     println("VOICE CANCELLATION JVM: PASS; stop=${stops.size}; normal=${ordinary.size}; cancellation scenarios=5")
 }
