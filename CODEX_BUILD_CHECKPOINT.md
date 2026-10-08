@@ -138,3 +138,16 @@ Required device regression after install:
 4. Issue a command that keeps the agent busy long enough to interrupt, then say `Стоп, Джарвис`. PASS: no later Android action or stale AI/TTS reply is emitted after cancellation; an already-dispatched action may remain irreversible.
 5. Let Jarvis speak a normal reply. PASS: its own TTS is not recognized as a new user command.
 6. Capture Self-Test and action/chat log on any failure.
+
+## 2026-10-08 bounded one-shot dictation and shutter safety
+
+The branch now contains additional **UNBUILT** changes after UI source review:
+- `VoiceController.kt` stops one-shot `ERROR_NO_MATCH(7)` retrying after 3 backoff retries (4th NO_MATCH ends the attempt); the persistent foreground voice-mode retry loop is unchanged.
+- `ActionSafetyPolicy.kt` always requests a **separate** camera-shutter confirmation even if a user's original request explicitly asks for a photo. New labels include `сним`, `съём`, `съем`, `спуск`.
+- `scripts/tests/CameraSafetyPolicyJvmTest.kt` added; `scripts/validate_camera_flow.py` executes 24 Kotlin/JVM test cases if `kotlinc` is available.
+- Exact source files, with Git blob hashes matching the branch, compiled and passed 24/24 local Kotlin/JVM policy tests on Kotlin 1.9.0 / JDK 21. GitHub source assertions for recent voice/UI changes passed 21/21.
+- Full Python validators and Android Gradle **NOT RUN** on this new branch tip; no new signed APK produced.
+
+Required Codex pass: `git switch feature/runtime-self-test && git pull --ff-only`, `git diff --check`, then `bash scripts/build_runtime_self_test.sh` in existing Android SDK 37/JDK 17 environment with owner-binding hashes supplied securely. Confirm exact HEAD and compiler/apksigner results. Never substitute the old `0eb89aa` APK or a GitHub source PASS.
+
+Device safety regression: re-enable JarvisAccessibilityService after update, run Self-Test, verify `ERROR_NO_MATCH(7)` attempts are finite for the one-shot mic, and explicitly check that `Сделай снимок` **cannot** activate the camera shutter before the separate `подтверждаю` response. Recognized camera labels are now gated; unrecognized labels and changes of screen between prompt/confirmation remain device-test risks.
