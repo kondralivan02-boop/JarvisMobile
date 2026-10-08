@@ -29,6 +29,9 @@ auth = (base / 'OpenAiAuthManager.kt').read_text()
 start = auth.index('    fun <T> withFreshSession(')
 end = auth.index('    private fun postForm(', start)
 methods = auth[start:end]
+network_start = methods.index('    private fun hasNetwork(): Boolean {')
+network_end = methods.index('    private fun currentSession(', network_start)
+methods = methods[:network_start] + '    private fun hasNetwork(): Boolean = true\n\n' + methods[network_end:]
 companion_start = auth.index('    private companion object {')
 companion_end = auth.index('\n    }', companion_start) + len('\n    }')
 companion = auth[companion_start:companion_end]
@@ -38,6 +41,7 @@ stubs = r'''
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import java.io.InterruptedIOException
 
 const val EXPIRY_SAFETY_SECONDS = 60L
 
@@ -48,6 +52,7 @@ class OpenAiRequestAfterRefreshException(cause: Exception): Exception(cause)
 class AuthProtocolException: Exception()
 class AuthAfterRefreshException: Exception()
 class JwksFetchException: Exception()
+class NetworkUnavailableException: Exception()
 class JSONObject(private val values: Map<String, Any>) {
     fun optString(key: String) = values[key] as? String ?: ""
     fun getString(key: String) = values[key] as String
