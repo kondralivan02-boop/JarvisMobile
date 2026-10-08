@@ -252,22 +252,45 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 1_200L
 
             SpeechRecognizer.ERROR_NO_MATCH -> {
-                awaitingCommand = false
-                commandDeadlineMs = 0L
-                consecutiveNoMatch = (consecutiveNoMatch + 1).coerceAtMost(3)
-                when (consecutiveNoMatch) {
-                    1 -> 750L
-                    2 -> 1_500L
-                    else -> 2_500L
+                // A miss while the explicit post-wake command window is still
+                // open must not silently cancel that window. Keep listening
+                // until the original deadline; outside it, retain bounded
+                // backoff so the recognizer cannot spin.
+                val commandWindowOpen =
+                    awaitingCommand &&
+                        System.currentTimeMillis() <= commandDeadlineMs
+                if (commandWindowOpen) {
+                    consecutiveNoMatch = 0
+                    350L
+                } else {
+                    awaitingCommand = false
+                    commandDeadlineMs = 0L
+                    consecutiveNoMatch =
+                        (consecutiveNoMatch + 1).coerceAtMost(3)
+                    when (consecutiveNoMatch) {
+                        1 -> 750L
+                        2 -> 1_500L
+                        else -> 2_500L
+                    }
                 }
             }
 
             SpeechRecognizer
                 .ERROR_SPEECH_TIMEOUT -> {
-                awaitingCommand = false
-                commandDeadlineMs = 0L
-                500L
+                val commandWindowOpen =
+                    awaitingCommand &&
+                        System.currentTimeMillis() <= commandDeadlineMs
+                if (commandWindowOpen) {
+                    350L
+                } else {
+                    awaitingCommand = false
+                    commandDeadlineMs = 0L
+                    500L
+                }
             }
+
+            SpeechRecognizer.ERROR_TOO_MANY_REQUESTS ->
+                5_000L
 
             else ->
                 1_000L
