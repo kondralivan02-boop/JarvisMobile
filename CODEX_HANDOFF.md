@@ -18,6 +18,14 @@ Read, in order:
 Do not switch routine stabilization work to `main` or `stabilize/first-apk`.
 
 
+## 2026-10-08 build-verified voice cancellation checkpoint
+
+Exact build-verified HEAD: `0eb89aa8254d4870b4703d1e49924eef71d8e66e`.
+
+Codex completed the authoritative Android build: validators 17/17 PASS plus voice cancellation static PASS; refresh JVM 23/23 PASS; voice JVM 5 cancellation scenarios PASS; Gradle BUILD SUCCESSFUL in 19s; APK size 1,234,303 bytes; SHA-256 `d75969b73c67345f9fcbaebed3c33e0ef4be7d0f4ae64960b35485b44d7e41b6`; apksigner v2 PASS with one signer. Artifact name: `JarvisMobile-0eb89aa.apk`.
+
+This is build verification only. Samsung runtime verification is still pending. After installation, re-enable JarvisAccessibilityService before observed-screen conclusions. Test stop-during-processing, TTS self-listening suppression, and duplicate Voice mode start behavior.
+
 ## 2026-10-08 latest source and JVM test checkpoint
 
 Latest unbuilt voice-cancellation source/test head: `aacd0a50a09c715d15b8c4133da3aa621b8a77ca`.

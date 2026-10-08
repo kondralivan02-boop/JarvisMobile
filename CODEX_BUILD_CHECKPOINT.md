@@ -1,17 +1,17 @@
 # Codex build checkpoint
 
-Status: REBUILD_REQUIRED_FOR_VOICE_CANCELLATION
+Status: DEVICE_REGRESSION_REQUIRED_FOR_VOICE_CANCELLATION
 
 Branch: `feature/runtime-self-test`
 
-Latest code head requiring executable verification:
-`aacd0a50a09c715d15b8c4133da3aa621b8a77ca`
+Latest build-verified head:
+`0eb89aa8254d4870b4703d1e49924eef71d8e66e`
 
-Last build-verified/runtime APK:
-`d7421e8e1bcdb8d084e6bc13cff4343ea33e9435`
+Last build-verified APK:
+`0eb89aa8254d4870b4703d1e49924eef71d8e66e`
 
-Last verified APK SHA-256:
-`09e6a0128c5992b62ea39912772a7a4bca6b51de5d297f2ec44a0be8bd601bde`
+Last build-verified APK SHA-256:
+`d75969b73c67345f9fcbaebed3c33e0ef4be7d0f4ae64960b35485b44d7e41b6`
 
 ## Latest real-device evidence
 
@@ -113,3 +113,28 @@ Code head `aacd0a50a09c715d15b8c4133da3aa621b8a77ca` adds two unbuilt runtime fi
 - `validate_voice_lifecycle.py` now enforces both contracts.
 
 Source inspection on the GitHub HEAD: 7/7 targeted invariants PASS. Android/Gradle/device verification is still required.
+
+
+## 2026-10-08 Codex build verification for 0eb89aa
+
+Codex build report for exact HEAD `0eb89aa8254d4870b4703d1e49924eef71d8e66e`:
+- `git diff --check`: PASS.
+- validators: 17/17 PASS plus voice-cancellation static PASS.
+- refresh JVM: 23/23 PASS.
+- voice JVM: 5 deterministic cancellation scenarios PASS; 9 stop phrases and 5 ordinary phrases PASS.
+- Gradle: BUILD SUCCESSFUL in 19 seconds.
+- APK: `JarvisMobile-0eb89aa.apk`, 1,234,303 bytes.
+- SHA-256: `d75969b73c67345f9fcbaebed3c33e0ef4be7d0f4ae64960b35485b44d7e41b6`.
+- apksigner: verifies, v2 PASS, one signer.
+- first failure: none.
+- Codex workspace path: `/workspace/artifacts/JarvisMobile-0eb89aa.apk`.
+
+This establishes Android build/signature evidence, NOT Samsung runtime behavior. The last device-verified runtime APK remains d7421e8 until 0eb89aa is installed and exercised.
+
+Required device regression after install:
+1. Re-enable `JarvisAccessibilityService` and confirm Self-Test shows Accessibility PASS.
+2. Confirm build identity is exact `0eb89aa8254d4870b4703d1e49924eef71d8e66e`.
+3. Start Voice mode once, then press its start control again. PASS: no duplicate foreground-service start / no duplicate "VOICE MODE включён" conversation clutter.
+4. Issue a command that keeps the agent busy long enough to interrupt, then say `Стоп, Джарвис`. PASS: no later Android action or stale AI/TTS reply is emitted after cancellation; an already-dispatched action may remain irreversible.
+5. Let Jarvis speak a normal reply. PASS: its own TTS is not recognized as a new user command.
+6. Capture Self-Test and action/chat log on any failure.
