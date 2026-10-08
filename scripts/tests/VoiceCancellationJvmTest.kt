@@ -65,5 +65,63 @@ fun main() {
     check(!networkWorker.isAlive)
     check(afterNetwork.get() == 0) { "Network response triggered a post-cancel action" }
 
-    println("VOICE CANCELLATION JVM: PASS; stop=${stops.size}; normal=${ordinary.size}; cancellation scenarios=2")
+
+    // Cancellation before any Android action is dispatched.
+    val beforeDispatch = CountDownLatch(1)
+    val releaseDispatch = CountDownLatch(1)
+    val preDispatchActions = AtomicInteger(0)
+    val preDispatchWorker = Thread {
+        val token = AgentCommandCancellation.snapshot()
+        beforeDispatch.countDown()
+        check(releaseDispatch.await(5, TimeUnit.SECONDS))
+        if (AgentCommandCancellation.isActive(token)) preDispatchActions.incrementAndGet()
+    }
+    preDispatchWorker.start()
+    check(beforeDispatch.await(5, TimeUnit.SECONDS))
+    AgentCommandCancellation.cancel()
+    releaseDispatch.countDown()
+    preDispatchWorker.join(5_000L)
+    check(!preDispatchWorker.isAlive)
+    check(preDispatchActions.get() == 0) { "Cancelled command dispatched its first action" }
+
+    // A completed first dispatch cannot be undone; the next dispatch must stop.
+    val dispatched = CountDownLatch(1)
+    val releaseContinuation = CountDownLatch(1)
+    val dispatchedCount = AtomicInteger(0)
+    val postDispatchWorker = Thread {
+        val token = AgentCommandCancellation.snapshot()
+        if (AgentCommandCancellation.isActive(token)) {
+            dispatchedCount.incrementAndGet()
+            dispatched.countDown()
+        }
+        check(releaseContinuation.await(5, TimeUnit.SECONDS))
+        if (AgentCommandCancellation.isActive(token)) dispatchedCount.incrementAndGet()
+    }
+    postDispatchWorker.start()
+    check(dispatched.await(5, TimeUnit.SECONDS))
+    AgentCommandCancellation.cancel()
+    releaseContinuation.countDown()
+    postDispatchWorker.join(5_000L)
+    check(!postDispatchWorker.isAlive)
+    check(dispatchedCount.get() == 1) { "Post-dispatch cancellation allowed more actions" }
+
+    // A late result must not be published after cancellation.
+    val beforeReply = CountDownLatch(1)
+    val releaseReply = CountDownLatch(1)
+    val visibleReplies = AtomicInteger(0)
+    val replyWorker = Thread {
+        val token = AgentCommandCancellation.snapshot()
+        beforeReply.countDown()
+        check(releaseReply.await(5, TimeUnit.SECONDS))
+        if (AgentCommandCancellation.isActive(token)) visibleReplies.incrementAndGet()
+    }
+    replyWorker.start()
+    check(beforeReply.await(5, TimeUnit.SECONDS))
+    AgentCommandCancellation.cancel()
+    releaseReply.countDown()
+    replyWorker.join(5_000L)
+    check(!replyWorker.isAlive)
+    check(visibleReplies.get() == 0) { "Cancelled command published a stale reply" }
+
+    println("VOICE CANCELLATION JVM: PASS; stop=${stops.size}; normal=${ordinary.size}; cancellation scenarios=5")
 }
