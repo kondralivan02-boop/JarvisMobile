@@ -50,12 +50,12 @@
     "artifact_filename": "JarvisMobile-d7421e8.apk",
     "release_created": false,
     "release_blocker": "gh token invalid in Codex environment",
-    "unbuilt_code_head": "ad6aaa97de0664bfe2f481fa7201b6242fd4aff5",
+    "unbuilt_code_head": "e6d735c6a32294795f1501944dfc94076bbebb7e",
     "latest_built_apk_size_bytes": 1234303,
     "last_build_voice_jvm_tests": "5 cancellation scenarios PASS; 9 stop phrases + 5 normal phrases PASS",
     "latest_build_artifact_filename": "JarvisMobile-0eb89aa.apk",
     "latest_build_artifact_path_codex": "/workspace/artifacts/JarvisMobile-0eb89aa.apk",
-    "latest_ui_source_review": "Source-only precommit predicates PASS; repository Python validators, Gradle and Samsung NOT RUN for current HEAD"
+    "latest_ui_source_review": "41/41 targeted pre-review read-only source assertions PASS; 16/16 post-fix targeted source checks PASS; Python validators, Gradle and Samsung NOT RUN"
   },
   "contracts": {
     "action_classes": 43,
@@ -266,7 +266,7 @@
     "Investigate SpeechRecognizer and separate chat mic audio ownership, duplicate Recents/calendar, and cancellation versus already-dispatched action truthfulness."
   ],
   "critical_warnings": [
-    "Latest UI code head ad6aaa97 is source-only and has not passed Gradle; last signed APK remains 0eb89aa, without new UI.",
+    "Latest UI code checkpoint e6d735c6 is source-only, not Gradle verified. Build must run in Codex; last signed APK still 0eb89aa without UI redesign.",
     "The installed d7421e8 APK is build-verified, but the latest 2026-10-07 22:31 self-test has Accessibility NOT_CONFIGURED; Accessibility-dependent regressions are invalid until it is re-enabled.",
     "Do not infer photo-negation PASS from d878 camera tests: both commands stopped before any shutter action because app launch verification failed.",
     "Do not weaken the four-Android-action hard cap to hide planner repetition; preserve the cap and fix planner state/context instead.",
@@ -299,7 +299,7 @@
   "ui_redesign_2026_10_08": {
     "priority": "ChatGPT-like UI first, voice TTS replacement afterward; investigate runtime regressions in parallel",
     "stage": "chat_screen_source_implementation",
-    "code_checkpoint": "ad6aaa97de0664bfe2f481fa7201b6242fd4aff5",
+    "code_checkpoint": "e6d735c6a32294795f1501944dfc94076bbebb7e",
     "confirmed_in_source": [
       "diagnostic settings collapsed by default",
       "manual model selection retained",
@@ -317,6 +317,16 @@
     "python_validator_status": "NOT_RUN",
     "gradle_status": "NOT_RUN",
     "signed_apk_for_ui": "NOT_BUILT",
-    "samsung_runtime": "NOT_TESTED"
+    "samsung_runtime": "NOT_TESTED",
+    "review_fixes": [
+      "47c54a46: voice service start/stop dispatch failures are reported, state reset on synchronous start failure",
+      "bbc52ef4: successful OpenAI sign-in does not write routine status into conversation",
+      "e6d735c6: while voice service is stopping, block one-shot dictation until a bounded stop-state check resolves"
+    ],
+    "review_risks": [
+      "Android SpeechRecognizer callback timing and service start/stop ordering not device verified",
+      "Voice mode stop-state polling can only observe serviceRunning; requires Samsung regression",
+      "Python validators, Android build, apksigner, and device verification still pending"
+    ]
   }
 }

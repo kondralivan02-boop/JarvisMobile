@@ -1,7 +1,7 @@
 # JarvisMobile — UI stage 1 build gate
 
 Branch: feature/runtime-self-test
-Latest unbuilt source checkpoint: ad6aaa97de0664bfe2f481fa7201b6242fd4aff5
+Latest unbuilt source checkpoint: e6d735c6a32294795f1501944dfc94076bbebb7e
 Last Android build-verified code: 0eb89aa8254d4870b4703d1e49924eef71d8e66e
 
 ## Implemented, source only
@@ -49,3 +49,22 @@ Continue diagnosing runtime/voice errors in parallel.
 - Source changes in these commits are UNBUILT; latest built APK is still `0eb89aa`.
 - The planned Codex build is a dedicated checkpoint after the UI stage, not required after each visual tweak.
 - Verify the updated UI via actual Gradle build, tests and device before declaring pass. Preserve OwnerGate, confirmation and 4-action budget.
+
+## 2026-10-08 read-only review and focused fixes
+
+Latest UI code checkpoint after review: `e6d735c6a32294795f1501944dfc94076bbebb7e` (UNBUILT, no new APK).
+Reviewed `MainActivity.kt`, `VoiceController.kt`, `VoiceForegroundService.kt`, UI and voice lifecycle validators, security calls and runtime gates.
+- 41/41 selected source contracts passed on pre-review code.
+- Found and fixed routine OpenAI sign-in messages polluting an empty conversation.
+- Found and fixed synchronous Android start/stop service exception handling and visible error state.
+- Found and narrowed a voice-mode stop transition gap: while the foreground service is stopping, one-shot mic is gated, with bounded UI state recheck.
+- 16/16 selected post-change source checks passed.
+- Source presence checks do NOT prove Android behavior. GitHub cannot run the real device. No Gradle or full repository Python validator suite was run in this review.
+
+**Mandatory next steps in Codex Android build environment:** read repository rules, run `git diff --check`, `bash scripts/build_runtime_self_test.sh`, verify apksigner and owner-bound APK SHA-256; do not use GitHub Actions; do not mark the new UI device-tested without installing the new signed APK. After update, enable JarvisAccessibilityService and check Self-Test PASS.
+
+**New Samsung regression cases:**
+1. New conversation starts with `Чем могу помочь?`, signing in does not create service/identity bubbles; model selection remains accessible in Settings.
+2. Voice start then stop, quick repeated taps during shutdown, then one-shot mic: never start competing recognizers; the main button reflects the real foreground service.
+3. Rejected microphone permission or failed voice service start leaves UI usable, not stuck at `Остановить голос`.
+4. Voice recognition `ERROR_NO_MATCH(7)` backoff, explicit cancellation, and OwnerGate unchanged.
