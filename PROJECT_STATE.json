@@ -50,12 +50,12 @@
     "artifact_filename": "JarvisMobile-d7421e8.apk",
     "release_created": false,
     "release_blocker": "gh token invalid in Codex environment",
-    "unbuilt_code_head": "118e2591cadad44d1b6e667582d86d1a0c8735a2",
+    "unbuilt_code_head": "1b92e1c809741a39f48d36097af0629aa4b9f23f",
     "latest_built_apk_size_bytes": 1234303,
     "last_build_voice_jvm_tests": "5 cancellation scenarios PASS; 9 stop phrases + 5 normal phrases PASS",
     "latest_build_artifact_filename": "JarvisMobile-0eb89aa.apk",
     "latest_build_artifact_path_codex": "/workspace/artifacts/JarvisMobile-0eb89aa.apk",
-    "latest_ui_source_review": "2026-10-08 GitHub re-review: 15/15 targeted source assertions PASS at 118e2591; Python validators, Gradle, APK signing and Samsung NOT RUN"
+    "latest_ui_source_review": "2026-10-08: one-shot NO_MATCH bounded after 3 retries; source checks 21/21 PASS via GitHub; camera policy JVM 24/24 PASS with Git blob identity verified; Android Gradle/SDK/device NOT RUN."
   },
   "contracts": {
     "action_classes": 43,
@@ -263,7 +263,9 @@
   "next_steps": [
     "Run owner-bound Android Gradle build of current branch in prepared Codex/Android SDK 37 environment; do not rely on GitHub Actions.",
     "After APK installation enable JarvisAccessibilityService and test voice stop on a deliberately slow operation; capture exact action logs and installed build ref.",
-    "Investigate SpeechRecognizer and separate chat mic audio ownership, duplicate Recents/calendar, and cancellation versus already-dispatched action truthfulness."
+    "Investigate SpeechRecognizer and separate chat mic audio ownership, duplicate Recents/calendar, and cancellation versus already-dispatched action truthfulness.",
+    "Build latest feature/runtime-self-test HEAD via existing Codex Android environment, run all validators and new camera JVM regression, verify signed owner-bound APK and capture SHA-256.",
+    "On Samsung A52 re-enable JarvisAccessibilityService; check voice NO_MATCH stops after bounded retries, startup recovery, cancellation, and explicit shutter confirmation before any photo."
   ],
   "critical_warnings": [
     "Latest UI code checkpoint e6d735c6 is source-only, not Gradle verified. Build must run in Codex; last signed APK still 0eb89aa without UI redesign.",
@@ -299,7 +301,7 @@
   "ui_redesign_2026_10_08": {
     "priority": "ChatGPT-like UI first, voice TTS replacement afterward; investigate runtime regressions in parallel",
     "stage": "chat_screen_source_implementation",
-    "code_checkpoint": "118e2591cadad44d1b6e667582d86d1a0c8735a2",
+    "code_checkpoint": "1b92e1c809741a39f48d36097af0629aa4b9f23f",
     "confirmed_in_source": [
       "diagnostic settings collapsed by default",
       "manual model selection retained",
@@ -323,13 +325,23 @@
       "bbc52ef4: successful OpenAI sign-in does not write routine status into conversation",
       "e6d735c6: while voice service is stopping, block one-shot dictation until a bounded stop-state check resolves",
       "51f8e718: bounded wait for actual voice service startup; UI does not retain pending state indefinitely when Android never starts the service",
-      "118e2591: UI source validator checks startup-state timeout and cancellation guard"
+      "118e2591: UI source validator checks startup-state timeout and cancellation guard",
+      "bdd3da8b: one-shot VoiceController stops NO_MATCH after 3 retries (fourth error ends attempt)",
+      "5774311f: voice lifecycle source contract enforces finite NO_MATCH retry budget",
+      "d7177e1f: recognized camera shutter always prompts separately, even for explicit photo requests",
+      "d42c409c: recognition terms extended to Russian snapshot, capture mode and shutter labels",
+      "cea1781d / 1b92e1c: added runnable 24-case Kotlin/JVM camera policy regression test; 671fd8a: attached it to existing camera flow validator"
     ],
     "review_risks": [
       "Android SpeechRecognizer callback timing and service start/stop ordering not device verified",
       "Voice mode stop-state polling can only observe serviceRunning; requires Samsung regression",
       "Python validators, Android build, apksigner, and device verification still pending",
-      "Start timeout is UI reconciliation only; does not prove foreground service launch success or exclude delayed Android lifecycle callbacks"
-    ]
+      "Start timeout is UI reconciliation only; does not prove foreground service launch success or exclude delayed Android lifecycle callbacks",
+      "Camera confirmation matches observed Accessibility labels; unrecognized camera UI may require additional device-specific labels",
+      "On-device voice callback timing, action UI binding, microphone and FGS lifecycle remain untested on new HEAD",
+      "Full Python validator suite and Android Gradle/APK signing remain unrun for this HEAD"
+    ],
+    "camera_safety_jvm": "24/24 PASS (pure JVM, exact Git blobs), Android app not built",
+    "one_shot_voice_no_match": "max 3 retries after first failed recognition; source code checked, runtime unverified"
   }
 }
