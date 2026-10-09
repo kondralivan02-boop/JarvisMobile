@@ -22,7 +22,10 @@ object TaskEvidenceLedger {
         val route: Route,
         val status: Status,
         val evidence: VoiceTaskTrace.Evidence,
-        val updatedAtMs: Long
+        val updatedAtMs: Long,
+        val startedAtMs: Long,
+        val durationMs: Long? = null,
+        val hadConfirmation: Boolean = false
     )
 
     private const val MAX_TASKS = 32
@@ -32,7 +35,8 @@ object TaskEvidenceLedger {
     fun begin(id: Long) {
         require(id > 0L)
         if (tasks.containsKey(id)) return
-        tasks[id] = Snapshot(id, Route.UNKNOWN, Status.RUNNING, VoiceTaskTrace.Evidence.NONE, clock())
+        val now = clock()
+        tasks[id] = Snapshot(id, Route.UNKNOWN, Status.RUNNING, VoiceTaskTrace.Evidence.NONE, now, now)
         while (tasks.size > MAX_TASKS) tasks.remove(tasks.keys.first())
     }
 
@@ -43,7 +47,10 @@ object TaskEvidenceLedger {
 
     @Synchronized
     fun pendingConfirmation(id: Long) = mutate(id) { current ->
-        if (current.status != Status.RUNNING) current else current.copy(status = Status.WAITING_CONFIRMATION)
+        if (current.status != Status.RUNNING) current else current.copy(
+            status = Status.WAITING_CONFIRMATION,
+            hadConfirmation = true
+        )
     }
 
     @Synchronized
@@ -83,6 +90,32 @@ object TaskEvidenceLedger {
         "#${it.id}:${it.route.name}/${it.status.name}"
     }.ifBlank { "no task evidence in this process" }
 
+    /**
+     * Time from entering the voice command path to terminal return.
+     * Excludes human-confirmed tasks, which include unbounded user waiting.
+     * Only the latest bounded in-process outcomes are sampled.
+     * Not wake-word detection latency, network latency or end-to-end TTS time.
+     */
+    @Synchronized
+    fun latencyDiagnostic(): String {
+        val completed = tasks.values.filter {
+            !it.hadConfirmation &&
+                it.durationMs != null &&
+                (it.status == Status.STATE_CONFIRMED || it.status == Status.RETURNED_UNVERIFIED)
+        }
+        fun summary(route: Route): String {
+            val values = completed.filter { it.route == route }
+                .mapNotNull { it.durationMs }
+                .sorted()
+            if (values.isEmpty()) return "${route.name.lowercase()}_n=0"
+            fun percentile(numerator: Int, denominator: Int): Long =
+                values[((values.size - 1) * numerator) / denominator]
+            return "${route.name.lowercase()}_n=${values.size}" +
+                " p50_ms=${percentile(1, 2)} p90_ms=${percentile(9, 10)}"
+        }
+        return summary(Route.LOCAL) + "; " + summary(Route.CLOUD)
+    }
+
     @Synchronized
     internal fun resetForTest() = tasks.clear()
 
@@ -93,7 +126,17 @@ object TaskEvidenceLedger {
     private fun mutate(id: Long, operation: (Snapshot) -> Snapshot) {
         val current = tasks[id] ?: return
         val next = operation(current)
-        if (next != current) tasks[id] = next.copy(updatedAtMs = clock())
+        if (next != current) {
+            val now = clock()
+            tasks[id] = next.copy(
+                updatedAtMs = now,
+                durationMs = if (!terminal(current.status) && terminal(next.status)) {
+                    (now - current.startedAtMs).coerceAtLeast(0L)
+                } else {
+                    current.durationMs
+                }
+            )
+        }
     }
 
     private fun statusFor(evidence: VoiceTaskTrace.Evidence): Status = when (evidence) {
