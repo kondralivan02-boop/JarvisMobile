@@ -31,7 +31,9 @@ object AgentRuntime {
         action: Action,
         allowAndroidActions: Boolean
     ): Result<String> {
-        val result = orchestrator.executeConfirmed(action, allowAndroidActions)
+        val result = orchestrator.executeConfirmed(
+            action, allowAndroidActions, cameraCaptureConfirmed = true
+        )
         publish(AgentEvent(AgentEvent.Kind.CONFIRM_ATTEMPTED, 0))
         return result
     }
