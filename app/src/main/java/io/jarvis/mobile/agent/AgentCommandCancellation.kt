@@ -12,7 +12,11 @@ object AgentCommandCancellation {
 
     fun snapshot(): Long = epoch.get()
 
-    fun cancel(): Long = epoch.incrementAndGet()
+    fun cancel(): Long {
+        val next = epoch.incrementAndGet()
+        ConfirmationTicketGate.invalidateAll()
+        return next
+    }
 
     fun isActive(snapshot: Long): Boolean = epoch.get() == snapshot
 }
