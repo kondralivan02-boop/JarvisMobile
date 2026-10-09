@@ -8,6 +8,12 @@ fun main() {
         if (!value) error("FAIL: $label")
         count++
     }
+    // JVM regression tests complement the Android-runtime smoke test in RuntimeDiagnostics.
+    checkCase(IntentClassifier.classify("привет").kind == IntentKind.GENERIC_AGENT_TASK, "plain chat initializes")
+    checkCase(IntentClassifier.classify("привет").kind == IntentKind.GENERIC_AGENT_TASK, "repeated plain chat")
+    checkCase(IntentClassifier.classify("привет, расскажи про проект").kind == IntentKind.GENERIC_AGENT_TASK, "extended chat")
+    checkCase(IntentClassifier.classify("Не делай скриншот").prohibitsScreenCapture, "screen negation parsed")
+    checkCase(IntentClassifier.classify("Не фотографируй").prohibitsCameraCapture, "camera negation parsed")
     val photo = listOf("Джарвис, сфотографируй меня", "Сделай фото", "Сделай фотографию", "Сфоткай меня", "Take a photo")
     photo.forEach { checkCase(IntentClassifier.classify(it).kind == IntentKind.TAKE_PHOTO, "photo $it") }
     val screenshots = listOf("Сделай скриншот", "Сделай снимок экрана", "Сфотографируй экран", "Screenshot")
