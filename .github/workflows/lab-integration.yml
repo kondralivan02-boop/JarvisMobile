@@ -1,9 +1,8 @@
 name: Jarvis Lab Integration Check
 
+# Manual-only historical workflow. JarvisMobile Lab APKs are built through Codex.
+# Do not use GitHub Actions for JarvisMobile builds.
 on:
-  push:
-    branches:
-      - integration/lab-pr1-pr4-20261009
   workflow_dispatch:
 
 permissions:
