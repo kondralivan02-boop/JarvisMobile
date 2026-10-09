@@ -25,6 +25,9 @@ fun main() {
         "Russian photo descriptor chain" to (Action.ClickText("Фото") to "Фото | android:id/action_button"),
         "Russian photo view id with label" to (Action.ClickViewId("app:id/button") to "Фото | camera control"),
         "English photo tap descriptor" to (Action.Tap(10f, 20f) to "Photo | camera:id/action_button"),
+        "Russian shutter command with benign descriptor" to (Action.ClickText("Фото") to "android.widget.ImageButton"),
+        "English shutter command with benign descriptor" to (Action.ClickText("Photo") to "android.widget.ImageButton"),
+        "shutter view ID with benign descriptor" to (Action.ClickViewId("camera:id/shutter_button") to "android.widget.ImageButton"),
         "unidentified coordinate tap" to (Action.Tap(10f, 20f) to "")
     )
 
@@ -48,6 +51,21 @@ fun main() {
         ActionSafetyPolicy.confirmationText(Action.ClickText("Photography gallery")) == null
     }
 
+    test("capture detection does not rely exclusively on descriptor") {
+        ActionSafetyPolicy.isCameraCaptureAction(
+            Action.ClickText("Фото"), "android.widget.ImageButton"
+        )
+    }
+    test("shutter view ID is detected without description") {
+        ActionSafetyPolicy.isCameraCaptureAction(
+            Action.ClickViewId("camera:id/shutter_button")
+        )
+    }
+    test("benign click with unrelated descriptor stays safe") {
+        ActionSafetyPolicy.confirmationText(
+            Action.ClickText("Настройки"), "android.widget.Button"
+        ) == null
+    }
     test("benign click does not require confirmation") {
         ActionSafetyPolicy.confirmationText(Action.ClickText("Открыть настройки")) == null
     }
