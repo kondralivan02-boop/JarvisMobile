@@ -15,10 +15,15 @@ object ConfirmationTicketGate {
     private var nextId = 0L
     private var pending: Pending? = null
 
+    /**
+     * The requester MUST supply the epoch captured when its command began.
+     * A slow/stale model result cannot issue a valid ticket after cancellation.
+     */
     @Synchronized
-    fun issue(action: Action): Ticket {
+    fun issue(action: Action, expectedEpoch: Long): Ticket? {
+        if (!AgentCommandCancellation.isActive(expectedEpoch)) return null
         nextId += 1L
-        val ticket = Ticket(nextId, AgentCommandCancellation.snapshot())
+        val ticket = Ticket(nextId, expectedEpoch)
         pending = Pending(ticket, action)
         return ticket
     }
