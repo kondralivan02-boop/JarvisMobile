@@ -60,5 +60,26 @@ fun main() {
     check(TaskEvidenceLedger.get(1) == null)
     check(TaskEvidenceLedger.recent(-2).isEmpty())
     check(TaskEvidenceLedger.diagnostic().length < 600)
+    val gate = java.util.concurrent.CountDownLatch(1)
+    val failures = java.util.concurrent.atomic.AtomicInteger(0)
+    val workers = (0..3).map { worker ->
+        Thread {
+            try {
+                gate.await()
+                repeat(60) { n ->
+                    val id = (worker * 1000L) + n + 1000L
+                    TaskEvidenceLedger.begin(id)
+                    TaskEvidenceLedger.route(id, TaskEvidenceLedger.Route.LOCAL)
+                    TaskEvidenceLedger.localResult(id, Action.SetFlashlight(true), Result.success("Flashlight on confirmed"))
+                }
+            } catch (_: Throwable) {
+                failures.incrementAndGet()
+            }
+        }.also { it.start() }
+    }
+    gate.countDown()
+    workers.forEach { it.join() }
+    check(failures.get() == 0)
+    check(TaskEvidenceLedger.recent(500).size == 32)
     println("TaskEvidenceLedgerTest PASS: proof gate, model refusal, cancellation, bounds, concurrency contract")
 }
