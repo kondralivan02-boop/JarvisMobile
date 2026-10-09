@@ -79,6 +79,17 @@ class RuntimeDiagnostics(private val context: Context) {
             "Task evidence",
             TaskEvidenceLedger.diagnostic()
         )
+        val hasLatencySamples = TaskEvidenceLedger.recent(32).any {
+            !it.hadConfirmation &&
+                it.durationMs != null &&
+                (it.status == TaskEvidenceLedger.Status.STATE_CONFIRMED ||
+                    it.status == TaskEvidenceLedger.Status.RETURNED_UNVERIFIED)
+        }
+        results += Result(
+            if (hasLatencySamples) Status.PASS else Status.NOT_CONFIGURED,
+            "Voice task latency",
+            TaskEvidenceLedger.latencyDiagnostic()
+        )
 
         val openAiMetrics =
             OpenAiCommandMetrics.snapshot()
@@ -107,6 +118,14 @@ class RuntimeDiagnostics(private val context: Context) {
         val heapUsedBytes =
             (runtime.totalMemory() - runtime.freeMemory()).coerceAtLeast(0L)
         val processPssKb = Debug.getPss().toLong().coerceAtLeast(0L)
+        // Android's totalMem and availMem are OS-level snapshots, not a RAM Plus
+        // setting readout. RAM Plus capacity cannot be reliably inferred here.
+        val systemAvailablePercent = if (memoryInfo.totalMem > 0L) {
+            ((memoryInfo.availMem.toDouble() / memoryInfo.totalMem) * 100.0)
+                .toInt().coerceIn(0, 100)
+        } else {
+            -1
+        }
 
         results += Result(
             Status.PASS,
@@ -114,6 +133,9 @@ class RuntimeDiagnostics(private val context: Context) {
             "process_pss_mb=" + mbFromKb(processPssKb) +
                 " heap_used_mb=" + mbFromBytes(heapUsedBytes) +
                 " system_avail_mb=" + mbFromBytes(memoryInfo.availMem) +
+                " system_total_mb=" + mbFromBytes(memoryInfo.totalMem) +
+                " system_avail_pct=" + systemAvailablePercent +
+                " low_memory_threshold_mb=" + mbFromBytes(memoryInfo.threshold) +
                 " low_memory=" + memoryInfo.lowMemory +
                 " agent_busy=" + AgentExecutionGate.isBusy()
         )
