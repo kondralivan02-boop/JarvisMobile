@@ -75,6 +75,19 @@ require(r'Regex("""\b(take|make|shoot)\s+(a\s+)?(photo|picture)\b""")' in orches
         "English explicit-photo regex must use Kotlin raw-string escapes correctly")
 require("tapWithContext(action)" in engine,
         "Tap execution must preserve target context")
+require("ActionSafetyPolicy.canDispatch(action, actionTargetDescriptor(action), cameraCaptureConfirmed)" in engine,
+        "Camera safety must re-evaluate the live target before Android dispatch")
+require('throw SecurityException("Camera shutter requires separate confirmation")' in engine,
+        "Unconfirmed shutter detected at dispatch must be blocked")
+require("cameraCaptureConfirmed: Boolean = false" in engine
+        and "cameraCaptureConfirmed: Boolean = false" in orchestrator,
+        "Unconfirmed planner actions must not inherit camera approval")
+require("engine.execute(action, cameraCaptureConfirmed)" in orchestrator,
+        "Confirmed dispatch must forward camera authorization explicitly")
+require("cameraCaptureConfirmed = true" in (ROOT / "app/src/main/java/io/jarvis/mobile/agent/runtime/AgentRuntime.kt").read_text(),
+        "Only confirmation execution path should authorize camera dispatch")
+require('"stale harmless target becoming shutter is blocked at dispatch"' in (ROOT / "scripts/tests/CameraSafetyPolicyJvmTest.kt").read_text(),
+        "JVM regression for a changed shutter target is missing")
 require("Tap OK | target=" in engine,
         "Tap results must expose the observed target descriptor")
 require("camera shutter" in client and "take-photo" in client,
