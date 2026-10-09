@@ -7,6 +7,17 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/workspaces/.android-sdk}}"
 export ANDROID_SDK_ROOT="$SDK_ROOT" ANDROID_HOME="$SDK_ROOT"
 export PATH="$SDK_ROOT/cmdline-tools/latest/bin:$SDK_ROOT/platform-tools:$PATH"
+# Refuse accidental execution on the stable branch or a dirty tracked tree.
+EXPECTED_BRANCH="feature/runtime-performance-sampling-20261009"
+CURRENT_BRANCH="$(git branch --show-current)"
+[[ "$CURRENT_BRANCH" == "$EXPECTED_BRANCH" ]] || {
+  echo "BLOCKED: expected $EXPECTED_BRANCH, found ${CURRENT_BRANCH:-detached HEAD}" >&2
+  exit 2
+}
+[[ -z "$(git status --porcelain --untracked-files=no)" ]] || {
+  echo "BLOCKED: tracked files have local changes; use a clean checkout" >&2
+  exit 2
+}
 export JARVIS_BUILD_REF="$(git rev-parse --verify HEAD)"
 
 if [[ ! "${JARVIS_LAB_OWNER_DEVICE_SHA256:-}" =~ ^[0-9a-fA-F]{64}$ ]] ||
