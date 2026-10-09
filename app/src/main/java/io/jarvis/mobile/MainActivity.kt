@@ -459,6 +459,8 @@ class MainActivity : Activity() {
     private fun newConversation() {
         commandGeneration.incrementAndGet()
         attachmentGeneration.incrementAndGet()
+        // Clearing the chat must also revoke any pending voice-channel approval.
+        ConfirmationTicketGate.invalidateAll()
         conversationStore.clear()
         ConfirmationTicketGate.discard(pendingConfirmationTicket)
         pendingConfirmationTicket = null
