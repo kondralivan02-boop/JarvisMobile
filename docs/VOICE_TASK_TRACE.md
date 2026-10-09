@@ -28,7 +28,7 @@ This runs pure JVM contract tests for bounded memory, private/enumerated records
 Then in the configured Android build environment:
 
 ```bash
-bash scripts/build_runtime_self_test.sh
+bash scripts/build_performance_lab.sh
 ```
 
 Run existing project validators, Gradle build and signing checks as usual. The branch is **not** device-verified until the new signed personal Lab APK is installed on the Samsung Galaxy A52 and the following cases are exercised.
