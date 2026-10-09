@@ -36,7 +36,9 @@ Only if the owner wants to perform the comparison: disable RAM Plus in Samsung s
 git switch feature/runtime-performance-sampling-20261009
 bash scripts/test_voice_task_trace.sh
 bash scripts/test_task_evidence_ledger.sh
-bash scripts/build_runtime_self_test.sh
+bash scripts/build_performance_lab.sh
 ```
+
+The `build_performance_lab.sh` command requires owner-bound `JARVIS_LAB_OWNER_DEVICE_SHA256` and `JARVIS_LAB_OWNER_ACCOUNT_SHA256` environment variables held privately in the build environment, JDK 17 and Android SDK 37. It only assembles `:app:assembleLab`, refuses packages other than `io.jarvis.mobile.lab`, checks the APK signature, prints SHA-256, and never installs automatically. Do not run `build_runtime_self_test.sh` to make Lab: that script assembles `:app:assembleDebug`, package `io.jarvis.mobile`, which is the stable-app package. A differently signed Lab APK cannot update a previously installed Lab APK without matching the original signing certificate.
 
 Run and capture real test/build output and signature before upgrading the on-device Lab APK. This branch is **SOURCE-ONLY** until that independent evidence exists.
