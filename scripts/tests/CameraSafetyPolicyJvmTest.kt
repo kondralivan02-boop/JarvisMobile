@@ -49,6 +49,25 @@ fun main() {
         }
     }
 
+    test("stale harmless target becoming shutter is blocked at dispatch") {
+        !ActionSafetyPolicy.canDispatch(Action.Tap(10f, 20f), "Фото", cameraCaptureConfirmed = false)
+    }
+    test("unconfirmed shutter text is blocked at dispatch") {
+        !ActionSafetyPolicy.canDispatch(Action.ClickText("Photo"), "android.widget.ImageButton")
+    }
+    test("unconfirmed shutter view ID is blocked at dispatch") {
+        !ActionSafetyPolicy.canDispatch(Action.ClickViewId("camera:id/shutter_button"), "")
+    }
+    test("confirmed shutter can be dispatched") {
+        ActionSafetyPolicy.canDispatch(Action.Tap(10f, 20f), "Фото", cameraCaptureConfirmed = true)
+    }
+    test("benign target remains executable without camera confirmation") {
+        ActionSafetyPolicy.canDispatch(Action.Tap(10f, 20f), "Настройки", cameraCaptureConfirmed = false)
+    }
+    test("unlabeled tap still requires regular coordinate confirmation") {
+        !ActionSafetyPolicy.confirmationText(Action.Tap(10f, 20f), "").isNullOrBlank()
+    }
+
     test("photo gallery compound label is not mistaken for a shutter") {
         ActionSafetyPolicy.confirmationText(Action.ClickText("Фотоальбом")) == null
     }
