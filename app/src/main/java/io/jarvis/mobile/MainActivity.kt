@@ -885,7 +885,8 @@ class MainActivity : Activity() {
                 return
             }
 
-            if (!ConfirmationTicketGate.consume(pendingConfirmationTicket, pending)) {
+            val confirmationTicket = pendingConfirmationTicket
+            if (confirmationTicket == null || !ConfirmationTicketGate.consume(confirmationTicket, pending)) {
                 ConfirmationTicketGate.discard(pendingConfirmationTicket)
                 pendingConfirmationTicket = null
                 pendingConfirmation = null
@@ -896,7 +897,8 @@ class MainActivity : Activity() {
             pendingConfirmationTicket = null
             pendingConfirmation = null
             val generation = commandGeneration.incrementAndGet()
-            val cancellationEpoch = AgentCommandCancellation.snapshot()
+            // Keep the accepted action bound to its issuing command, even if STOP races.
+            val cancellationEpoch = confirmationTicket.cancellationEpoch
             val commandIsActive = {
                 commandGeneration.get() == generation &&
                     AgentCommandCancellation.isActive(cancellationEpoch)
