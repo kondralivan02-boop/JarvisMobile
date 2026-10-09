@@ -63,6 +63,11 @@ fun main() {
     check(TaskEvidenceLedger.get(151)?.status == TaskEvidenceLedger.Status.BLOCKED)
     TaskEvidenceLedger.begin(8)
     check(TaskEvidenceLedger.get(8)?.status == TaskEvidenceLedger.Status.FAILED)
+    TaskEvidenceLedger.begin(152)
+    TaskEvidenceLedger.localResult(
+        152, Action.Home, Result.failure(java.util.concurrent.CancellationException("cancelled"))
+    )
+    check(TaskEvidenceLedger.get(152)?.status == TaskEvidenceLedger.Status.CANCELLED)
 
     TaskEvidenceLedger.localResult(999, Action.SetFlashlight(true), Result.success("Flashlight on confirmed"))
     check(TaskEvidenceLedger.get(999) == null)
