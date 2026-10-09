@@ -49,9 +49,10 @@ require("AgentExecutionGate.isBusy()" in diagnostics,
         "Self-test must report whether an agent execution is in flight")
 require('"OpenAI telemetry"' in diagnostics and "OpenAiCommandMetrics.snapshot()" in diagnostics,
         "Self-test must report OpenAI request telemetry")
-require("OpenAiCommandMetrics.record" in main,
+runtime = read("app/src/main/java/io/jarvis/mobile/agent/runtime/AgentRuntime.kt")
+require("AgentRuntime.plan(" in main and "AgentRuntime.executeLocal(" in main and "OpenAiCommandMetrics.record" in runtime,
         "MainActivity must record per-command OpenAI request metrics")
-require("OpenAiCommandMetrics.record" in voice,
+require("AgentRuntime.plan(" in voice and "AgentRuntime.executeLocal(" in voice and "OpenAiCommandMetrics.record" in runtime,
         "VoiceForegroundService must record per-command OpenAI request metrics")
 require("Self-test" in main or "SELF-TEST" in main, "UI must expose a Self-test control")
 self_test = main.partition("private fun runSelfTest()")[2].partition("private fun newConversation()")[0]
