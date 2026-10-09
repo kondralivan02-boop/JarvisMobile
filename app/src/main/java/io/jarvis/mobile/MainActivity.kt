@@ -962,6 +962,9 @@ class MainActivity : Activity() {
             )
         }
 
+        // Any new user command supersedes a pending confirmation in either
+        // channel, including one held by the foreground voice service.
+        ConfirmationTicketGate.invalidateAll()
         val localMatch = AgentRuntime.matchLocal(command, attachment != null)
 
         if (localMatch != null) {
