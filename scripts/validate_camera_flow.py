@@ -84,6 +84,10 @@ require("cameraCaptureConfirmed: Boolean = false" in engine
         "Unconfirmed planner actions must not inherit camera approval")
 require("engine.execute(action, cameraCaptureConfirmed)" in orchestrator,
         "Confirmed dispatch must forward camera authorization explicitly")
+require("executeConfirmed(action, allowAndroidActions = allowAndroidActions)" in orchestrator,
+        "Ordinary planner actions must use the default unconfirmed camera policy")
+require("executeConfirmed(action, allowAndroidActions = allowAndroidActions, cameraCaptureConfirmed = true)" not in orchestrator,
+        "Planner must not silently grant camera shutter authorization")
 runtime_source = (ROOT / "app/src/main/java/io/jarvis/mobile/agent/runtime/AgentRuntime.kt").read_text()
 confirm_source = runtime_source[runtime_source.index("fun confirm("):runtime_source.index("fun executeLocal(")]
 local_source = runtime_source[runtime_source.index("fun executeLocal("):runtime_source.index("fun plan(")]
