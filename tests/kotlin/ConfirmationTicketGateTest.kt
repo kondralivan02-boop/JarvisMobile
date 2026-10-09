@@ -78,9 +78,24 @@ fun main() {
     verify("explicit invalidation drops ticket", !ConfirmationTicketGate.consume(invalidated, Action.Home))
 
     val active = issue(Action.Home)
-    val foreign = ConfirmationTicketGate.Ticket(active.id, active.cancellationEpoch + 1L)
+    val foreign = ConfirmationTicketGate.Ticket(active.id, active.cancellationEpoch + 1L, active.issuedAtNanos)
     verify("forged epoch rejected", !ConfirmationTicketGate.consume(foreign, Action.Home))
     verify("invalid ticket attempt does not consume actual", ConfirmationTicketGate.consume(active, Action.Home))
 
+    val boundary = issue(Action.Home)
+    verify("ticket accepted just before expiry", ConfirmationTicketGate.consumeAtForTest(
+        boundary, Action.Home, boundary.issuedAtNanos + 120_000_000_000L - 1L
+    ))
+    val expired = issue(Action.SetFlashlight(true))
+    verify("two-minute old ticket is rejected", !ConfirmationTicketGate.consumeAtForTest(
+        expired, Action.SetFlashlight(true), expired.issuedAtNanos + 120_000_000_000L
+    ))
+    verify("expired ticket is not reusable", !ConfirmationTicketGate.consume(expired, Action.SetFlashlight(true)))
+    val reversedClock = issue(Action.Back)
+    verify("invalid negative monotonic age rejected", !ConfirmationTicketGate.consumeAtForTest(
+        reversedClock, Action.Back, reversedClock.issuedAtNanos - 1L
+    ))
+    val freshAfterExpiry = issue(Action.Home)
+    verify("fresh ticket works after earlier expiry", ConfirmationTicketGate.consume(freshAfterExpiry, Action.Home))
     println("ConfirmationTicketGate: $checks/$checks PASS")
 }
