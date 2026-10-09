@@ -9,6 +9,7 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 kotlinc \
   "$repo_root/app/src/main/java/io/jarvis/mobile/agent/Action.kt" \
+  "$repo_root/app/src/main/java/io/jarvis/mobile/agent/ActionSafetyPolicy.kt" \
   "$repo_root/app/src/main/java/io/jarvis/mobile/agent/AgentCommandCancellation.kt" \
   "$repo_root/app/src/main/java/io/jarvis/mobile/agent/ConfirmationTicketGate.kt" \
   "$repo_root/tests/kotlin/ConfirmationTicketGateTest.kt" \
