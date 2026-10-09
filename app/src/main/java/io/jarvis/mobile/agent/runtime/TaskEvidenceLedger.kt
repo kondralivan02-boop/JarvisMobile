@@ -94,7 +94,8 @@ object TaskEvidenceLedger {
      * Time from entering the voice command path to terminal return.
      * Excludes human-confirmed tasks, which include unbounded user waiting.
      * Only the latest bounded in-process outcomes are sampled.
-     * Not wake-word detection latency, network latency or end-to-end TTS time.
+     * Excludes STT/wake-word detection and final TTS; cloud time includes network wait,
+     * but does not isolate network vs model latency.
      */
     @Synchronized
     fun latencyDiagnostic(): String {
