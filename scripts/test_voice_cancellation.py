@@ -86,6 +86,8 @@ if compiler is None:
     sys.exit(0)
 
 sources = [
+    root / "app/src/main/java/io/jarvis/mobile/agent/Action.kt",
+    root / "app/src/main/java/io/jarvis/mobile/agent/ConfirmationTicketGate.kt",
     root / "app/src/main/java/io/jarvis/mobile/agent/AgentCommandCancellation.kt",
     root / "app/src/main/java/io/jarvis/mobile/voice/VoiceStopPhrases.kt",
     root / "scripts/tests/VoiceCancellationJvmTest.kt",
