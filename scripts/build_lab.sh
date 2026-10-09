@@ -13,6 +13,8 @@ python3 scripts/validate_lab_variant.py
 python3 scripts/validate_shared_agent_runtime.py
 python3 scripts/validate_confirmation_lifecycle.py
 python3 scripts/validate_intent_layer.py
+python3 scripts/validate_runtime_diagnostics.py
+python3 scripts/validate_camera_flow.py
 python3 scripts/validate_build_doctor.py
 python3 scripts/validate_security_contract.py
 python3 scripts/validate_action_contract.py
