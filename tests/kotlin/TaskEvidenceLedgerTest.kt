@@ -11,6 +11,8 @@ fun main() {
     TaskEvidenceLedger.localResult(1, Action.SetFlashlight(false), Result.success("Flashlight off confirmed"))
     check(TaskEvidenceLedger.get(1)?.status == TaskEvidenceLedger.Status.STATE_CONFIRMED)
     check(TaskEvidenceLedger.get(1)?.evidence == VoiceTaskTrace.Evidence.STATE_CONFIRMED)
+    check((TaskEvidenceLedger.get(1)?.durationMs ?: -1) >= 0L)
+    check(TaskEvidenceLedger.get(1)?.startedAtMs != null)
     TaskEvidenceLedger.failed(1)
     check(TaskEvidenceLedger.get(1)?.status == TaskEvidenceLedger.Status.STATE_CONFIRMED)
 
@@ -25,17 +27,27 @@ fun main() {
     check(TaskEvidenceLedger.get(3)?.status == TaskEvidenceLedger.Status.RETURNED_UNVERIFIED)
     TaskEvidenceLedger.localResult(3, Action.SetFlashlight(true), Result.success("Flashlight on confirmed"))
     check(TaskEvidenceLedger.get(3)?.status == TaskEvidenceLedger.Status.RETURNED_UNVERIFIED)
+    check(TaskEvidenceLedger.latencyDiagnostic().contains("local_n=2"))
+    check(TaskEvidenceLedger.latencyDiagnostic().contains("cloud_n=1"))
+    check(TaskEvidenceLedger.latencyDiagnostic().contains("p50_ms="))
+    check(TaskEvidenceLedger.latencyDiagnostic().contains("p90_ms="))
 
     TaskEvidenceLedger.begin(4)
     TaskEvidenceLedger.pendingConfirmation(4)
     check(TaskEvidenceLedger.get(4)?.status == TaskEvidenceLedger.Status.WAITING_CONFIRMATION)
+    check(TaskEvidenceLedger.get(4)?.durationMs == null)
     TaskEvidenceLedger.localResult(4, Action.SetFlashlight(true), Result.success("Flashlight on confirmed"))
     check(TaskEvidenceLedger.get(4)?.status == TaskEvidenceLedger.Status.STATE_CONFIRMED)
+    check(TaskEvidenceLedger.get(4)?.hadConfirmation == true)
+    check(TaskEvidenceLedger.latencyDiagnostic().contains("local_n=2"))
 
     TaskEvidenceLedger.begin(5)
     TaskEvidenceLedger.cancelled(5)
+    val cancelledDuration = TaskEvidenceLedger.get(5)?.durationMs
+    check(cancelledDuration != null && cancelledDuration >= 0L)
     TaskEvidenceLedger.localResult(5, Action.SetFlashlight(false), Result.success("Flashlight off confirmed"))
     check(TaskEvidenceLedger.get(5)?.status == TaskEvidenceLedger.Status.CANCELLED)
+    check(TaskEvidenceLedger.get(5)?.durationMs == cancelledDuration)
 
     TaskEvidenceLedger.begin(6)
     TaskEvidenceLedger.blocked(6)
@@ -81,5 +93,6 @@ fun main() {
     workers.forEach { it.join() }
     check(failures.get() == 0)
     check(TaskEvidenceLedger.recent(500).size == 32)
-    println("TaskEvidenceLedgerTest PASS: proof gate, model refusal, cancellation, bounds, concurrency contract")
+    check(TaskEvidenceLedger.latencyDiagnostic().contains("p50_ms="))
+    println("TaskEvidenceLedgerTest PASS: proof gate, cancellation, bounds, concurrency, latency samples")
 }
