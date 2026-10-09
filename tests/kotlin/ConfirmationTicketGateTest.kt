@@ -14,6 +14,44 @@ fun main() {
     fun issue(action: Action): ConfirmationTicketGate.Ticket =
         requireNotNull(ConfirmationTicketGate.issue(action, AgentCommandCancellation.snapshot()))
 
+    // A generic tap approval must NEVER become a shutter approval when the UI changes.
+    val unknownTap = Action.Tap(12f, 30f)
+    val genericTap = requireNotNull(
+        ConfirmationTicketGate.issue(
+            unknownTap,
+            AgentCommandCancellation.snapshot(),
+            "Подтвердить нажатие по координатам на нераспознанную область"
+        )
+    )
+    verify("generic confirmation has no camera privilege", !genericTap.cameraCaptureAuthorized)
+    verify("generic confirmation is consumed once", ConfirmationTicketGate.consume(genericTap, unknownTap))
+    verify(
+        "generic confirmation cannot approve shutter after UI changes",
+        !ActionSafetyPolicy.canDispatch(unknownTap, "Фото", genericTap.cameraCaptureAuthorized)
+    )
+    val shutterTap = Action.Tap(12f, 30f)
+    val shutterTicket = requireNotNull(
+        ConfirmationTicketGate.issue(
+            shutterTap,
+            AgentCommandCancellation.snapshot(),
+            "Подтвердить съёмку фотографии"
+        )
+    )
+    verify("shutter-specific prompt grants camera privilege", shutterTicket.cameraCaptureAuthorized)
+    verify("shutter ticket is consumed once", ConfirmationTicketGate.consume(shutterTicket, shutterTap))
+    verify(
+        "shutter-specific confirmation can dispatch shutter",
+        ActionSafetyPolicy.canDispatch(shutterTap, "Фото", shutterTicket.cameraCaptureAuthorized)
+    )
+    val otherPrompt = requireNotNull(
+        ConfirmationTicketGate.issue(
+            Action.Home, AgentCommandCancellation.snapshot(),
+            "Подтвердить потенциально необратимое нажатие: удалить"
+        )
+    )
+    verify("non-camera warning does not grant photo privilege", !otherPrompt.cameraCaptureAuthorized)
+    verify("non-camera warning ticket remains consumable", ConfirmationTicketGate.consume(otherPrompt, Action.Home))
+
     val first = issue(Action.Home)
     verify("fresh ticket accepted", ConfirmationTicketGate.consume(first, Action.Home))
     verify("ticket is single use", !ConfirmationTicketGate.consume(first, Action.Home))
