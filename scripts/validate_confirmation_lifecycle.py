@@ -33,10 +33,10 @@ assert "ConfirmationTicketGate.discard(pendingConfirmationTicket)" in ui[
     ui.index("if (pending != null) {"):ui.index("val localMatch = AgentRuntime.matchLocal")
 ], "Replacing a pending text command must revoke its ticket"
 new_chat = ui[ui.index("private fun newConversation()"):ui.index("private fun pickAttachment()")]
-assert "ConfirmationTicketGate.invalidateAll()" in new_chat, (
-    "New chat must revoke pending approval across voice and text channels")
-assert new_chat.index("ConfirmationTicketGate.invalidateAll()") < new_chat.index("conversationStore.clear()"), (
-    "Revoke approval before clearing the conversation")
+assert "AgentCommandCancellation.cancel()" in new_chat, (
+    "New chat must invalidate voice/text approvals and reject late worker results")
+assert new_chat.index("AgentCommandCancellation.cancel()") < new_chat.index("conversationStore.clear()"), (
+    "Cancel the previous epoch before clearing the conversation")
 assert "late model response cannot create fresh approval" in (
     Path(__file__).resolve().parents[1] / "tests/kotlin/ConfirmationTicketGateTest.kt"
 ).read_text(encoding="utf-8")
