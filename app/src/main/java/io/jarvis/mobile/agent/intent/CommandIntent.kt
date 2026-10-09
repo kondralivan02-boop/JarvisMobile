@@ -18,12 +18,13 @@ data class CommandIntent(
 )
 
 /** Conservative, offline classifier. Unknown requests remain generic, not guessed. */
+/** Android regex already handles Unicode word classes; do not require JVM-only flags. */
 object IntentClassifier {
-    private val photoRequest = Regex("""(?U)\b(?:сфотографируй|сфоткай|сними\s+(?:мне\s+)?фото|сделай\s+(?:мне\s+)?(?:фото|фотографию)|take\s+(?:a\s+)?(?:photo|picture))\b""")
-    private val screenshotRequest = Regex("""(?U)\b(?:скриншот|скриншотик|скрин|screenshot|screen\s+capture|снимок\s+экрана|сфотографируй\s+экран)\b""")
-    private val vagueShot = Regex("""(?U)\b(?:сделай|сними)\s+(?:мне\s+)?снимок\b""")
-    private val cameraNegation = Regex("""(?U)\b(?:не\s+(?:делай|снимай)\s+(?:мне\s+)?(?:фото|фотографию|снимок)|не\s+(?:фотографируй|сфотографируй|фоткай)|без\s+(?:фото|фотографии|съемки|снимка))\b""")
-    private val screenNegation = Regex("""(?U)\b(?:не\s+(?:делай|снимай)\s+(?:мне\s+)?(?:скриншот|скрин|снимок\s+экрана)|без\s+(?:скриншота|скрина|снимка\s+экрана))\b""")
+    private val photoRequest = Regex("""\b(?:сфотографируй|сфоткай|сними\s+(?:мне\s+)?фото|сделай\s+(?:мне\s+)?(?:фото|фотографию)|take\s+(?:a\s+)?(?:photo|picture))\b""")
+    private val screenshotRequest = Regex("""\b(?:скриншот|скриншотик|скрин|screenshot|screen\s+capture|снимок\s+экрана|сфотографируй\s+экран)\b""")
+    private val vagueShot = Regex("""\b(?:сделай|сними)\s+(?:мне\s+)?снимок\b""")
+    private val cameraNegation = Regex("""\b(?:не\s+(?:делай|снимай)\s+(?:мне\s+)?(?:фото|фотографию|снимок)|не\s+(?:фотографируй|сфотографируй|фоткай)|без\s+(?:фото|фотографии|съемки|снимка))\b""")
+    private val screenNegation = Regex("""\b(?:не\s+(?:делай|снимай)\s+(?:мне\s+)?(?:скриншот|скрин|снимок\s+экрана)|без\s+(?:скриншота|скрина|снимка\s+экрана))\b""")
 
     fun classify(raw: String): CommandIntent {
         val text = raw.lowercase(Locale.ROOT).replace('ё', 'е')
@@ -31,7 +32,7 @@ object IntentClassifier {
         val noPhoto = cameraNegation.containsMatchIn(text)
         val noScreen = screenNegation.containsMatchIn(text)
         val photo = photoRequest.containsMatchIn(text) && !noPhoto &&
-            !Regex("""(?U)\bсфотографируй\s+экран\b""").containsMatchIn(text)
+            !Regex("""\bсфотографируй\s+экран\b""").containsMatchIn(text)
         val screen = screenshotRequest.containsMatchIn(text) && !noScreen
         val vague = vagueShot.containsMatchIn(text) && !noPhoto && !screen && !photo
         val mixed = photo && screen
@@ -39,16 +40,16 @@ object IntentClassifier {
             mixed || vague -> IntentKind.GENERIC_AGENT_TASK
             screen -> IntentKind.TAKE_SCREENSHOT
             photo -> IntentKind.TAKE_PHOTO
-            Regex("""(?U)\b(?:открой|запусти|открыть)\s+(?:приложение\s+)?(?:камеру|camera)\b""").containsMatchIn(text) -> IntentKind.OPEN_APP
+            Regex("""\b(?:открой|запусти|открыть)\s+(?:приложение\s+)?(?:камеру|camera)\b""").containsMatchIn(text) -> IntentKind.OPEN_APP
             text in setOf("домой", "на главный экран", "вернись на главный экран") -> IntentKind.GO_HOME
             text in setOf("назад", "вернись назад") -> IntentKind.GO_BACK
             text.contains("последние приложения") -> IntentKind.SHOW_RECENTS
             text.contains("удали уведомление") || text.contains("убери уведомление") -> IntentKind.DISMISS_NOTIFICATION
             text.contains("открой уведомление") -> IntentKind.OPEN_NOTIFICATION
             text.contains("уведомления") -> IntentKind.READ_NOTIFICATIONS
-            Regex("""(?U)\b(?:включи|запусти|поставь)\s+(?:музыку|трек|песню)\b""").containsMatchIn(text) -> IntentKind.PLAY_MEDIA
-            Regex("""(?U)\b(?:отправь|напиши)\s+(?:сообщение|смс|sms)\b""").containsMatchIn(text) -> IntentKind.SEND_MESSAGE
-            Regex("""(?U)\b(?:позвони|набери\s+номер)\b""").containsMatchIn(text) -> IntentKind.CALL
+            Regex("""\b(?:включи|запусти|поставь)\s+(?:музыку|трек|песню)\b""").containsMatchIn(text) -> IntentKind.PLAY_MEDIA
+            Regex("""\b(?:отправь|напиши)\s+(?:сообщение|смс|sms)\b""").containsMatchIn(text) -> IntentKind.SEND_MESSAGE
+            Regex("""\b(?:позвони|набери\s+номер)\b""").containsMatchIn(text) -> IntentKind.CALL
             text.contains("будильник") -> IntentKind.SET_ALARM
             text.contains("таймер") -> IntentKind.SET_TIMER
             else -> IntentKind.GENERIC_AGENT_TASK
