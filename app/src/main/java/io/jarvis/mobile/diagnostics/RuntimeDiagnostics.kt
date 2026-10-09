@@ -66,6 +66,13 @@ class RuntimeDiagnostics(private val context: Context) {
             "running=" + VoiceForegroundService.serviceRunning
         )
 
+        val recentVoiceTrace = VoiceTaskTrace.recent()
+        results += Result(
+            if (recentVoiceTrace.isEmpty()) Status.NOT_CONFIGURED else Status.PASS,
+            "Voice task trace",
+            VoiceTaskTrace.diagnostic()
+        )
+
         val openAiMetrics =
             OpenAiCommandMetrics.snapshot()
         results += Result(
