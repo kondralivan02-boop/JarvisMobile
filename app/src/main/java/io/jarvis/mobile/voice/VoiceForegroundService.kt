@@ -633,7 +633,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                     VoiceTaskTrace.note(
                         traceId,
                         VoiceTaskTrace.Event.ACTION_RETURNED,
-                        LocalActionEvidence.classify(localMatch.action, localOutcome.result)
+                        localOutcome.evidence
                     )
                     TaskEvidenceLedger.localResult(traceId, localMatch.action, localOutcome.result)
                     val reply = localOutcome.reply
