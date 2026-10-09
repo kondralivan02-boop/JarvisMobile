@@ -8,7 +8,9 @@ cancel = (root / "agent/AgentCommandCancellation.kt").read_text(encoding="utf-8"
 ui = (root / "MainActivity.kt").read_text(encoding="utf-8")
 voice = (root / "voice/VoiceForegroundService.kt").read_text(encoding="utf-8")
 
-assert "fun issue(action: Action, expectedEpoch: Long): Ticket?" in gate
+assert "fun issue(action: Action, expectedEpoch: Long, confirmationText: String? = null): Ticket?" in gate
+assert 'confirmationText == "Подтвердить съёмку фотографии"' in gate
+assert "val cameraCaptureAuthorized: Boolean = false" in gate
 assert "if (!AgentCommandCancellation.isActive(expectedEpoch)) return null" in gate
 assert "TICKET_TTL_NANOS = 120_000_000_000L" in gate, "Confirmation expiry must be two minutes"
 assert "age >= 0L && age < TICKET_TTL_NANOS" in gate, "Expired confirmation must be rejected"
@@ -18,8 +20,8 @@ assert "pending = null" in gate and "@Synchronized" in gate
 assert "AgentCommandCancellation.isActive(ticket.cancellationEpoch)" in gate
 assert "ConfirmationTicketGate.invalidateAll()" in cancel, "Global cancellation must revoke confirmation"
 for name, source in (("text", ui), ("voice", voice)):
-    assert "ConfirmationTicketGate.issue(it, cancellationEpoch)" in source, (
-        f"{name}: ticket must be bound to the initiating command epoch")
+    assert "ConfirmationTicketGate.issue(it, cancellationEpoch, outcome.confirmationText)" in source, (
+        f"{name}: ticket must be bound to the command epoch and actual approval prompt")
     assert "val confirmationTicket = pendingConfirmationTicket" in source
     assert "ConfirmationTicketGate.consume(confirmationTicket, pending)" in source, (
         f"{name}: stale confirmation must not execute")
@@ -31,6 +33,8 @@ for name, source in (("text", ui), ("voice", voice)):
     approval = source[approve_start:approve_end]
     assert "val cancellationEpoch = confirmationTicket.cancellationEpoch" in approval, (
         f"{name}: confirmed action must retain original ticket epoch across STOP")
+    assert "confirmationTicket = confirmationTicket" in source[approve_end:], (
+        f"{name}: confirmed execution must carry the consumed ticket, not a blanket camera privilege")
     assert "val cancellationEpoch = AgentCommandCancellation.snapshot()" not in approval, (
         f"{name}: confirmation must not refresh its cancellation epoch")
     assert "pendingConfirmationTicket = null" in source
