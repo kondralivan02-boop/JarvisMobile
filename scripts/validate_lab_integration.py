@@ -28,11 +28,15 @@ for name, source, stage in (
             name + ": missing agent failure diagnostics")
     require(source.count("AgentRuntime.confirm(") == 1,
             name + ": unexpected confirmation execution path")
-    require(source.count("ConfirmationTicketGate.consume(pendingConfirmationTicket, pending)") == 1,
+    require(source.count("ConfirmationTicketGate.consume(confirmationTicket, pending)") == 1,
             name + ": missing or duplicate approval gate")
-    require(source.index("ConfirmationTicketGate.consume(pendingConfirmationTicket, pending)") <
-            source.index("AgentRuntime.confirm("),
+    approval_start = source.index("ConfirmationTicketGate.consume(confirmationTicket, pending)")
+    approval_end = source.index("AgentRuntime.confirm(", approval_start)
+    require(approval_start < approval_end,
             name + ": Android action may execute before consuming approval")
+    require("val cancellationEpoch = confirmationTicket.cancellationEpoch" in
+            source[approval_start:approval_end],
+            name + ": approved work must retain the original ticket epoch")
     require("ConfirmationTicketGate.issue(it, cancellationEpoch)" in source,
             name + ": pending approval is not bound to original command epoch")
     require("ConfirmationTicketGate.invalidateAll()" in source,
