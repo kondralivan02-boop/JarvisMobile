@@ -586,6 +586,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     }
 
     private fun executeCommand(command: String) {
+        // Starting another request invalidates any ticket left in the text UI.
+        ConfirmationTicketGate.invalidateAll()
         val traceId = VoiceTaskTrace.begin()
         TaskEvidenceLedger.begin(traceId)
         // Resolve the local fast-path before touching the saved OpenAI session.
