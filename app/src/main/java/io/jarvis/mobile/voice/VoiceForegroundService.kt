@@ -686,7 +686,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 speakIfActive(reply, commandIsActive)
             } catch (error: Throwable) {
                 runCatching {
-                    diagnostics.recordAgentFailure(RuntimeDiagnostics.AgentFailureStage.VOICE, error)
+                    diagnostics.recordAgentFailure(RuntimeDiagnostics.AgentFailureStage.VOICE, error, traceId)
                 }
                 VoiceTaskTrace.note(traceId, VoiceTaskTrace.Event.WORKER_FAILED, VoiceTaskTrace.Evidence.FAILED)
                 TaskEvidenceLedger.failed(traceId)
