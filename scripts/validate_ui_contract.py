@@ -179,7 +179,8 @@ require(
 )
 require(
     'if (outcome.reply.isNotBlank())' in text
-    and 'conversationStore.append(\n                            "assistant",' in text,
+    and 'if (outcome.reply.isNotBlank()) store.append("assistant", outcome.reply)' in
+        (ROOT / "app/src/main/java/io/jarvis/mobile/agent/runtime/AgentRuntime.kt").read_text(encoding="utf-8"),
     "Blank planner replies must not create empty assistant bubbles or history entries",
 )
 
