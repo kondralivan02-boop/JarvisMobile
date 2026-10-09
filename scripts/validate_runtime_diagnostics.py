@@ -36,6 +36,17 @@ for name, source in [("VoiceController", controller), ("VoiceForegroundService",
     require("diagnostics.recordVoiceSuccess()" in source, f"{name} must record nonempty recognition success")
 require("KEY_NO_MATCH" in diagnostics and "error == SpeechRecognizer.ERROR_NO_MATCH" in diagnostics,
         "NO_MATCH must increment a separate counter")
+require('"Agent failure trace"' in diagnostics and "KEY_LAST_AGENT_FAILURE" in diagnostics,
+        "Self-test must report the latest sanitized worker exception type")
+require("fun recordAgentFailure(" in diagnostics and "error.stackTrace.firstOrNull" in diagnostics,
+        "Agent failure diagnostic must record exception classes and a sanitized app call site")
+require("prefs.edit().putString(KEY_LAST_AGENT_FAILURE" in diagnostics
+        and "error.message" not in diagnostics and "error.toString()" not in diagnostics,
+        "Agent diagnostic must never persist exception messages, which may contain private data")
+require("diagnostics.recordAgentFailure(RuntimeDiagnostics.AgentFailureStage.VOICE, error)" in voice,
+        "Voice cloud failures must retain sanitized diagnostics")
+require("RuntimeDiagnostics.AgentFailureStage.TEXT, error" in main,
+        "Text cloud failures must retain sanitized diagnostics")
 require("file.writeText(report)" in diagnostics, "Diagnostics must test internal report storage")
 for forbidden in ["requestPermissions(", "createScreenCaptureIntent(", "startActivity(",
                   "engine.execute(", "accessToken", "session.subject", "Log."]:
