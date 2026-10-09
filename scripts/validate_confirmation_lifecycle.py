@@ -8,13 +8,15 @@ cancel = (root / "agent/AgentCommandCancellation.kt").read_text(encoding="utf-8"
 ui = (root / "MainActivity.kt").read_text(encoding="utf-8")
 voice = (root / "voice/VoiceForegroundService.kt").read_text(encoding="utf-8")
 
-assert "fun issue(action: Action): Ticket" in gate
+assert "fun issue(action: Action, expectedEpoch: Long): Ticket?" in gate
+assert "if (!AgentCommandCancellation.isActive(expectedEpoch)) return null" in gate
 assert "fun consume(ticket: Ticket?, action: Action): Boolean" in gate
 assert "pending = null" in gate and "@Synchronized" in gate
 assert "AgentCommandCancellation.isActive(ticket.cancellationEpoch)" in gate
 assert "ConfirmationTicketGate.invalidateAll()" in cancel, "Global cancellation must revoke confirmation"
 for name, source in (("text", ui), ("voice", voice)):
-    assert "ConfirmationTicketGate::issue" in source, f"{name}: ticket must be created"
+    assert "ConfirmationTicketGate.issue(it, cancellationEpoch)" in source, (
+        f"{name}: ticket must be bound to the initiating command epoch")
     assert "ConfirmationTicketGate.consume(pendingConfirmationTicket, pending)" in source, (
         f"{name}: stale confirmation must not execute")
     assert "ConfirmationTicketGate.discard(pendingConfirmationTicket)" in source, (
@@ -22,5 +24,13 @@ for name, source in (("text", ui), ("voice", voice)):
     assert source.find("ConfirmationTicketGate.consume(pendingConfirmationTicket, pending)") < source.find(
         "AgentRuntime.confirm("), f"{name}: consumption must precede Android execution"
     assert "pendingConfirmationTicket = null" in source
+    assert "ConfirmationTicketGate.invalidateAll()" in source, (
+        f"{name}: a new user command must invalidate older cross-channel approvals")
+assert "ConfirmationTicketGate.discard(pendingConfirmationTicket)" in ui[
+    ui.index("if (pending != null) {"):ui.index("val localMatch = AgentRuntime.matchLocal")
+], "Replacing a pending text command must revoke its ticket"
+assert "late model response cannot create fresh approval" in (
+    Path(__file__).resolve().parents[1] / "tests/kotlin/ConfirmationTicketGateTest.kt"
+).read_text(encoding="utf-8")
 assert "fun resetForTest()" in gate
 print("CONFIRMATION LIFECYCLE CONTRACT: PASS (static source check)")
