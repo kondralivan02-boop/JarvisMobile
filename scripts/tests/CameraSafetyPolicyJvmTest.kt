@@ -110,6 +110,12 @@ fun main() {
     test("risky payment still requires confirmation") {
         !ActionSafetyPolicy.confirmationText(Action.ClickText("Оплатить")).isNullOrBlank()
     }
+    test("observed payment label on generic text still requires confirmation") {
+        !ActionSafetyPolicy.confirmationText(Action.ClickText("Продолжить"), "Оплатить").isNullOrBlank()
+    }
+    test("observed deletion label on generic view ID still requires confirmation") {
+        !ActionSafetyPolicy.confirmationText(Action.ClickViewId("app:id/button"), "Удалить").isNullOrBlank()
+    }
     test("recognized camera label classified as shutter") {
         ActionSafetyPolicy.isCameraCaptureAction(
             Action.Tap(10f, 20f), "Съёмка"
