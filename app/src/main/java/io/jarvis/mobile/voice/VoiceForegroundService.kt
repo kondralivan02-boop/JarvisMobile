@@ -394,7 +394,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 return
             }
 
-            if (!ConfirmationTicketGate.consume(pendingConfirmationTicket, pending)) {
+            val confirmationTicket = pendingConfirmationTicket
+            if (confirmationTicket == null || !ConfirmationTicketGate.consume(confirmationTicket, pending)) {
                 VoiceTaskTrace.note(
                     confirmationTraceId, VoiceTaskTrace.Event.CONFIRMATION_CANCELLED,
                     VoiceTaskTrace.Evidence.CANCELLED
@@ -417,7 +418,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             stopListening()
             updateNotification("Выполняю подтверждённое действие…")
             val generation = commandGeneration.incrementAndGet()
-            val cancellationEpoch = AgentCommandCancellation.snapshot()
+            // Keep the accepted action bound to its issuing command, even if STOP races.
+            val cancellationEpoch = confirmationTicket.cancellationEpoch
             val commandIsActive = {
                 running &&
                     commandGeneration.get() == generation &&
