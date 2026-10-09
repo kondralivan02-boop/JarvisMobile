@@ -43,7 +43,7 @@ require("fun recordAgentFailure(" in diagnostics and "error.stackTrace.firstOrNu
 require("prefs.edit().putString(KEY_LAST_AGENT_FAILURE" in diagnostics
         and "error.message" not in diagnostics and "error.toString()" not in diagnostics,
         "Agent diagnostic must never persist exception messages, which may contain private data")
-require("diagnostics.recordAgentFailure(RuntimeDiagnostics.AgentFailureStage.VOICE, error)" in voice,
+require("diagnostics.recordAgentFailure(RuntimeDiagnostics.AgentFailureStage.VOICE, error, traceId)" in voice,
         "Voice cloud failures must retain sanitized diagnostics")
 require("RuntimeDiagnostics.AgentFailureStage.TEXT, error" in main,
         "Text cloud failures must retain sanitized diagnostics")
