@@ -44,6 +44,14 @@ object AgentRuntime {
         allowAndroidActions: Boolean,
         shouldContinue: () -> Boolean
     ): LocalOutcome {
+        // Check cancellation before dispatch, not only before publishing the result.
+        if (!shouldContinue()) {
+            val cancelled = Result.failure<String>(
+                java.util.concurrent.CancellationException("Local command cancelled before dispatch")
+            )
+            val verdict = CompletionVerifier.local(match.action, cancelled, match.successReply)
+            return LocalOutcome(cancelled, verdict.reply, verdict.evidence)
+        }
         val result = orchestrator.executeConfirmed(match.action, allowAndroidActions)
         val verdict = CompletionVerifier.local(match.action, result, match.successReply)
         val reply = verdict.reply
