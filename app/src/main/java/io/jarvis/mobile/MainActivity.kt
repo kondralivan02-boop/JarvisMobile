@@ -952,6 +952,8 @@ class MainActivity : Activity() {
         }
 
         if (pending != null) {
+            ConfirmationTicketGate.discard(pendingConfirmationTicket)
+            pendingConfirmationTicket = null
             pendingConfirmation = null
             append(
                 "SYSTEM: Предыдущее ожидавшее " +
