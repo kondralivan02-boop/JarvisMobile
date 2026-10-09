@@ -24,6 +24,7 @@ import io.jarvis.mobile.agent.Action
 import io.jarvis.mobile.agent.ActionEngine
 import io.jarvis.mobile.agent.AgentOrchestrator
 import io.jarvis.mobile.agent.runtime.AgentRuntime
+import io.jarvis.mobile.agent.runtime.TaskEvidenceLedger
 import io.jarvis.mobile.agent.AgentExecutionGate
 import io.jarvis.mobile.agent.AgentCommandCancellation
 import io.jarvis.mobile.diagnostics.RuntimeDiagnostics
@@ -70,6 +71,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     private var session: OpenAiSession? = null
     private var selectedModel: String? = null
     private var pendingConfirmation: Action? = null
+    @Volatile private var pendingTaskId: Long? = null
+    @Volatile private var activeTaskId: Long? = null
     @Volatile
     private var running = false
     private var ttsReady = false
@@ -132,6 +135,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             }
 
             ACTION_STOP -> {
+                cancelTrackedTasks()
                 AgentCommandCancellation.cancel()
                 commandGeneration.incrementAndGet()
                 running = false
@@ -165,6 +169,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        cancelTrackedTasks()
         commandGeneration.incrementAndGet()
         running = false
         interruptActiveCommand()
@@ -374,6 +379,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
 
         if (pending != null && normalized in CONFIRM_WORDS) {
             val confirmationTraceId = VoiceTaskTrace.begin()
+            val evidenceTaskId = pendingTaskId ?: confirmationTraceId
+            TaskEvidenceLedger.begin(evidenceTaskId)
             if (!AgentExecutionGate.tryAcquire()) {
                 VoiceTaskTrace.note(confirmationTraceId, VoiceTaskTrace.Event.BUSY, VoiceTaskTrace.Evidence.BLOCKED)
                 speak("Предыдущая команда ещё выполняется")
@@ -382,6 +389,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
 
             VoiceTaskTrace.note(confirmationTraceId, VoiceTaskTrace.Event.CONFIRMATION_ACCEPTED)
             pendingConfirmation = null
+            pendingTaskId = null
+            activeTaskId = evidenceTaskId
             processing.set(true)
             stopListening()
             updateNotification("Выполняю подтверждённое действие…")
@@ -421,6 +430,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                         VoiceTaskTrace.Event.ACTION_RETURNED,
                         LocalActionEvidence.classify(pending, result)
                     )
+                    TaskEvidenceLedger.localResult(evidenceTaskId, pending, result)
                     if (!commandIsActive()) {
                         return@Thread
                     }
@@ -430,6 +440,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                         speakIfActive("Не удалось выполнить действие", commandIsActive)
                     }
                 } finally {
+                    if (!commandIsActive()) TaskEvidenceLedger.cancelled(evidenceTaskId)
+                    if (activeTaskId == evidenceTaskId) activeTaskId = null
                     processing.set(false)
                     AgentExecutionGate.release()
                     if (commandWorker === Thread.currentThread()) commandWorker = null
@@ -445,6 +457,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
 
         if (pending != null && normalized in CANCEL_WORDS) {
             VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.CONFIRMATION_CANCELLED, VoiceTaskTrace.Evidence.CANCELLED)
+            pendingTaskId?.let(TaskEvidenceLedger::cancelled)
+            pendingTaskId = null
             pendingConfirmation = null
             speak("Отменено")
             return
@@ -457,6 +471,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 scheduleListen(350L)
                 return
             }
+            pendingTaskId?.let(TaskEvidenceLedger::cancelled)
+            pendingTaskId = null
             pendingConfirmation = null
             if (replacementCommand.isBlank()) {
                 VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.WAKE_ONLY)
@@ -512,7 +528,15 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         }
     }
 
+    private fun cancelTrackedTasks() {
+        activeTaskId?.let(TaskEvidenceLedger::cancelled)
+        pendingTaskId?.let(TaskEvidenceLedger::cancelled)
+        activeTaskId = null
+        pendingTaskId = null
+    }
+
     private fun cancelCurrentCommand() {
+        cancelTrackedTasks()
         VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.CANCELLED, VoiceTaskTrace.Evidence.CANCELLED)
         AgentCommandCancellation.cancel()
         commandGeneration.incrementAndGet()
@@ -536,6 +560,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
 
     private fun executeCommand(command: String) {
         val traceId = VoiceTaskTrace.begin()
+        TaskEvidenceLedger.begin(traceId)
+        activeTaskId = traceId
         // Resolve the local fast-path before touching the saved OpenAI session.
         // Local phone commands must remain responsive even when the session is
         // expired or the device is completely offline.
@@ -544,6 +570,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             traceId,
             if (localMatch == null) VoiceTaskTrace.Event.ROUTE_CLOUD else VoiceTaskTrace.Event.ROUTE_LOCAL
         )
+        TaskEvidenceLedger.route(traceId, if (localMatch == null) TaskEvidenceLedger.Route.CLOUD else TaskEvidenceLedger.Route.LOCAL)
 
         val current =
             auth.existingSession()
@@ -553,6 +580,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 ?: run {
                     session = null
                     VoiceTaskTrace.note(traceId, VoiceTaskTrace.Event.AUTH_MISSING, VoiceTaskTrace.Evidence.BLOCKED)
+                    TaskEvidenceLedger.blocked(traceId)
+                    activeTaskId = null
                     speak(
                         "Сначала войди в ChatGPT в приложении"
                     )
@@ -562,12 +591,16 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         runCatching { ownerGate.requireAssistantAccess(current) }
             .onFailure {
                 VoiceTaskTrace.note(traceId, VoiceTaskTrace.Event.OWNER_DENIED, VoiceTaskTrace.Evidence.BLOCKED)
+                TaskEvidenceLedger.blocked(traceId)
+                activeTaskId = null
                 speak("Голосовой агент пока не активирован для этого устройства")
                 return
             }
 
         if (!AgentExecutionGate.tryAcquire()) {
             VoiceTaskTrace.note(traceId, VoiceTaskTrace.Event.BUSY, VoiceTaskTrace.Evidence.BLOCKED)
+            TaskEvidenceLedger.blocked(traceId)
+            activeTaskId = null
             speak("Предыдущая команда ещё выполняется")
             return
         }
@@ -605,6 +638,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                         VoiceTaskTrace.Event.ACTION_RETURNED,
                         LocalActionEvidence.classify(localMatch.action, localOutcome.result)
                     )
+                    TaskEvidenceLedger.localResult(traceId, localMatch.action, localOutcome.result)
                     val reply = localOutcome.reply
                     if (!commandIsActive()) return@Thread
                     speakIfActive(reply, commandIsActive)
@@ -614,6 +648,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 val model = selectedModel ?: loadModelBlocking(fresh)
                 if (model == null) {
                     VoiceTaskTrace.note(traceId, VoiceTaskTrace.Event.MODEL_UNAVAILABLE, VoiceTaskTrace.Evidence.BLOCKED)
+                    TaskEvidenceLedger.blocked(traceId)
                     speakIfActive("Не удалось выбрать модель", commandIsActive)
                     return@Thread
                 }
@@ -635,7 +670,11 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 VoiceTaskTrace.note(traceId, VoiceTaskTrace.Event.MODEL_RETURNED, VoiceTaskTrace.Evidence.RETURNED_UNVERIFIED)
                 pendingConfirmation = outcome.pendingConfirmation
                 if (outcome.pendingConfirmation != null) {
+                    TaskEvidenceLedger.pendingConfirmation(traceId)
+                    pendingTaskId = traceId
                     VoiceTaskTrace.note(traceId, VoiceTaskTrace.Event.CONFIRMATION_REQUIRED)
+                } else {
+                    TaskEvidenceLedger.modelReturned(traceId)
                 }
 
                 val confirmation = outcome.confirmationText
@@ -650,6 +689,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 speakIfActive(reply, commandIsActive)
             } catch (error: Throwable) {
                 VoiceTaskTrace.note(traceId, VoiceTaskTrace.Event.WORKER_FAILED, VoiceTaskTrace.Evidence.FAILED)
+                TaskEvidenceLedger.failed(traceId)
                 if (!commandIsActive()) {
                     return@Thread
                 }
@@ -664,7 +704,9 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             } finally {
                 if (!commandIsActive()) {
                     VoiceTaskTrace.note(traceId, VoiceTaskTrace.Event.STALE_DISCARDED, VoiceTaskTrace.Evidence.CANCELLED)
+                    TaskEvidenceLedger.cancelled(traceId)
                 }
+                if (activeTaskId == traceId) activeTaskId = null
                 processing.set(false)
                 AgentExecutionGate.release()
                 if (commandWorker === Thread.currentThread()) commandWorker = null
