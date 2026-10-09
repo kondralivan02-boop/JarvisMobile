@@ -10,6 +10,9 @@ voice = (root / "voice/VoiceForegroundService.kt").read_text(encoding="utf-8")
 
 assert "fun issue(action: Action, expectedEpoch: Long): Ticket?" in gate
 assert "if (!AgentCommandCancellation.isActive(expectedEpoch)) return null" in gate
+assert "TICKET_TTL_NANOS = 120_000_000_000L" in gate, "Confirmation expiry must be two minutes"
+assert "age >= 0L && age < TICKET_TTL_NANOS" in gate, "Expired confirmation must be rejected"
+assert "consumeAt(ticket, action, System.nanoTime())" in gate, "Consumption must check monotonic age"
 assert "fun consume(ticket: Ticket?, action: Action): Boolean" in gate
 assert "pending = null" in gate and "@Synchronized" in gate
 assert "AgentCommandCancellation.isActive(ticket.cancellationEpoch)" in gate
