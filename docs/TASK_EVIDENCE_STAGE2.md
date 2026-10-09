@@ -30,7 +30,7 @@ git switch feature/task-evidence-ledger-20261009
 git pull --ff-only
 bash scripts/test_voice_task_trace.sh
 bash scripts/test_task_evidence_ledger.sh
-bash scripts/build_runtime_self_test.sh
+bash scripts/build_performance_lab.sh
 ```
 
 Report actual validator output, Kotlin/JVM tests, Android Gradle outcome, signing/APK hash. `scripts/build_runtime_self_test.sh` is only the known project entrypoint; do not declare success without running it.
