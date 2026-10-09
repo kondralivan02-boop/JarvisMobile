@@ -6,6 +6,7 @@ root = Path(__file__).resolve().parents[1]
 intent = (root / "app/src/main/java/io/jarvis/mobile/agent/intent/CommandIntent.kt").read_text(encoding="utf-8")
 guard = (root / "app/src/main/java/io/jarvis/mobile/agent/intent/IntentActionGuard.kt").read_text(encoding="utf-8")
 orch = (root / "app/src/main/java/io/jarvis/mobile/agent/AgentOrchestrator.kt").read_text(encoding="utf-8")
+assert "(?U)" not in intent, "Android does not support the Unicode-character-class inline flag"
 for item in ("TAKE_PHOTO", "TAKE_SCREENSHOT", "OPEN_APP", "GENERIC_AGENT_TASK", "ambiguousCapture"):
     assert item in intent, "Missing typed intent: " + item
 for item in ("Action.SystemScreenshot", "isCameraCapture", "prohibitsCameraCapture", "prohibitsScreenCapture"):
