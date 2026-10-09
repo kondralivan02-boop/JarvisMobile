@@ -94,5 +94,53 @@ fun main() {
     check(failures.get() == 0)
     check(TaskEvidenceLedger.recent(500).size == 32)
     check(TaskEvidenceLedger.latencyDiagnostic().contains("p50_ms="))
+    // A successful dispatch is not an observation of the Android end-state.
+    fun verify(action: Action, result: Result<String>, successReply: String) =
+        CompletionVerifier.local(action, result, successReply)
+
+    val torchOn = verify(
+        Action.SetFlashlight(true), Result.success("Flashlight on confirmed"), "Фонарик включён."
+    )
+    check(torchOn.evidence == VoiceTaskTrace.Evidence.STATE_CONFIRMED)
+    check(torchOn.reply == "Фонарик включён.")
+
+    val torchOff = verify(
+        Action.SetFlashlight(false), Result.success("Flashlight off confirmed"), "Фонарик выключен."
+    )
+    check(torchOff.evidence == VoiceTaskTrace.Evidence.STATE_CONFIRMED)
+    check(torchOff.reply == "Фонарик выключен.")
+
+    val fakeTorch = verify(
+        Action.SetFlashlight(true), Result.success("Request sent"), "Фонарик включён."
+    )
+    check(fakeTorch.evidence == VoiceTaskTrace.Evidence.RETURNED_UNVERIFIED)
+    check(!fakeTorch.reply.contains("включён"))
+
+    for (action in listOf(Action.Home, Action.Back, Action.Recents, Action.Notifications)) {
+        val dispatch = verify(action, Result.success("Gesture completed"), "Готово.")
+        check(dispatch.evidence == VoiceTaskTrace.Evidence.RETURNED_UNVERIFIED)
+        check(dispatch.reply.contains("не подтверждён"))
+    }
+
+    val volume = verify(
+        Action.SetVolume(37), Result.success("Media volume 38% confirmed"), "Громкость изменена."
+    )
+    check(volume.evidence == VoiceTaskTrace.Evidence.STATE_CONFIRMED)
+    check(volume.reply == "Громкость изменена.")
+
+    val broken = verify(
+        Action.SetFlashlight(false), Result.failure(IllegalStateException("broken")), "Готово."
+    )
+    check(broken.evidence == VoiceTaskTrace.Evidence.FAILED)
+    check(broken.reply == "Не удалось выполнить действие.")
+
+    val denied = verify(Action.Home, Result.failure(SecurityException("denied")), "Готово.")
+    check(denied.evidence == VoiceTaskTrace.Evidence.BLOCKED)
+    check(denied.reply == "Действие заблокировано.")
+    // A caller-provided success string is never trusted without verified evidence.
+    val claimed = verify(Action.Home, Result.success("Home OK"), "Я точно всё сделал!")
+    check(claimed.reply != "Я точно всё сделал!")
+    println("CompletionVerifier PASS: confirmed, unverified, failure, denial, false-claim guard")
+
     println("TaskEvidenceLedgerTest PASS: proof gate, cancellation, bounds, concurrency, latency samples")
 }
