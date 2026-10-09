@@ -22,6 +22,8 @@ controller = read("app/src/main/java/io/jarvis/mobile/voice/VoiceController.kt")
 main = read("app/src/main/java/io/jarvis/mobile/MainActivity.kt")
 
 require("class RuntimeDiagnostics" in diagnostics, "RuntimeDiagnostics must exist")
+require("IntentClassifier.classify(\"привет\")" in diagnostics and '"IntentClassifier"' in diagnostics,
+        "Android self-test must include passive IntentClassifier initialization check")
 for token in ["PASS", "FAIL", "BLOCKED", "NOT_CONFIGURED"]:
     require(token in diagnostics, f"Diagnostics must support {token}")
 for token in ["RECORD_AUDIO", "JarvisAccessibilityService", "JarvisNotificationListenerService", "ScreenCaptureService", "ENROLLMENT_ONLY", "OpenAI"]:
