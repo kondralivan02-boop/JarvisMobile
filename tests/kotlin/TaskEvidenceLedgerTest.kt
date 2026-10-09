@@ -46,6 +46,9 @@ fun main() {
     TaskEvidenceLedger.begin(8)
     TaskEvidenceLedger.localResult(8, Action.SetFlashlight(false), Result.failure(IllegalStateException("broken")))
     check(TaskEvidenceLedger.get(8)?.status == TaskEvidenceLedger.Status.FAILED)
+    TaskEvidenceLedger.begin(151)
+    TaskEvidenceLedger.localResult(151, Action.Home, Result.failure(SecurityException("denied")))
+    check(TaskEvidenceLedger.get(151)?.status == TaskEvidenceLedger.Status.BLOCKED)
     TaskEvidenceLedger.begin(8)
     check(TaskEvidenceLedger.get(8)?.status == TaskEvidenceLedger.Status.FAILED)
 
