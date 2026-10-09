@@ -21,13 +21,13 @@ object ActionSafetyPolicy {
 
             is Action.ClickText ->
                 clickConfirmation(
-                    targetDescriptor.ifBlank { action.text },
+                    captureDescriptor(action.text, targetDescriptor),
                     cameraCaptureAuthorized
                 )
 
             is Action.ClickViewId ->
                 clickConfirmation(
-                    targetDescriptor.ifBlank { action.viewId },
+                    captureDescriptor(action.viewId, targetDescriptor),
                     cameraCaptureAuthorized
                 )
 
@@ -57,11 +57,16 @@ object ActionSafetyPolicy {
         targetDescriptor: String = ""
     ): Boolean =
         when (action) {
-            is Action.ClickText,
-            is Action.ClickViewId,
+            is Action.ClickText ->
+                isCameraCaptureTarget(captureDescriptor(action.text, targetDescriptor))
+            is Action.ClickViewId ->
+                isCameraCaptureTarget(captureDescriptor(action.viewId, targetDescriptor))
             is Action.Tap -> isCameraCaptureTarget(targetDescriptor)
             else -> false
         }
+
+    private fun captureDescriptor(identifier: String, observed: String): String =
+        if (observed.isBlank()) identifier else "$identifier | $observed"
 
     // An explicit photo request is not the separate confirmation to press
     // the shutter. Keep the parameter for existing callers until the next
