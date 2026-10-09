@@ -41,9 +41,10 @@ require("MAX_PLANNER_ROUNDS" in orch and "MAX_ANDROID_ACTIONS + 1" in orch,
 require("SYSTEM: OpenAI requests: " in main, "UI must expose per-command OpenAI request count")
 require("AtomicInteger" in metrics and "AtomicLong" in metrics,
         "OpenAI command metrics must be process-safe")
-require("OpenAiCommandMetrics.record" in main,
+runtime = (ROOT / "app/src/main/java/io/jarvis/mobile/agent/runtime/AgentRuntime.kt").read_text(encoding="utf-8")
+require("AgentRuntime.plan(" in main and "AgentRuntime.executeLocal(" in main and "OpenAiCommandMetrics.record" in runtime,
         "UI commands must record OpenAI request counts")
-require("OpenAiCommandMetrics.record" in voice,
+require("AgentRuntime.plan(" in voice and "AgentRuntime.executeLocal(" in voice and "OpenAiCommandMetrics.record" in runtime,
         "Voice commands must record OpenAI request counts")
 
 if errors:
