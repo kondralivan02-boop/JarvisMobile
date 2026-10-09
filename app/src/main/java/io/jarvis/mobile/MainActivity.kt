@@ -31,6 +31,7 @@ import io.jarvis.mobile.agent.AgentOrchestrator
 import io.jarvis.mobile.agent.runtime.AgentRuntime
 import io.jarvis.mobile.agent.AgentExecutionGate
 import io.jarvis.mobile.agent.AgentCommandCancellation
+import io.jarvis.mobile.agent.ConfirmationTicketGate
 import io.jarvis.mobile.diagnostics.RuntimeDiagnostics
 import io.jarvis.mobile.files.AttachmentReader
 import io.jarvis.mobile.openai.OpenAiAuthManager
@@ -67,6 +68,7 @@ class MainActivity : Activity() {
     private var selectedModel: String? = null
     private var modelOptions: List<Pair<String, String>> = emptyList()
     private var pendingConfirmation: Action? = null
+    private var pendingConfirmationTicket: ConfirmationTicketGate.Ticket? = null
     @Volatile
     private var pendingAttachment: AttachmentReader.Attachment? = null
     private val attachmentGeneration =
@@ -457,6 +459,8 @@ class MainActivity : Activity() {
         commandGeneration.incrementAndGet()
         attachmentGeneration.incrementAndGet()
         conversationStore.clear()
+        ConfirmationTicketGate.discard(pendingConfirmationTicket)
+        pendingConfirmationTicket = null
         pendingConfirmation = null
         pendingAttachment = null
         attachmentStatus.visibility = View.GONE
@@ -825,6 +829,8 @@ class MainActivity : Activity() {
         if (attachment == null && VoiceStopPhrases.matches(command)) {
             AgentCommandCancellation.cancel()
             commandGeneration.incrementAndGet()
+            ConfirmationTicketGate.discard(pendingConfirmationTicket)
+            pendingConfirmationTicket = null
             pendingConfirmation = null
             if (VoiceForegroundService.serviceRunning) {
                 startService(
@@ -875,6 +881,15 @@ class MainActivity : Activity() {
                 return
             }
 
+            if (!ConfirmationTicketGate.consume(pendingConfirmationTicket, pending)) {
+                ConfirmationTicketGate.discard(pendingConfirmationTicket)
+                pendingConfirmationTicket = null
+                pendingConfirmation = null
+                AgentExecutionGate.release()
+                append("SYSTEM: Подтверждение устарело или отменено. Повтори запрос.")
+                return
+            }
+            pendingConfirmationTicket = null
             pendingConfirmation = null
             val generation = commandGeneration.incrementAndGet()
             val cancellationEpoch = AgentCommandCancellation.snapshot()
@@ -928,6 +943,8 @@ class MainActivity : Activity() {
             pending != null &&
             normalized in CANCEL_WORDS
         ) {
+            ConfirmationTicketGate.discard(pendingConfirmationTicket)
+            pendingConfirmationTicket = null
             pendingConfirmation = null
             append("SYSTEM: Действие отменено")
             voice.speak("Отменено")
@@ -1100,8 +1117,10 @@ class MainActivity : Activity() {
                             )
                         }
 
-                        pendingConfirmation =
-                            outcome.pendingConfirmation
+                        ConfirmationTicketGate.discard(pendingConfirmationTicket)
+                        pendingConfirmationTicket = outcome.pendingConfirmation
+                            ?.let(ConfirmationTicketGate::issue)
+                        pendingConfirmation = outcome.pendingConfirmation
 
                         val confirmation =
                             outcome.confirmationText
