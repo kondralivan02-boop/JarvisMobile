@@ -20,6 +20,11 @@ fun main() {
         "Russian shutter label" to (Action.Tap(10f, 20f) to "затвор"),
         "Russian photo mode label" to (Action.Tap(10f, 20f) to "Съёмка"),
         "Russian alternate spelling" to (Action.Tap(10f, 20f) to "Съемка"),
+        "unlabeled Russian photo button" to (Action.ClickText("Фото") to ""),
+        "unlabeled English photo button" to (Action.ClickText("Photo") to ""),
+        "Russian photo descriptor chain" to (Action.ClickText("Фото") to "Фото | android:id/action_button"),
+        "Russian photo view id with label" to (Action.ClickViewId("app:id/button") to "Фото | camera control"),
+        "English photo tap descriptor" to (Action.Tap(10f, 20f) to "Photo | camera:id/action_button"),
         "unidentified coordinate tap" to (Action.Tap(10f, 20f) to "")
     )
 
@@ -34,6 +39,13 @@ fun main() {
                 ).isNullOrBlank()
             }
         }
+    }
+
+    test("photo gallery compound label is not mistaken for a shutter") {
+        ActionSafetyPolicy.confirmationText(Action.ClickText("Фотоальбом")) == null
+    }
+    test("photo library longer English label stays navigable") {
+        ActionSafetyPolicy.confirmationText(Action.ClickText("Photography gallery")) == null
     }
 
     test("benign click does not require confirmation") {
