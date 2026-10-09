@@ -142,6 +142,13 @@ fun main() {
     val denied = verify(Action.Home, Result.failure(SecurityException("denied")), "Готово.")
     check(denied.evidence == VoiceTaskTrace.Evidence.BLOCKED)
     check(denied.reply == "Действие заблокировано.")
+    val cancelled = verify(
+        Action.Home,
+        Result.failure(java.util.concurrent.CancellationException("cancelled")),
+        "Готово."
+    )
+    check(cancelled.evidence == VoiceTaskTrace.Evidence.CANCELLED)
+    check(cancelled.reply == "Команда отменена.")
     // A caller-provided success string is never trusted without verified evidence.
     val claimed = verify(Action.Home, Result.success("Home OK"), "Я точно всё сделал!")
     check(claimed.reply != "Я точно всё сделал!")
