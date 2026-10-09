@@ -4,6 +4,14 @@ import java.util.Locale
 
 object ActionSafetyPolicy {
 
+    /**
+     * Re-check the target immediately before Android dispatch. A model may
+     * observe a harmless button, then the active screen can change to a shutter.
+     * Only a separately approved confirmation path can bypass this check.
+     */
+    fun canDispatch(action: Action, currentTargetDescriptor: String, cameraCaptureConfirmed: Boolean = false): Boolean =
+        cameraCaptureConfirmed || !isCameraCaptureAction(action, currentTargetDescriptor)
+
     fun confirmationText(
         action: Action,
         targetDescriptor: String = "",
