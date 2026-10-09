@@ -1,0 +1,81 @@
+name: Jarvis Lab Integration Check
+
+on:
+  push:
+    branches:
+      - integration/lab-pr1-pr4-20261009
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jarvis-lab-integration-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lab-compile:
+    name: Lab source contracts and Android compilation
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    steps:
+      - name: Checkout integration branch
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install required Android platform
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platforms;android-37.0" "build-tools;36.0.0" "platform-tools"
+
+      - name: Configure Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Verify source safety contracts
+        run: |
+          set -euo pipefail
+          python3 scripts/validate_lab_variant.py
+          python3 scripts/validate_shared_agent_runtime.py
+          python3 scripts/validate_confirmation_lifecycle.py
+          python3 scripts/validate_lab_integration.py
+          python3 scripts/validate_intent_layer.py
+          python3 scripts/validate_runtime_diagnostics.py
+          python3 scripts/validate_camera_flow.py
+          python3 scripts/validate_security_contract.py
+          python3 scripts/validate_action_contract.py
+
+      - name: Host Kotlin suites when compiler is available
+        run: |
+          set -euo pipefail
+          if command -v kotlinc >/dev/null 2>&1; then
+            bash scripts/test_intent_layer_jvm.sh
+            bash scripts/test_task_evidence_ledger.sh
+            bash scripts/test_confirmation_ticket_gate.sh
+          else
+            echo "::notice::Host kotlinc unavailable on runner; host Kotlin suites SKIPPED (not PASS). Android Gradle compilation is still required."
+          fi
+
+      - name: Compile isolated Lab APK (not a distributable upgrade)
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p build-logs
+          bash scripts/build_lab.sh 2>&1 | tee build-logs/lab-integration-build.log
+
+      - name: Upload compilation log only, never APK
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Jarvis-Lab-integration-build-log
+          path: build-logs/lab-integration-build.log
+          if-no-files-found: ignore
+          retention-days: 7
