@@ -205,7 +205,7 @@ class RuntimeDiagnostics(private val context: Context) {
     /** Store only exception types and an app-code call site; never retain
      * messages, stack traces, tokens, commands, prompts, or screen contents.
      */
-    fun recordAgentFailure(stage: AgentFailureStage, error: Throwable) {
+    fun recordAgentFailure(stage: AgentFailureStage, error: Throwable, taskId: Long? = null) {
         val types = generateSequence(error) { it.cause }
             .take(3)
             .joinToString(" <- ") { it.javaClass.simpleName.ifBlank { "Throwable" } }
@@ -215,7 +215,8 @@ class RuntimeDiagnostics(private val context: Context) {
         val site = frame?.let {
             it.className.substringAfterLast('.') + "#" + it.methodName
         } ?: "external"
-        val detail = "${stage.name}: $types @ $site".take(256)
+        val taskMarker = taskId?.takeIf { it > 0L }?.let { "#$it" }.orEmpty()
+        val detail = "${stage.name}$taskMarker: $types @ $site".take(256)
         prefs.edit().putString(KEY_LAST_AGENT_FAILURE, detail).apply()
     }
 
