@@ -24,6 +24,7 @@ import io.jarvis.mobile.agent.Action
 import io.jarvis.mobile.agent.ActionEngine
 import io.jarvis.mobile.agent.AgentOrchestrator
 import io.jarvis.mobile.agent.runtime.AgentRuntime
+import io.jarvis.mobile.agent.runtime.CompletionVerifier
 import io.jarvis.mobile.agent.runtime.TaskEvidenceLedger
 import io.jarvis.mobile.agent.AgentExecutionGate
 import io.jarvis.mobile.agent.AgentCommandCancellation
@@ -425,20 +426,19 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                         action = pending,
                         allowAndroidActions = allowConfirmedAction
                     )
+                    val verdict = CompletionVerifier.local(
+                        pending, result, "Действие выполнено и подтверждено."
+                    )
                     VoiceTaskTrace.note(
                         confirmationTraceId,
                         VoiceTaskTrace.Event.ACTION_RETURNED,
-                        LocalActionEvidence.classify(pending, result)
+                        verdict.evidence
                     )
                     TaskEvidenceLedger.localResult(evidenceTaskId, pending, result)
                     if (!commandIsActive()) {
                         return@Thread
                     }
-                    if (result.isSuccess) {
-                        speakIfActive("Подтверждено", commandIsActive)
-                    } else {
-                        speakIfActive("Не удалось выполнить действие", commandIsActive)
-                    }
+                    speakIfActive(verdict.reply, commandIsActive)
                 } finally {
                     if (!commandIsActive()) TaskEvidenceLedger.cancelled(evidenceTaskId)
                     if (activeTaskId == evidenceTaskId) activeTaskId = null
@@ -633,7 +633,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                     VoiceTaskTrace.note(
                         traceId,
                         VoiceTaskTrace.Event.ACTION_RETURNED,
-                        LocalActionEvidence.classify(localMatch.action, localOutcome.result)
+                        localOutcome.evidence
                     )
                     TaskEvidenceLedger.localResult(traceId, localMatch.action, localOutcome.result)
                     val reply = localOutcome.reply

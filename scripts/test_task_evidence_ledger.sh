@@ -10,6 +10,7 @@ kotlinc \
   "$repo_root/app/src/main/java/io/jarvis/mobile/diagnostics/VoiceTaskTrace.kt" \
   "$repo_root/app/src/main/java/io/jarvis/mobile/diagnostics/LocalActionEvidence.kt" \
   "$repo_root/app/src/main/java/io/jarvis/mobile/agent/runtime/TaskEvidenceLedger.kt" \
+  "$repo_root/app/src/main/java/io/jarvis/mobile/agent/runtime/CompletionVerifier.kt" \
   "$repo_root/tests/kotlin/TaskEvidenceLedgerTest.kt" \
   -include-runtime -d "$tmp/task-evidence-ledger.jar"
 java -jar "$tmp/task-evidence-ledger.jar"

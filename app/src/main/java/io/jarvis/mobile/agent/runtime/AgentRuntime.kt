@@ -13,7 +13,11 @@ import java.util.concurrent.atomic.AtomicReference
  * lifecycle, cancellation, and Android execution gates remain in the callers.
  */
 object AgentRuntime {
-    data class LocalOutcome(val result: Result<String>, val reply: String)
+    data class LocalOutcome(
+        val result: Result<String>,
+        val reply: String,
+        val evidence: io.jarvis.mobile.diagnostics.VoiceTaskTrace.Evidence
+    )
 
     private val state = AtomicReference(AgentState())
 
@@ -41,14 +45,15 @@ object AgentRuntime {
         shouldContinue: () -> Boolean
     ): LocalOutcome {
         val result = orchestrator.executeConfirmed(match.action, allowAndroidActions)
-        val reply = if (result.isSuccess) match.successReply else "Не удалось выполнить действие"
+        val verdict = CompletionVerifier.local(match.action, result, match.successReply)
+        val reply = verdict.reply
         if (shouldContinue()) {
             OpenAiCommandMetrics.record(requestCount = 0, rateLimited = false)
             store.append("user", command)
             store.append("assistant", reply)
             publish(AgentEvent(AgentEvent.Kind.LOCAL_RETURNED, 0))
         }
-        return LocalOutcome(result, reply)
+        return LocalOutcome(result, reply, verdict.evidence)
     }
 
     fun plan(
