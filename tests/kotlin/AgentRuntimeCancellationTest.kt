@@ -1,0 +1,33 @@
+package io.jarvis.mobile.agent.runtime
+import io.jarvis.mobile.agent.Action
+import io.jarvis.mobile.agent.AgentOrchestrator
+import io.jarvis.mobile.agent.LocalCommandRouter
+import io.jarvis.mobile.diagnostics.OpenAiCommandMetrics
+import io.jarvis.mobile.diagnostics.VoiceTaskTrace
+import io.jarvis.mobile.storage.ConversationStore
+
+fun main() {
+    var checks=0
+    fun verify(condition: Boolean, description: String) { check(condition){description}; checks++ }
+    val orchestrator=AgentOrchestrator()
+    val store=ConversationStore()
+    val match=LocalCommandRouter.Match(Action.Home, "Главный экран открыт")
+    val before=AgentRuntime.snapshot().sequence
+    val cancelled=AgentRuntime.executeLocal(orchestrator,store,"домой",match,true) {false}
+    verify(orchestrator.calls == 0, "cancelled request must not dispatch")
+    verify(cancelled.result.isFailure, "cancel must return failure")
+    verify(cancelled.evidence==VoiceTaskTrace.Evidence.CANCELLED, "typed cancelled evidence")
+    verify(cancelled.reply=="Команда отменена.","no false success")
+    verify(store.entries.isEmpty(),"cancelled command not stored")
+    verify(OpenAiCommandMetrics.calls==0,"cancelled command not counted")
+    verify(AgentRuntime.snapshot().sequence==before,"cancelled command not published")
+    val live=AgentRuntime.executeLocal(orchestrator,store,"домой",match,true) {true}
+    verify(orchestrator.calls==1,"live action dispatched once")
+    verify(live.evidence==VoiceTaskTrace.Evidence.RETURNED_UNVERIFIED,"home remains unverified")
+    verify(store.entries.size==2,"live request stored")
+    verify(OpenAiCommandMetrics.calls==1,"live metric recorded")
+    val denied=AgentRuntime.executeLocal(orchestrator,store,"домой",match,false) {true}
+    verify(denied.evidence==VoiceTaskTrace.Evidence.BLOCKED,"owner denied")
+    verify(orchestrator.calls==2,"owner gate still checked on live commands")
+    println("AgentRuntimeCancellation: $checks/$checks PASS")
+}
