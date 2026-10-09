@@ -14,6 +14,7 @@ import io.jarvis.mobile.notifications.JarvisNotificationListenerService
 import io.jarvis.mobile.openai.OpenAiAuthManager
 import io.jarvis.mobile.security.OwnerGate
 import io.jarvis.mobile.voice.VoiceForegroundService
+import io.jarvis.mobile.agent.runtime.TaskEvidenceLedger
 import io.jarvis.mobile.vision.ScreenCaptureService
 import java.io.File
 import java.text.SimpleDateFormat
@@ -71,6 +72,12 @@ class RuntimeDiagnostics(private val context: Context) {
             if (recentVoiceTrace.isEmpty()) Status.NOT_CONFIGURED else Status.PASS,
             "Voice task trace",
             VoiceTaskTrace.diagnostic()
+        )
+
+        results += Result(
+            if (TaskEvidenceLedger.recent().isEmpty()) Status.NOT_CONFIGURED else Status.PASS,
+            "Task evidence",
+            TaskEvidenceLedger.diagnostic()
         )
 
         val openAiMetrics =
