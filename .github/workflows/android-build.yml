@@ -77,6 +77,9 @@ jobs:
       - name: Validate full-app action contract
         run: python3 scripts/validate_action_contract.py
 
+      - name: Validate intent layer Unicode contract
+        run: python3 scripts/validate_intent_layer.py
+
       - name: Validate agent truthfulness contract
         run: python3 scripts/validate_agent_truthfulness.py
 
