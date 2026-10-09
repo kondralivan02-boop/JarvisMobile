@@ -20,12 +20,19 @@ assert "ConfirmationTicketGate.invalidateAll()" in cancel, "Global cancellation 
 for name, source in (("text", ui), ("voice", voice)):
     assert "ConfirmationTicketGate.issue(it, cancellationEpoch)" in source, (
         f"{name}: ticket must be bound to the initiating command epoch")
-    assert "ConfirmationTicketGate.consume(pendingConfirmationTicket, pending)" in source, (
+    assert "val confirmationTicket = pendingConfirmationTicket" in source
+    assert "ConfirmationTicketGate.consume(confirmationTicket, pending)" in source, (
         f"{name}: stale confirmation must not execute")
     assert "ConfirmationTicketGate.discard(pendingConfirmationTicket)" in source, (
         f"{name}: abandoned confirmation must be invalidated")
-    assert source.find("ConfirmationTicketGate.consume(pendingConfirmationTicket, pending)") < source.find(
-        "AgentRuntime.confirm("), f"{name}: consumption must precede Android execution"
+    approve_start = source.index("ConfirmationTicketGate.consume(confirmationTicket, pending)")
+    approve_end = source.index("AgentRuntime.confirm(", approve_start)
+    assert approve_start < approve_end, f"{name}: consumption must precede Android execution"
+    approval = source[approve_start:approve_end]
+    assert "val cancellationEpoch = confirmationTicket.cancellationEpoch" in approval, (
+        f"{name}: confirmed action must retain original ticket epoch across STOP")
+    assert "val cancellationEpoch = AgentCommandCancellation.snapshot()" not in approval, (
+        f"{name}: confirmation must not refresh its cancellation epoch")
     assert "pendingConfirmationTicket = null" in source
     assert "ConfirmationTicketGate.invalidateAll()" in source, (
         f"{name}: a new user command must invalidate older cross-channel approvals")
