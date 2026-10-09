@@ -459,8 +459,9 @@ class MainActivity : Activity() {
     private fun newConversation() {
         commandGeneration.incrementAndGet()
         attachmentGeneration.incrementAndGet()
-        // Clearing the chat must also revoke any pending voice-channel approval.
-        ConfirmationTicketGate.invalidateAll()
+        // Revoke cross-channel approvals and in-flight results from the old chat.
+        // This also prevents a slow voice worker from minting a late ticket.
+        AgentCommandCancellation.cancel()
         conversationStore.clear()
         ConfirmationTicketGate.discard(pendingConfirmationTicket)
         pendingConfirmationTicket = null
