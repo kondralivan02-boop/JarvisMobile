@@ -43,6 +43,13 @@ fun main() {
     val postCancel = issue(Action.Notifications)
     verify("new ticket after cancel is valid", ConfirmationTicketGate.consume(postCancel, Action.Notifications))
 
+    // Reproduce STOP racing with the handoff from approval to the worker.
+    val consumedBeforeStop = issue(Action.Back)
+    verify("confirmation consumed immediately before stop", ConfirmationTicketGate.consume(consumedBeforeStop, Action.Back))
+    AgentCommandCancellation.cancel()
+    verify("stop after consume invalidates original epoch", !AgentCommandCancellation.isActive(consumedBeforeStop.cancellationEpoch))
+    verify("new epoch is distinct from consumed ticket epoch", AgentCommandCancellation.snapshot() != consumedBeforeStop.cancellationEpoch)
+
     val explicitlyDiscarded = issue(Action.Recents)
     ConfirmationTicketGate.discard(explicitlyDiscarded)
     verify("explicit cancel invalidates ticket", !ConfirmationTicketGate.consume(explicitlyDiscarded, Action.Recents))
