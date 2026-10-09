@@ -84,7 +84,15 @@ object ActionSafetyPolicy {
             .replace('-', ' ')
             .trim()
 
-        return CAMERA_CAPTURE_TERMS.any { normalized.contains(it) }
+        // Accessibility often exposes only a short button label. Treat a
+        // standalone "Фото"/"Photo" label as a possible shutter and require
+        // consent even if the model requested the picture explicitly.
+        // Segments are separated by the descriptor chain's " | " delimiter;
+        // do not match words such as "фотоальбом" or "photography".
+        val buttonLabel = normalized.split(" | ").any {
+            it == "фото" || it == "photo"
+        }
+        return buttonLabel || CAMERA_CAPTURE_TERMS.any { normalized.contains(it) }
     }
 
     private fun riskyClickDescription(label: String): String? {
