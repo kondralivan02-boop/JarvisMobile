@@ -91,9 +91,12 @@ require("executeConfirmed(action, allowAndroidActions = allowAndroidActions, cam
 runtime_source = (ROOT / "app/src/main/java/io/jarvis/mobile/agent/runtime/AgentRuntime.kt").read_text()
 confirm_source = runtime_source[runtime_source.index("fun confirm("):runtime_source.index("fun executeLocal(")]
 local_source = runtime_source[runtime_source.index("fun executeLocal("):runtime_source.index("fun plan(")]
-require("cameraCaptureConfirmed = true" in confirm_source and
-        "cameraCaptureConfirmed = true" not in local_source,
-        "Only consumed user-confirmation execution may authorize camera dispatch")
+require("cameraCaptureConfirmed = confirmationTicket.cameraCaptureAuthorized" in confirm_source,
+        "Confirmed execution must use the consumed ticket's shutter-specific privilege")
+require("cameraCaptureConfirmed = true" not in runtime_source,
+        "No confirmation path may grant blanket camera authorization")
+require("cameraCaptureConfirmed = confirmationTicket.cameraCaptureAuthorized" not in local_source,
+        "Local commands cannot inherit user-confirmed shutter privileges")
 require('"stale harmless target becoming shutter is blocked at dispatch"' in (ROOT / "scripts/tests/CameraSafetyPolicyJvmTest.kt").read_text(),
         "JVM regression for a changed shutter target is missing")
 require("Tap OK | target=" in engine,
