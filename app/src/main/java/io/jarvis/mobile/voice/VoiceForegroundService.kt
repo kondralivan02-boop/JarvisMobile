@@ -27,6 +27,8 @@ import io.jarvis.mobile.agent.runtime.AgentRuntime
 import io.jarvis.mobile.agent.AgentExecutionGate
 import io.jarvis.mobile.agent.AgentCommandCancellation
 import io.jarvis.mobile.diagnostics.RuntimeDiagnostics
+import io.jarvis.mobile.diagnostics.VoiceTaskTrace
+import io.jarvis.mobile.diagnostics.LocalActionEvidence
 import io.jarvis.mobile.openai.OpenAiAuthManager
 import io.jarvis.mobile.openai.OpenAiClient
 import io.jarvis.mobile.openai.OpenAiSession
@@ -218,6 +220,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
 
     override fun onError(error: Int) {
         diagnostics.recordVoiceError(error)
+        VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.STT_ERROR, code = error)
         if (!recognitionActive || !running) {
             return
         }
@@ -330,15 +333,19 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             .orEmpty()
 
         if (text.isBlank()) {
+            VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.STT_EMPTY)
             scheduleListen(750L)
             return
         }
 
         consecutiveNoMatch = 0
         diagnostics.recordVoiceSuccess()
+        VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.STT_RESULT)
         if (VoiceStopPhrases.matches(text)) {
+            VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.STOP_PHRASE)
             cancelCurrentCommand()
         } else if (processing.get()) {
+            VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.BUSY, VoiceTaskTrace.Evidence.BLOCKED)
             scheduleListen(350L)
         } else {
             handleRecognizedText(text)
@@ -359,17 +366,21 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             commandDeadlineMs = 0L
 
             if (stillValid && raw.isNotBlank()) {
+                VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.WAKE_WINDOW)
                 executeCommand(raw.trim())
                 return
             }
         }
 
         if (pending != null && normalized in CONFIRM_WORDS) {
+            val confirmationTraceId = VoiceTaskTrace.begin()
             if (!AgentExecutionGate.tryAcquire()) {
+                VoiceTaskTrace.note(confirmationTraceId, VoiceTaskTrace.Event.BUSY, VoiceTaskTrace.Evidence.BLOCKED)
                 speak("Предыдущая команда ещё выполняется")
                 return
             }
 
+            VoiceTaskTrace.note(confirmationTraceId, VoiceTaskTrace.Event.CONFIRMATION_ACCEPTED)
             pendingConfirmation = null
             processing.set(true)
             stopListening()
@@ -405,6 +416,11 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                         action = pending,
                         allowAndroidActions = allowConfirmedAction
                     )
+                    VoiceTaskTrace.note(
+                        confirmationTraceId,
+                        VoiceTaskTrace.Event.ACTION_RETURNED,
+                        LocalActionEvidence.classify(pending, result)
+                    )
                     if (!commandIsActive()) {
                         return@Thread
                     }
@@ -428,6 +444,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         }
 
         if (pending != null && normalized in CANCEL_WORDS) {
+            VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.CONFIRMATION_CANCELLED, VoiceTaskTrace.Evidence.CANCELLED)
             pendingConfirmation = null
             speak("Отменено")
             return
@@ -436,11 +453,13 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         if (pending != null) {
             val replacementCommand = stripWakePhrase(raw)
             if (replacementCommand == null) {
+                VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.WAKE_MISSING)
                 scheduleListen(350L)
                 return
             }
             pendingConfirmation = null
             if (replacementCommand.isBlank()) {
+                VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.WAKE_ONLY)
                 awaitingCommand = true
                 commandDeadlineMs =
                     System.currentTimeMillis() +
@@ -453,11 +472,13 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         }
 
         val command = stripWakePhrase(raw) ?: run {
+            VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.WAKE_MISSING)
             scheduleListen(350L)
             return
         }
 
         if (command.isBlank()) {
+            VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.WAKE_ONLY)
             awaitingCommand = true
             commandDeadlineMs =
                 System.currentTimeMillis() +
@@ -492,6 +513,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     }
 
     private fun cancelCurrentCommand() {
+        VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.CANCELLED, VoiceTaskTrace.Evidence.CANCELLED)
         AgentCommandCancellation.cancel()
         commandGeneration.incrementAndGet()
         interruptActiveCommand()
@@ -513,10 +535,15 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     }
 
     private fun executeCommand(command: String) {
+        val traceId = VoiceTaskTrace.begin()
         // Resolve the local fast-path before touching the saved OpenAI session.
         // Local phone commands must remain responsive even when the session is
         // expired or the device is completely offline.
         val localMatch = AgentRuntime.matchLocal(command)
+        VoiceTaskTrace.note(
+            traceId,
+            if (localMatch == null) VoiceTaskTrace.Event.ROUTE_CLOUD else VoiceTaskTrace.Event.ROUTE_LOCAL
+        )
 
         val current =
             auth.existingSession()
@@ -525,6 +552,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 }
                 ?: run {
                     session = null
+                    VoiceTaskTrace.note(traceId, VoiceTaskTrace.Event.AUTH_MISSING, VoiceTaskTrace.Evidence.BLOCKED)
                     speak(
                         "Сначала войди в ChatGPT в приложении"
                     )
@@ -533,11 +561,13 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
 
         runCatching { ownerGate.requireAssistantAccess(current) }
             .onFailure {
+                VoiceTaskTrace.note(traceId, VoiceTaskTrace.Event.OWNER_DENIED, VoiceTaskTrace.Evidence.BLOCKED)
                 speak("Голосовой агент пока не активирован для этого устройства")
                 return
             }
 
         if (!AgentExecutionGate.tryAcquire()) {
+            VoiceTaskTrace.note(traceId, VoiceTaskTrace.Event.BUSY, VoiceTaskTrace.Evidence.BLOCKED)
             speak("Предыдущая команда ещё выполняется")
             return
         }
@@ -570,6 +600,11 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                         allowAndroidActions = ownerGate.canExecuteAndroidActions(fresh),
                         shouldContinue = commandIsActive
                     )
+                    VoiceTaskTrace.note(
+                        traceId,
+                        VoiceTaskTrace.Event.ACTION_RETURNED,
+                        LocalActionEvidence.classify(localMatch.action, localOutcome.result)
+                    )
                     val reply = localOutcome.reply
                     if (!commandIsActive()) return@Thread
                     speakIfActive(reply, commandIsActive)
@@ -578,6 +613,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
 
                 val model = selectedModel ?: loadModelBlocking(fresh)
                 if (model == null) {
+                    VoiceTaskTrace.note(traceId, VoiceTaskTrace.Event.MODEL_UNAVAILABLE, VoiceTaskTrace.Evidence.BLOCKED)
                     speakIfActive("Не удалось выбрать модель", commandIsActive)
                     return@Thread
                 }
@@ -596,7 +632,11 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                     return@Thread
                 }
 
+                VoiceTaskTrace.note(traceId, VoiceTaskTrace.Event.MODEL_RETURNED, VoiceTaskTrace.Evidence.RETURNED_UNVERIFIED)
                 pendingConfirmation = outcome.pendingConfirmation
+                if (outcome.pendingConfirmation != null) {
+                    VoiceTaskTrace.note(traceId, VoiceTaskTrace.Event.CONFIRMATION_REQUIRED)
+                }
 
                 val confirmation = outcome.confirmationText
                 val reply = when {
@@ -609,6 +649,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 }
                 speakIfActive(reply, commandIsActive)
             } catch (error: Throwable) {
+                VoiceTaskTrace.note(traceId, VoiceTaskTrace.Event.WORKER_FAILED, VoiceTaskTrace.Evidence.FAILED)
                 if (!commandIsActive()) {
                     return@Thread
                 }
@@ -621,6 +662,9 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 }
                 speakIfActive(message, commandIsActive)
             } finally {
+                if (!commandIsActive()) {
+                    VoiceTaskTrace.note(traceId, VoiceTaskTrace.Event.STALE_DISCARDED, VoiceTaskTrace.Evidence.CANCELLED)
+                }
                 processing.set(false)
                 AgentExecutionGate.release()
                 if (commandWorker === Thread.currentThread()) commandWorker = null
