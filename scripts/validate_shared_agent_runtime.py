@@ -14,4 +14,13 @@ for name, source in (("UI", ui), ("Voice", voice)):
         assert old not in source, f"{name}: duplicated {old}"
 for method in ("orchestrator.run(", "orchestrator.executeConfirmed(", "store.asPairs(16)", "OpenAiCommandMetrics.record("):
     assert method in runtime, f"Runtime missing {method}"
+verifier = (root / "agent/runtime/CompletionVerifier.kt").read_text()
+assert "CompletionVerifier.local(match.action, result, match.successReply)" in runtime, ("Local replies must be based on typed verification")
+assert "LocalActionEvidence.classify(action, execution)" in verifier, ("Local verdict must reuse evidence ledger semantics")
+assert "VoiceTaskTrace.Evidence.STATE_CONFIRMED -> confirmedReply" in verifier, ("Only a confirmed result can use success text")
+assert "result.isSuccess) match.successReply" not in runtime, ("Dispatch-only success must not be spoken as completion")
+assert "CompletionVerifier.local(" in ui and "CompletionVerifier.local(" in voice, (
+    "Both text and voice confirmations must apply the same evidence gate")
+assert 'voice.speak("Подтверждено")' not in ui and 'speakIfActive("Подтверждено"' not in voice, (
+    "Confirmation dispatch alone must not be voiced as confirmed success")
 print("SHARED AGENT RUNTIME WIRING: PASS (static source checks)")
