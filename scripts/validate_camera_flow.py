@@ -35,6 +35,20 @@ def require(ok: bool, message: str) -> None:
 
 require("cameraCaptureAuthorized" in safety,
         "Camera capture policy must receive explicit user authorization")
+require('it == "фото" || it == "photo"' in safety
+        and 'normalized.split(" | ")' in safety,
+        "Standalone Фото/Photo accessibility button labels must require shutter confirmation")
+require('"unlabeled Russian photo button"' in (ROOT / "scripts/tests/CameraSafetyPolicyJvmTest.kt").read_text(encoding="utf-8")
+        and '"unlabeled English photo button"' in (ROOT / "scripts/tests/CameraSafetyPolicyJvmTest.kt").read_text(encoding="utf-8"),
+        "JVM regression tests must cover short camera button labels")
+require("captureDescriptor(action.text, targetDescriptor)" in safety
+        and "captureDescriptor(action.viewId, targetDescriptor)" in safety,
+        "Camera confirmation must inspect requested element identity AND accessibility description")
+require("isCameraCaptureTarget(captureDescriptor(action.text, targetDescriptor))" in safety
+        and "isCameraCaptureTarget(captureDescriptor(action.viewId, targetDescriptor))" in safety,
+        "Camera action classification must not trust only an externally observed descriptor")
+require('"shutter view ID with benign descriptor"' in (ROOT / "scripts/tests/CameraSafetyPolicyJvmTest.kt").read_text(encoding="utf-8"),
+        "Camera test suite must prevent descriptor-only bypass")
 require("isCameraCaptureTarget(label)" in safety,
         "Camera shutter/capture targets must have a dedicated safety gate")
 require('"Подтвердить съёмку фотографии"' in safety,
