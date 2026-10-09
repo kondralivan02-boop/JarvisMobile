@@ -29,6 +29,7 @@ import io.jarvis.mobile.agent.Action
 import io.jarvis.mobile.agent.ActionEngine
 import io.jarvis.mobile.agent.AgentOrchestrator
 import io.jarvis.mobile.agent.runtime.AgentRuntime
+import io.jarvis.mobile.agent.runtime.CompletionVerifier
 import io.jarvis.mobile.agent.AgentExecutionGate
 import io.jarvis.mobile.agent.AgentCommandCancellation
 import io.jarvis.mobile.diagnostics.RuntimeDiagnostics
@@ -887,36 +888,29 @@ class MainActivity : Activity() {
                     if (!commandIsActive()) {
                         return@Thread
                     }
-                    AgentRuntime.confirm(
+                    val execution = AgentRuntime.confirm(
                         orchestrator = orchestrator,
                         action = pending,
                         allowAndroidActions = ownerGate.canExecuteAndroidActions(s)
                     )
-                        .onSuccess { result ->
-                            if (!commandIsActive()) {
-                                return@onSuccess
-                            }
-                            runOnUiThread {
-                                if (!commandIsActive()) return@runOnUiThread
-                                append("ACTION: " + result)
-                                voice.speak("Подтверждено")
-                            }
-                        }
-                        .onFailure { error ->
-                            if (!commandIsActive()) {
-                                return@onFailure
-                            }
-                            runOnUiThread {
-                                if (!commandIsActive()) return@runOnUiThread
+                    val verdict = CompletionVerifier.local(
+                        pending, execution, "Действие выполнено и подтверждено."
+                    )
+                    if (!commandIsActive()) {
+                        return@Thread
+                    }
+                    runOnUiThread {
+                        if (!commandIsActive()) return@runOnUiThread
+                        execution
+                            .onSuccess { result -> append("ACTION: " + result) }
+                            .onFailure { error ->
                                 append(
                                     "ACTION ERROR: " +
                                         (error.message ?: "unknown")
                                 )
-                                voice.speak(
-                                    "Не удалось выполнить подтвержденное действие"
-                                )
                             }
-                        }
+                        voice.speak(verdict.reply)
+                    }
                 } finally {
                     AgentExecutionGate.release()
                 }
