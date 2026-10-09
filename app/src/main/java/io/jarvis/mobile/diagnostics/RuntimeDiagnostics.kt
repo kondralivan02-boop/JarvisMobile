@@ -27,6 +27,7 @@ import java.util.Locale
 class RuntimeDiagnostics(private val context: Context) {
     enum class Status { PASS, FAIL, BLOCKED, NOT_CONFIGURED }
     data class Result(val status: Status, val name: String, val detail: String)
+    enum class AgentFailureStage { VOICE, TEXT }
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun run(): String {
@@ -86,6 +87,13 @@ class RuntimeDiagnostics(private val context: Context) {
             Status.PASS,
             "Voice mode",
             "running=" + VoiceForegroundService.serviceRunning
+        )
+
+        val lastAgentFailure = prefs.getString(KEY_LAST_AGENT_FAILURE, null)
+        results += Result(
+            if (lastAgentFailure == null) Status.NOT_CONFIGURED else Status.PASS,
+            "Agent failure trace",
+            lastAgentFailure ?: "no recorded worker failures"
         )
 
         val recentVoiceTrace = VoiceTaskTrace.recent()
@@ -194,6 +202,23 @@ class RuntimeDiagnostics(private val context: Context) {
         return Result(if (granted) Status.PASS else Status.BLOCKED, label, if (granted) "granted" else "permission not granted")
     }
 
+    /** Store only exception types and an app-code call site; never retain
+     * messages, stack traces, tokens, commands, prompts, or screen contents.
+     */
+    fun recordAgentFailure(stage: AgentFailureStage, error: Throwable) {
+        val types = generateSequence(error) { it.cause }
+            .take(3)
+            .joinToString(" <- ") { it.javaClass.simpleName.ifBlank { "Throwable" } }
+        val frame = error.stackTrace.firstOrNull {
+            it.className.startsWith("io.jarvis.mobile.")
+        }
+        val site = frame?.let {
+            it.className.substringAfterLast('.') + "#" + it.methodName
+        } ?: "external"
+        val detail = "${stage.name}: $types @ $site".take(256)
+        prefs.edit().putString(KEY_LAST_AGENT_FAILURE, detail).apply()
+    }
+
     fun recordVoiceError(error: Int) = synchronized(VOICE_LOCK) {
         val editor = prefs.edit().putLong(KEY_ERRORS, prefs.getLong(KEY_ERRORS, 0L) + 1L)
         if (error == SpeechRecognizer.ERROR_NO_MATCH) editor.putLong(KEY_NO_MATCH, prefs.getLong(KEY_NO_MATCH, 0L) + 1L)
@@ -219,5 +244,6 @@ class RuntimeDiagnostics(private val context: Context) {
         private const val KEY_ERRORS = "voice_errors"
         private const val KEY_NO_MATCH = "voice_no_match"
         private const val KEY_SUCCESS = "voice_success"
+        private const val KEY_LAST_AGENT_FAILURE = "last_agent_failure"
     }
 }
