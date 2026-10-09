@@ -911,7 +911,8 @@ class MainActivity : Activity() {
                     val execution = AgentRuntime.confirm(
                         orchestrator = orchestrator,
                         action = pending,
-                        allowAndroidActions = ownerGate.canExecuteAndroidActions(s)
+                        allowAndroidActions = ownerGate.canExecuteAndroidActions(s),
+                        confirmationTicket = confirmationTicket
                     )
                     val verdict = CompletionVerifier.local(
                         pending, execution, "Действие выполнено и подтверждено."
@@ -1123,7 +1124,7 @@ class MainActivity : Activity() {
 
                         ConfirmationTicketGate.discard(pendingConfirmationTicket)
                         pendingConfirmationTicket = outcome.pendingConfirmation
-                            ?.let { ConfirmationTicketGate.issue(it, cancellationEpoch) }
+                            ?.let { ConfirmationTicketGate.issue(it, cancellationEpoch, outcome.confirmationText) }
                         if (outcome.pendingConfirmation != null && pendingConfirmationTicket == null) {
                             pendingConfirmation = null
                             return@runOnUiThread
