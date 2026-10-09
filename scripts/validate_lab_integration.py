@@ -37,8 +37,10 @@ for name, source, stage in (
     require("val cancellationEpoch = confirmationTicket.cancellationEpoch" in
             source[approval_start:approval_end],
             name + ": approved work must retain the original ticket epoch")
-    require("ConfirmationTicketGate.issue(it, cancellationEpoch)" in source,
-            name + ": pending approval is not bound to original command epoch")
+    require("confirmationTicket = confirmationTicket" in source[approval_end:],
+            name + ": confirmation execution must carry the consumed camera-scoped ticket")
+    require("ConfirmationTicketGate.issue(it, cancellationEpoch, outcome.confirmationText)" in source,
+            name + ": approval ticket must bind command epoch and actual user prompt")
     require("ConfirmationTicketGate.invalidateAll()" in source,
             name + ": new commands do not supersede old approvals")
     require("CompletionVerifier.local(" in source,
