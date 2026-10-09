@@ -11,7 +11,8 @@ object ConfirmationTicketGate {
     data class Ticket internal constructor(
         val id: Long,
         val cancellationEpoch: Long,
-        val issuedAtNanos: Long
+        val issuedAtNanos: Long,
+        val cameraCaptureAuthorized: Boolean = false
     )
 
     private data class Pending(val ticket: Ticket, val action: Action)
@@ -26,10 +27,13 @@ object ConfirmationTicketGate {
      * A slow/stale model result cannot issue a valid ticket after cancellation.
      */
     @Synchronized
-    fun issue(action: Action, expectedEpoch: Long): Ticket? {
+    fun issue(action: Action, expectedEpoch: Long, confirmationText: String? = null): Ticket? {
         if (!AgentCommandCancellation.isActive(expectedEpoch)) return null
         nextId += 1L
-        val ticket = Ticket(nextId, expectedEpoch, System.nanoTime())
+        // Generic approvals never grant camera capture. A shutter-specific prompt
+        // must be the one actually issued to the user.
+        val photoApproved = confirmationText == "Подтвердить съёмку фотографии"
+        val ticket = Ticket(nextId, expectedEpoch, System.nanoTime(), photoApproved)
         pending = Pending(ticket, action)
         return ticket
     }
