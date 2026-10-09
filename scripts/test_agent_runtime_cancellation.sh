@@ -13,7 +13,7 @@ import io.jarvis.mobile.openai.OpenAiSession
 class AgentOrchestrator {
     var calls = 0
     data class Outcome(val reply: String = "", val results: List<String> = emptyList(), val openAiRequestCount: Int = 0)
-    fun executeConfirmed(action: Action, allowAndroidActions: Boolean): Result<String> {
+    fun executeConfirmed(action: Action, allowAndroidActions: Boolean, cameraCaptureConfirmed: Boolean = false): Result<String> {
         calls++
         if (!allowAndroidActions) return Result.failure(SecurityException("blocked"))
         return when (action) {
