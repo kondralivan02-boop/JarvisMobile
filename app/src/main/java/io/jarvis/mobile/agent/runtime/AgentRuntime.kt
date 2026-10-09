@@ -29,10 +29,12 @@ object AgentRuntime {
     fun confirm(
         orchestrator: AgentOrchestrator,
         action: Action,
-        allowAndroidActions: Boolean
+        allowAndroidActions: Boolean,
+        confirmationTicket: io.jarvis.mobile.agent.ConfirmationTicketGate.Ticket
     ): Result<String> {
         val result = orchestrator.executeConfirmed(
-            action, allowAndroidActions, cameraCaptureConfirmed = true
+            action, allowAndroidActions,
+            cameraCaptureConfirmed = confirmationTicket.cameraCaptureAuthorized
         )
         publish(AgentEvent(AgentEvent.Kind.CONFIRM_ATTEMPTED, 0))
         return result
