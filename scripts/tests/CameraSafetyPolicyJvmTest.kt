@@ -35,11 +35,16 @@ fun main() {
         val (action, target) = actionAndTarget
         for (explicitPhotoRequest in listOf(false, true)) {
             test("$name (explicit photo request=$explicitPhotoRequest)") {
-                !ActionSafetyPolicy.confirmationText(
+                val prompt = ActionSafetyPolicy.confirmationText(
                     action = action,
                     targetDescriptor = target,
                     cameraCaptureAuthorized = explicitPhotoRequest
-                ).isNullOrBlank()
+                )
+                if (name == "unidentified coordinate tap") {
+                    !prompt.isNullOrBlank()
+                } else {
+                    prompt == "Подтвердить съёмку фотографии"
+                }
             }
         }
     }
@@ -54,6 +59,17 @@ fun main() {
     test("capture detection does not rely exclusively on descriptor") {
         ActionSafetyPolicy.isCameraCaptureAction(
             Action.ClickText("Фото"), "android.widget.ImageButton"
+        )
+    }
+    test("standalone photo label is classified even without descriptor") {
+        ActionSafetyPolicy.isCameraCaptureAction(Action.ClickText("Фото"))
+    }
+    test("standalone English photo label is classified without descriptor") {
+        ActionSafetyPolicy.isCameraCaptureAction(Action.ClickText("Photo"))
+    }
+    test("camera view ID remains capture when observed text is generic") {
+        ActionSafetyPolicy.isCameraCaptureAction(
+            Action.ClickViewId("camera:id/shutter_button"), "android.widget.ImageButton"
         )
     }
     test("shutter view ID is detected without description") {
