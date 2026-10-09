@@ -10,6 +10,8 @@ import android.speech.SpeechRecognizer
 import io.jarvis.mobile.BuildConfig
 import io.jarvis.mobile.accessibility.JarvisAccessibilityService
 import io.jarvis.mobile.agent.AgentExecutionGate
+import io.jarvis.mobile.agent.intent.IntentClassifier
+import io.jarvis.mobile.agent.intent.IntentKind
 import io.jarvis.mobile.notifications.JarvisNotificationListenerService
 import io.jarvis.mobile.openai.OpenAiAuthManager
 import io.jarvis.mobile.security.OwnerGate
@@ -32,6 +34,25 @@ class RuntimeDiagnostics(private val context: Context) {
         val session = OpenAiAuthManager(context).existingSession()
         val results = mutableListOf<Result>()
         val speechAvailable = SpeechRecognizer.isRecognitionAvailable(context)
+
+        // Passive Android-runtime smoke test: JVM regex compatibility alone cannot
+        // prove that the Android ICU regex engine can initialize IntentClassifier.
+        val classifierCheck = runCatching { IntentClassifier.classify("привет") }
+        val classifierKind = classifierCheck.getOrNull()?.kind
+        val classifierHealthy = classifierKind == IntentKind.GENERIC_AGENT_TASK
+        val classifierDetail = if (classifierHealthy) {
+            "generic intent available"
+        } else {
+            classifierCheck.exceptionOrNull()?.let { error ->
+                "failed: " + generateSequence(error) { it.cause }
+                    .take(3).joinToString(" <- ") { it.javaClass.simpleName }
+            } ?: "unexpected kind: " + (classifierKind?.name ?: "unknown")
+        }
+        results += Result(
+            if (classifierHealthy) Status.PASS else Status.FAIL,
+            "IntentClassifier",
+            classifierDetail
+        )
 
         results += permissionResult("RECORD_AUDIO", Manifest.permission.RECORD_AUDIO)
         results += Result(if (speechAvailable) Status.PASS else Status.FAIL, "SpeechRecognizer", if (speechAvailable) "available" else "unavailable")
