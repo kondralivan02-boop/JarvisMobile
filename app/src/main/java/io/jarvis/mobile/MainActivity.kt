@@ -1124,7 +1124,11 @@ class MainActivity : Activity() {
 
                         ConfirmationTicketGate.discard(pendingConfirmationTicket)
                         pendingConfirmationTicket = outcome.pendingConfirmation
-                            ?.let(ConfirmationTicketGate::issue)
+                            ?.let { ConfirmationTicketGate.issue(it, cancellationEpoch) }
+                        if (outcome.pendingConfirmation != null && pendingConfirmationTicket == null) {
+                            pendingConfirmation = null
+                            return@runOnUiThread
+                        }
                         pendingConfirmation = outcome.pendingConfirmation
 
                         val confirmation =
