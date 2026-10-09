@@ -1147,6 +1147,11 @@ class MainActivity : Activity() {
                     if (!commandIsActive()) {
                         return@onFailure
                     }
+                    runCatching {
+                        RuntimeDiagnostics(this).recordAgentFailure(
+                            RuntimeDiagnostics.AgentFailureStage.TEXT, error
+                        )
+                    }
                     runOnUiThread {
                         if (!commandIsActive()) return@runOnUiThread
                         append(
