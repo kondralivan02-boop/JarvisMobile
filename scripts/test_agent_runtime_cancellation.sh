@@ -12,9 +12,11 @@ package io.jarvis.mobile.agent
 import io.jarvis.mobile.openai.OpenAiSession
 class AgentOrchestrator {
     var calls = 0
+    var lastCameraCaptureConfirmed = false
     data class Outcome(val reply: String = "", val results: List<String> = emptyList(), val openAiRequestCount: Int = 0)
     fun executeConfirmed(action: Action, allowAndroidActions: Boolean, cameraCaptureConfirmed: Boolean = false): Result<String> {
         calls++
+        lastCameraCaptureConfirmed = cameraCaptureConfirmed
         if (!allowAndroidActions) return Result.failure(SecurityException("blocked"))
         return when (action) {
             is Action.SetFlashlight -> Result.success(if (action.enabled) "Flashlight on confirmed" else "Flashlight off confirmed")
@@ -51,6 +53,8 @@ KOTLIN
 src="$repo_root/app/src/main/java/io/jarvis/mobile"
 kotlinc \
   "$src/agent/Action.kt" \
+  "$src/agent/AgentCommandCancellation.kt" \
+  "$src/agent/ConfirmationTicketGate.kt" \
   "$src/agent/LocalCommandRouter.kt" \
   "$src/agent/runtime/AgentRuntime.kt" \
   "$src/agent/runtime/AgentEvent.kt" \

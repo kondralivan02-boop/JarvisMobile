@@ -1,5 +1,7 @@
 package io.jarvis.mobile.agent.runtime
 import io.jarvis.mobile.agent.Action
+import io.jarvis.mobile.agent.AgentCommandCancellation
+import io.jarvis.mobile.agent.ConfirmationTicketGate
 import io.jarvis.mobile.agent.AgentOrchestrator
 import io.jarvis.mobile.agent.LocalCommandRouter
 import io.jarvis.mobile.diagnostics.OpenAiCommandMetrics
@@ -29,5 +31,18 @@ fun main() {
     val denied=AgentRuntime.executeLocal(orchestrator,store,"домой",match,false) {true}
     verify(denied.evidence==VoiceTaskTrace.Evidence.BLOCKED,"owner denied")
     verify(orchestrator.calls==2,"owner gate still checked on live commands")
+    val tap = Action.Tap(12f, 30f)
+    for ((prompt, cameraAllowed) in listOf(
+        "Подтвердить нажатие по координатам на нераспознанную область" to false,
+        "Подтвердить съёмку фотографии" to true
+    )) {
+        val ticket = requireNotNull(ConfirmationTicketGate.issue(
+            tap, AgentCommandCancellation.snapshot(), prompt
+        ))
+        verify(ConfirmationTicketGate.consume(ticket, tap), "consume scoped ticket")
+        AgentRuntime.confirm(orchestrator, tap, true, ticket)
+        verify(orchestrator.lastCameraCaptureConfirmed == cameraAllowed,
+            "runtime forwards only the ticket's camera privilege")
+    }
     println("AgentRuntimeCancellation: $checks/$checks PASS")
 }
