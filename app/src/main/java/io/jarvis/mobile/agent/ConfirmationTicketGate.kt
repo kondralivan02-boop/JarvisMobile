@@ -8,9 +8,15 @@ package io.jarvis.mobile.agent
  * This does not authorize the action: OwnerGate and ActionEngine checks still apply.
  */
 object ConfirmationTicketGate {
-    data class Ticket internal constructor(val id: Long, val cancellationEpoch: Long)
+    data class Ticket internal constructor(
+        val id: Long,
+        val cancellationEpoch: Long,
+        val issuedAtNanos: Long
+    )
 
     private data class Pending(val ticket: Ticket, val action: Action)
+
+    private const val TICKET_TTL_NANOS = 120_000_000_000L // two minutes
 
     private var nextId = 0L
     private var pending: Pending? = null
@@ -23,7 +29,7 @@ object ConfirmationTicketGate {
     fun issue(action: Action, expectedEpoch: Long): Ticket? {
         if (!AgentCommandCancellation.isActive(expectedEpoch)) return null
         nextId += 1L
-        val ticket = Ticket(nextId, expectedEpoch)
+        val ticket = Ticket(nextId, expectedEpoch, System.nanoTime())
         pending = Pending(ticket, action)
         return ticket
     }
@@ -34,13 +40,22 @@ object ConfirmationTicketGate {
      * its commandIsActive before dispatching any Android action.
      */
     @Synchronized
-    fun consume(ticket: Ticket?, action: Action): Boolean {
+    fun consume(ticket: Ticket?, action: Action): Boolean =
+        consumeAt(ticket, action, System.nanoTime())
+
+    @Synchronized
+    internal fun consumeAtForTest(ticket: Ticket?, action: Action, nowNanos: Long): Boolean =
+        consumeAt(ticket, action, nowNanos)
+
+    private fun consumeAt(ticket: Ticket?, action: Action, nowNanos: Long): Boolean {
         val current = pending ?: return false
         if (ticket == null || current.ticket != ticket || current.action != action) {
             return false
         }
         pending = null
-        return AgentCommandCancellation.isActive(ticket.cancellationEpoch)
+        val age = nowNanos - ticket.issuedAtNanos
+        return age >= 0L && age < TICKET_TTL_NANOS &&
+            AgentCommandCancellation.isActive(ticket.cancellationEpoch)
     }
 
     @Synchronized
