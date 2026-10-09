@@ -561,7 +561,6 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     private fun executeCommand(command: String) {
         val traceId = VoiceTaskTrace.begin()
         TaskEvidenceLedger.begin(traceId)
-        activeTaskId = traceId
         // Resolve the local fast-path before touching the saved OpenAI session.
         // Local phone commands must remain responsive even when the session is
         // expired or the device is completely offline.
@@ -581,7 +580,6 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                     session = null
                     VoiceTaskTrace.note(traceId, VoiceTaskTrace.Event.AUTH_MISSING, VoiceTaskTrace.Evidence.BLOCKED)
                     TaskEvidenceLedger.blocked(traceId)
-                    activeTaskId = null
                     speak(
                         "Сначала войди в ChatGPT в приложении"
                     )
@@ -592,7 +590,6 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             .onFailure {
                 VoiceTaskTrace.note(traceId, VoiceTaskTrace.Event.OWNER_DENIED, VoiceTaskTrace.Evidence.BLOCKED)
                 TaskEvidenceLedger.blocked(traceId)
-                activeTaskId = null
                 speak("Голосовой агент пока не активирован для этого устройства")
                 return
             }
@@ -600,11 +597,11 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         if (!AgentExecutionGate.tryAcquire()) {
             VoiceTaskTrace.note(traceId, VoiceTaskTrace.Event.BUSY, VoiceTaskTrace.Evidence.BLOCKED)
             TaskEvidenceLedger.blocked(traceId)
-            activeTaskId = null
             speak("Предыдущая команда ещё выполняется")
             return
         }
 
+        activeTaskId = traceId
         processing.set(true)
         stopListening()
         updateNotification("Выполняю: " + command.take(60))
