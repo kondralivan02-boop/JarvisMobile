@@ -717,7 +717,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                         prefix + confirmation + ". Подтвердить?"
                     }
                     outcome.reply.isNotBlank() -> outcome.reply
-                    else -> "Готово"
+                    else -> "Ответ пустой. Выполнение команды не подтверждено."
                 }
                 speakIfActive(reply, commandIsActive)
             } catch (error: Throwable) {
