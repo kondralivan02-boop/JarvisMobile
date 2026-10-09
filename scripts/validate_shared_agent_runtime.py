@@ -14,6 +14,14 @@ for name, source in (("UI", ui), ("Voice", voice)):
         assert old not in source, f"{name}: duplicated {old}"
 for method in ("orchestrator.run(", "orchestrator.executeConfirmed(", "store.asPairs(16)", "OpenAiCommandMetrics.record("):
     assert method in runtime, f"Runtime missing {method}"
+local_runtime = runtime[runtime.index("fun executeLocal("):runtime.index("fun plan(")]
+assert local_runtime.index("if (!shouldContinue())") < local_runtime.index("orchestrator.executeConfirmed("), (
+    "Local Android action must not dispatch when its command is already cancelled")
+assert 'java.util.concurrent.CancellationException("Local command cancelled before dispatch")' in local_runtime, (
+    "Cancelled local execution must use a typed cancellation failure")
+local_evidence = (root / "diagnostics/LocalActionEvidence.kt").read_text()
+assert "is java.util.concurrent.CancellationException -> VoiceTaskTrace.Evidence.CANCELLED" in local_evidence, (
+    "Cancellation must be CANCELLED evidence, not FAILED")
 verifier = (root / "agent/runtime/CompletionVerifier.kt").read_text()
 assert "CompletionVerifier.local(match.action, result, match.successReply)" in runtime, ("Local replies must be based on typed verification")
 assert "LocalActionEvidence.classify(action, execution)" in verifier, ("Local verdict must reuse evidence ledger semantics")
