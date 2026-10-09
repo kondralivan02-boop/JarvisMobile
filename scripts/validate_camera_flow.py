@@ -84,8 +84,12 @@ require("cameraCaptureConfirmed: Boolean = false" in engine
         "Unconfirmed planner actions must not inherit camera approval")
 require("engine.execute(action, cameraCaptureConfirmed)" in orchestrator,
         "Confirmed dispatch must forward camera authorization explicitly")
-require("cameraCaptureConfirmed = true" in (ROOT / "app/src/main/java/io/jarvis/mobile/agent/runtime/AgentRuntime.kt").read_text(),
-        "Only confirmation execution path should authorize camera dispatch")
+runtime_source = (ROOT / "app/src/main/java/io/jarvis/mobile/agent/runtime/AgentRuntime.kt").read_text()
+confirm_source = runtime_source[runtime_source.index("fun confirm("):runtime_source.index("fun executeLocal(")]
+local_source = runtime_source[runtime_source.index("fun executeLocal("):runtime_source.index("fun plan(")]
+require("cameraCaptureConfirmed = true" in confirm_source and
+        "cameraCaptureConfirmed = true" not in local_source,
+        "Only consumed user-confirmation execution may authorize camera dispatch")
 require('"stale harmless target becoming shutter is blocked at dispatch"' in (ROOT / "scripts/tests/CameraSafetyPolicyJvmTest.kt").read_text(),
         "JVM regression for a changed shutter target is missing")
 require("Tap OK | target=" in engine,
