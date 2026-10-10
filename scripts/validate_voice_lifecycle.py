@@ -202,6 +202,18 @@ require(
     'Wake-only follow-up and exact STOP path must be preserved',
 )
 
+# A cancelled SpeechRecognizer may deliver late status callbacks. Do not
+# recreate the foreground notification after STOP or mislabel a stopped session.
+for callback in ('onReadyForSpeech', 'onBeginningOfSpeech', 'onEndOfSpeech'):
+    body = method(service, callback)
+    require('if (!running || !recognitionActive) return' in body
+            and body.find('if (!running || !recognitionActive) return') < body.find('updateNotification('),
+            f'{callback}: ignore stale status before updating notification')
+notify = service[service.find('private fun updateNotification('):service.find('private fun buildNotification(')]
+require('if (!running) return' in notify
+        and notify.find('if (!running) return') < notify.find('manager.notify('),
+        'STOP must block all late notification posts')
+
 if errors:
     print('VOICE LIFECYCLE CONTRACT: FAIL\n' + '\n'.join(errors))
     sys.exit(1)
