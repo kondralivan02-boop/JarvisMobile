@@ -2,6 +2,7 @@ package io.jarvis.mobile
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -41,6 +42,7 @@ import io.jarvis.mobile.openai.OpenAiSession
 import io.jarvis.mobile.openai.ModelPreference
 import io.jarvis.mobile.security.OwnerGate
 import io.jarvis.mobile.storage.ConversationStore
+import io.jarvis.mobile.storage.ConversationUpdateGate
 import io.jarvis.mobile.voice.VoiceController
 import io.jarvis.mobile.voice.VoiceForegroundService
 import io.jarvis.mobile.voice.VoiceStopPhrases
@@ -103,6 +105,29 @@ class MainActivity : Activity() {
             loadModels(it)
         }
         restoreConversationPreview()
+        offerConversationAfterUpdate()
+    }
+
+    private fun offerConversationAfterUpdate() {
+        val prefs = getSharedPreferences("jarvis_build_acknowledgement", MODE_PRIVATE)
+        val gate = ConversationUpdateGate(
+            readBuild = { prefs.getString("build", null) },
+            writeBuild = { prefs.edit().putString("build", it).apply() }
+        )
+        val build = BuildConfig.BUILD_REF + ":" + BuildConfig.VERSION_CODE
+        if (!gate.onLaunch(build, conversationStore.load(1).isNotEmpty())) return
+        AlertDialog.Builder(this)
+            .setMessage("Жарвис обновлён. Начать новый чат или сохранить предыдущую переписку?")
+            .setPositiveButton("Очистить чат") { _, _ ->
+                gate.respond(ConversationUpdateGate.Choice.CLEAR) { newConversation() }
+            }
+            .setNegativeButton("Сохранить переписку") { _, _ ->
+                gate.respond(ConversationUpdateGate.Choice.KEEP) { newConversation() }
+            }
+            .setOnCancelListener {
+                gate.respond(ConversationUpdateGate.Choice.DISMISS) { newConversation() }
+            }
+            .show()
     }
 
     private fun updateRuntimeInfo() {
