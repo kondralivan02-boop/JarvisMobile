@@ -4,6 +4,8 @@ import android.Manifest
 import android.app.ActivityManager
 import android.content.Context
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Debug
 import android.speech.SpeechRecognizer
@@ -32,6 +34,7 @@ class RuntimeDiagnostics(private val context: Context) {
         val results = mutableListOf<Result>()
         val speechAvailable = SpeechRecognizer.isRecognitionAvailable(context)
 
+        results += networkSnapshot()
         results += permissionResult("RECORD_AUDIO", Manifest.permission.RECORD_AUDIO)
         results += Result(if (speechAvailable) Status.PASS else Status.FAIL, "SpeechRecognizer", if (speechAvailable) "available" else "unavailable")
         results += Result(if (JarvisAccessibilityService.instance != null) Status.PASS else Status.NOT_CONFIGURED, "JarvisAccessibilityService", if (JarvisAccessibilityService.instance != null) "connected" else "not connected/enabled")
@@ -130,6 +133,35 @@ class RuntimeDiagnostics(private val context: Context) {
         Result(Status.PASS, "Diagnostic storage", "report saved to internal diagnostics directory")
     }.getOrElse {
         Result(Status.FAIL, "Diagnostic storage", "cannot write internal diagnostic report")
+    }
+
+    /** Snapshot of the default network only. Never opens sockets or changes routing. */
+    private fun networkSnapshot(): Result = runCatching {
+        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val network = manager?.activeNetwork
+        val capabilities = if (manager != null && network != null) {
+            manager.getNetworkCapabilities(network)
+        } else null
+        if (capabilities == null) {
+            Result(Status.NOT_CONFIGURED, "Network snapshot", "no active network or capabilities")
+        } else {
+            val transports = listOfNotNull(
+                "VPN".takeIf { capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) },
+                "WIFI".takeIf { capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) },
+                "CELLULAR".takeIf { capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) },
+                "ETHERNET".takeIf { capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) }
+            ).ifEmpty { listOf("OTHER") }.joinToString("+")
+            val internet = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            val validated = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            val metered = manager!!.isActiveNetworkMetered
+            Result(
+                if (internet && validated) Status.PASS else Status.BLOCKED,
+                "Network snapshot",
+                "transport=$transports internet=$internet validated=$validated metered=$metered"
+            )
+        }
+    }.getOrElse { error ->
+        Result(Status.NOT_CONFIGURED, "Network snapshot", "unavailable: ${error.javaClass.simpleName}")
     }
 
     private fun permissionResult(label: String, permission: String): Result {
