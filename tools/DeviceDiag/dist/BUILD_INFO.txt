@@ -1,0 +1,27 @@
+Application: DeviceDiag
+Version: 1.0.0 (1)
+Package: io.devicediag
+Branch: tools/devicediag-v1
+Source commit: a215bcc612bbecea71e9836999287032d7698e51
+Built UTC: 2026-10-10T09:13:24.570053+00:00
+Build: ./gradlew --no-daemon --stacktrace :app:assembleDebug
+Result: BUILD SUCCESSFUL (17s)
+JDK: 17.0.12
+Gradle Wrapper: 9.6.0
+AGP: 9.4.1
+minSdk: 26
+targetSdk / compileSdk: 36
+Build tools / apksigner: 36.0.0
+Signing: Android debug certificate; v2 verified; 1 signer
+Signer certificate SHA256: 50f25d94e40cfb0ff27e8012a50c723ed9f8c01cef7c1287a44cbff51d026610
+APK size bytes: 926344
+APK SHA256: 81705635bc8954d8d16c3ddb39cb671b73c9a98bb2fcc7ff2e98bcc086daefac
+Kotlin rules JVM: 12/12 PASS
+Static safety/structure validator: PASS
+Built APK manifest verification: PASS; exact permissions; no INTERNET; backup disabled
+Permissions: QUERY_ALL_PACKAGES, GET_ACCOUNTS, USE_BIOMETRIC
+Runtime permission prompts: none
+Third-party SDKs / networking / root / shell: none
+First compile failure: Intent.setClipData returns Unit, chained addFlags unresolved; fixed with apply block
+Device runtime tests: NOT RUN; Huawei BNE-LX1 Android 12 and Samsung SM-A525F Android 14 need manual testing
+JarvisMobile main/app: unchanged; independent Gradle project
