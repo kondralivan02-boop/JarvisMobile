@@ -299,6 +299,27 @@ require(
     "Semantic click safety must resolve observed Accessibility target context before confirmation",
 )
 
+
+# An omitted permission must never silently grant Android control to a new caller.
+# The UI and voice entrypoints are required to pass their OwnerGate decision.
+planner_header = orchestrator.split("fun run(", 1)[1].split("): Outcome", 1)[0]
+require(
+    "allowAndroidActions: Boolean," in planner_header
+    and "allowAndroidActions: Boolean =" not in planner_header,
+    "Planner authorization must be a required explicit argument (fail closed)",
+)
+require(
+    "allowAndroidActions = allowAndroidActions" in read(
+        "app/src/main/java/io/jarvis/mobile/agent/runtime/AgentRuntime.kt"
+    ),
+    "AgentRuntime must propagate the explicit owner decision to the planner",
+)
+require(
+    "engine.execute(action, cameraCaptureConfirmed)" in orchestrator
+    and "if (!allowAndroidActions)" in orchestrator.split("fun executeConfirmed(", 1)[1].split("fun run(", 1)[0],
+    "Confirmed dispatch must reject false owner authorization before calling ActionEngine",
+)
+
 if checks:
     print("\n".join(checks), file=sys.stderr)
     raise SystemExit(1)
