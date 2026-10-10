@@ -1,0 +1,20 @@
+A52 Optimizer 0.6.5 (versionCode 11)
+Source commit: 545849f8abcfa5da1f81d5fb2d50cd5470ccb1dc
+Package: org.a52.optimizer
+minSdk26 / targetSdk34 / compileSdk35
+JDK17.0.12 / Gradle8.9 / Android Gradle Plugin8.7.3
+Command: ./gradlew :app:assembleDebug :app:lintDebug :app:testDebugUnitTest
+Result: BUILD SUCCESSFUL
+Lint: 0 errors, 5 warnings (old target API, backup rules, icon, hardcoded Russian text)
+Gradle unit tests: NO-SOURCE, not counted as passed tests
+Standalone Java schedule/CSV checks: 62/62 PASS
+Structural validator assertions: 16 PASS (not device evidence)
+First regression attempt: FAIL because new SamplingPlan.java did not yet exist; implemented and rerun successfully
+Signature: apksigner Verifies, v2 true, v1/v3/v3.1/v4 false; one signer
+Debug certificate SHA256: 50f25d94e40cfb0ff27e8012a50c723ed9f8c01cef7c1287a44cbff51d026610
+APK size: 36793 bytes
+APK SHA256: a369731437ae953a5c20c312b48b7376640ab63f2b74f540ab245f4e703a28df
+Permission: android.permission.FOREGROUND_SERVICE only; no INTERNET
+Device/emulator: NOT RUN; adb devices empty, emulator not installed
+Old APK certificate compatibility: NOT VERIFIED, no previous APK supplied
+No JarvisMobile production files modified; no GitHub Actions used

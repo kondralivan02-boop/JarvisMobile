@@ -1,0 +1,1 @@
+a369731437ae953a5c20c312b48b7376640ab63f2b74f540ab245f4e703a28df  A52Optimizer/dist/A52Optimizer-0.6.5-debug.apk
