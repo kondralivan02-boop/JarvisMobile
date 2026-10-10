@@ -78,6 +78,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     @Volatile private var activeTaskId: Long? = null
     @Volatile
     private var running = false
+    @Volatile private var shuttingDown = false
     private var ttsReady = false
     private var pendingSpeech: String? = null
     @Volatile
@@ -138,6 +139,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             }
 
             ACTION_STOP -> {
+                shuttingDown = true
                 cancelTrackedTasks()
                 AgentCommandCancellation.cancel()
                 commandGeneration.incrementAndGet()
@@ -156,6 +158,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             }
 
             ACTION_START -> {
+                if (shuttingDown) return START_NOT_STICKY
                 if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                     stopSelf()
                     return START_NOT_STICKY
@@ -174,6 +177,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        shuttingDown = true
         cancelTrackedTasks()
         commandGeneration.incrementAndGet()
         running = false
@@ -197,6 +201,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     }
 
     override fun onInit(status: Int) {
+        // TTS initialization may finish after STOP/onDestroy; do not revive it.
+        if (shuttingDown) return
         if (status == TextToSpeech.SUCCESS) {
             ttsReady = true
             tts.language = Locale("ru", "RU")
