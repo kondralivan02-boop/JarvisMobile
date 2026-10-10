@@ -211,6 +211,18 @@ require(
     and 'VoiceStopPhrases.matches(text)' in service,
     'Wake-only follow-up and exact STOP path must be preserved',
 )
+# A post-wake command window must be measured by elapsed time, not wall clock:
+# NTP/manual time changes must not extend the window or expire it prematurely.
+window_checks = re.findall(r'SystemClock\\.elapsedRealtime\\(\\)\\s*<=\\s*commandDeadlineMs', service)
+window_sets = re.findall(
+    r'commandDeadlineMs\\s*=\\s*SystemClock\\.elapsedRealtime\\(\\)\\s*\\+\\s*COMMAND_WINDOW_MS',
+    service,
+)
+require(
+    len(window_checks) == 3 and len(window_sets) == 2
+    and 'System.currentTimeMillis()' not in service,
+    'All wake follow-up deadline reads and writes must use monotonic elapsedRealtime',
+)
 
 # A cancelled SpeechRecognizer may deliver late status callbacks. Do not
 # recreate the foreground notification after STOP or mislabel a stopped session.
