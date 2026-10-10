@@ -224,6 +224,37 @@ require(
     'All wake follow-up deadline reads and writes must use monotonic elapsedRealtime',
 )
 
+# A confirmed action can throw outside a Result<>: the worker must catch
+# it, record failure without leaking command contents, and always release gates.
+confirmation_start = service.find('if (pending != null && normalized in CONFIRM_WORDS)')
+confirmation_end = service.find('if (pending != null && normalized in CANCEL_WORDS)', confirmation_start)
+confirmation_flow = service[confirmation_start:confirmation_end]
+confirmation_worker_start = confirmation_flow.find('val worker = Thread {')
+confirmation_worker = confirmation_flow[confirmation_worker_start:]
+confirmation_catch = confirmation_worker.find('} catch (error: Throwable) {')
+confirmation_finally = confirmation_worker.find('} finally {')
+require(
+    confirmation_start >= 0 and confirmation_end > confirmation_start
+    and confirmation_worker_start >= 0 and 0 <= confirmation_catch < confirmation_finally
+    and confirmation_worker.find('AgentRuntime.confirm(') < confirmation_catch,
+    'Confirmed-action worker must catch exceptions before cleanup',
+)
+confirmation_catch_body = confirmation_worker[confirmation_catch:confirmation_finally]
+require(
+    'if (commandIsActive()) {' in confirmation_catch_body
+    and 'diagnostics.recordAgentFailure(' in confirmation_catch_body
+    and 'RuntimeDiagnostics.AgentFailureStage.VOICE' in confirmation_catch_body
+    and 'VoiceTaskTrace.Event.WORKER_FAILED' in confirmation_catch_body
+    and 'TaskEvidenceLedger.failed(evidenceTaskId)' in confirmation_catch_body
+    and 'speakIfActive(' in confirmation_catch_body,
+    'Confirmed-action failure must record sanitized diagnostics only for active work',
+)
+require(
+    'processing.set(false)' in confirmation_worker[confirmation_finally:]
+    and 'AgentExecutionGate.release()' in confirmation_worker[confirmation_finally:],
+    'Confirmed-action cleanup must always release processing and execution gate',
+)
+
 # A cancelled SpeechRecognizer may deliver late status callbacks. Do not
 # recreate the foreground notification after STOP or mislabel a stopped session.
 for callback in ('onReadyForSpeech', 'onBeginningOfSpeech', 'onEndOfSpeech'):
