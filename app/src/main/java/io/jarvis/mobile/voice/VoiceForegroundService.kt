@@ -300,7 +300,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 // backoff so the recognizer cannot spin.
                 val commandWindowOpen =
                     awaitingCommand &&
-                        System.currentTimeMillis() <= commandDeadlineMs
+                        SystemClock.elapsedRealtime() <= commandDeadlineMs
                 if (commandWindowOpen) {
                     consecutiveNoMatch = 0
                     350L
@@ -321,7 +321,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 .ERROR_SPEECH_TIMEOUT -> {
                 val commandWindowOpen =
                     awaitingCommand &&
-                        System.currentTimeMillis() <= commandDeadlineMs
+                        SystemClock.elapsedRealtime() <= commandDeadlineMs
                 if (commandWindowOpen) {
                     350L
                 } else {
@@ -382,7 +382,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
 
         if (awaitingCommand) {
             val stillValid =
-                System.currentTimeMillis() <=
+                SystemClock.elapsedRealtime() <=
                     commandDeadlineMs
 
             awaitingCommand = false
@@ -517,7 +517,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.WAKE_ONLY)
                 awaitingCommand = true
                 commandDeadlineMs =
-                    System.currentTimeMillis() +
+                    SystemClock.elapsedRealtime() +
                         COMMAND_WINDOW_MS
                 speak("Слушаю")
                 return
@@ -536,7 +536,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.WAKE_ONLY)
             awaitingCommand = true
             commandDeadlineMs =
-                System.currentTimeMillis() +
+                SystemClock.elapsedRealtime() +
                     COMMAND_WINDOW_MS
             speak("Слушаю")
             return
