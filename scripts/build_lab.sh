@@ -19,6 +19,16 @@ python3 scripts/validate_camera_flow.py
 python3 scripts/validate_build_doctor.py
 python3 scripts/validate_security_contract.py
 python3 scripts/validate_action_contract.py
+python3 scripts/validate_voice_lifecycle.py
+
+# Codex builds must exercise the wake parser locally when the host Kotlin compiler is available.
+# If kotlinc is absent, report SKIP explicitly; Gradle still compiles the Android sources.
+echo "== Lab voice wake JVM tests =="
+if command -v kotlinc >/dev/null 2>&1 && command -v java >/dev/null 2>&1; then
+    bash scripts/test_voice_wake_phrase.sh
+else
+    echo "SKIP: host wake JVM suite (kotlinc/java unavailable); Android Gradle compilation still required"
+fi
 
 echo "== Build isolated Jarvis Lab (does not assemble stable debug app) =="
 ./gradlew --no-daemon --stacktrace :app:assembleLab
