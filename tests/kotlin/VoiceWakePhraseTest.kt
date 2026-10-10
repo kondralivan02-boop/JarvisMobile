@@ -1,6 +1,7 @@
 package io.jarvis.mobile.tests
 
 import io.jarvis.mobile.voice.VoiceWakePhrase
+import io.jarvis.mobile.voice.VoiceStopPhrases
 
 fun main() {
     val accepted = mapOf(
@@ -46,4 +47,31 @@ fun main() {
         }
     }
     println("VOICE WAKE JVM: PASS; valid=${accepted.size}; invalid=${rejected.size}")
+    // Regression: "Jarvis, cancel" must cancel, not become a new cloud/local command.
+    val stopAccepted = listOf(
+        "Джарвис, отмена",
+        "  джарвис... отмена  ",
+        "Стоп, Джарвис",
+        "Джарвис, стоп",
+        "отмена",
+        "cancel"
+    )
+    val stopRejected = listOf(
+        "я сказал отмена",
+        "Джарвис, скажи слово стоп",
+        "слово стоп произнесено",
+        "отмените",
+        "джарвис, стоп музыка"
+    )
+    stopAccepted.forEach { utterance ->
+        check(VoiceStopPhrases.matches(utterance)) {
+            "Stop phrase was not recognized: $utterance"
+        }
+    }
+    stopRejected.forEach { utterance ->
+        check(!VoiceStopPhrases.matches(utterance)) {
+            "Non-stop phrase incorrectly cancelled work: $utterance"
+        }
+    }
+    println("VOICE STOP JVM: PASS; valid=${stopAccepted.size}; invalid=${stopRejected.size}")
 }
