@@ -474,6 +474,21 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                         return@Thread
                     }
                     speakIfActive(verdict.reply, commandIsActive)
+                } catch (error: Throwable) {
+                    // Unexpected execution failures must not crash the Android process.
+                    // STOP/cancellation is not a command failure and must stay silent.
+                    if (commandIsActive()) {
+                        runCatching {
+                            diagnostics.recordAgentFailure(
+                                RuntimeDiagnostics.AgentFailureStage.VOICE, error, confirmationTraceId
+                            )
+                        }
+                        VoiceTaskTrace.note(
+                            confirmationTraceId, VoiceTaskTrace.Event.WORKER_FAILED, VoiceTaskTrace.Evidence.FAILED
+                        )
+                        TaskEvidenceLedger.failed(evidenceTaskId)
+                        speakIfActive("Не удалось выполнить подтверждённое действие", commandIsActive)
+                    }
                 } finally {
                     if (!commandIsActive()) TaskEvidenceLedger.cancelled(evidenceTaskId)
                     if (activeTaskId == evidenceTaskId) activeTaskId = null
