@@ -39,7 +39,7 @@ class AgentOrchestrator(
         model: String,
         userText: String,
         conversation: List<Pair<String, String>> = emptyList(),
-        allowAndroidActions: Boolean = true,
+        allowAndroidActions: Boolean,
         attachmentName: String? = null,
         attachmentText: String? = null,
         attachmentImageDataUrls: List<String> = emptyList(),
