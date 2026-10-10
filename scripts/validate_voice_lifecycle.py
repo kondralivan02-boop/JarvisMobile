@@ -173,6 +173,28 @@ require(
     and 'running = false' in stop,
     'Stopping voice mode must terminate its active network worker',
 )
+# Wake word must be a direct address, not a substring inside another word
+# or a phrase that merely mentions Jarvis. Preserve WAKE_ONLY and wake-window.
+wake = (root / 'app/src/main/java/io/jarvis/mobile/voice/VoiceWakePhrase.kt').read_text()
+require(
+    'VoiceWakePhrase.commandAfterWake(raw)' in service
+    and service.count('VoiceWakePhrase.commandAfterWake(raw)') == 2
+    and 'stripWakePhrase(' not in service,
+    'Both pending-confirmation replacement and normal voice path must use strict wake parsing',
+)
+require(
+    'fun commandAfterWake(raw: String): String?' in wake
+    and 'val prefix = invocation.find(text) ?: return null' in wake
+    and 'indexOf("джарвис")' not in wake,
+    'Wake parser must reject incidental word and mid-sentence matches',
+)
+require(
+    'COMMAND_WINDOW_MS = 10_000L' in service
+    and 'if (awaitingCommand)' in service
+    and 'VoiceStopPhrases.matches(text)' in service,
+    'Wake-only follow-up and exact STOP path must be preserved',
+)
+
 if errors:
     print('VOICE LIFECYCLE CONTRACT: FAIL\n' + '\n'.join(errors))
     sys.exit(1)
