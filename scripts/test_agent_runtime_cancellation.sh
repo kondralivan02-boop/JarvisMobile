@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "$0")/.." && pwd)"
+command -v kotlinc >/dev/null || { echo "kotlinc required" >&2; exit 2; }
+command -v java >/dev/null || { echo "java required" >&2; exit 2; }
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+cat > "$tmp/OrchestratorStub.kt" <<'KOTLIN'
+package io.jarvis.mobile.agent
+import io.jarvis.mobile.openai.OpenAiSession
+class AgentOrchestrator {
+    var calls = 0
+    var lastCameraCaptureConfirmed = false
+    data class Outcome(val reply: String = "", val results: List<String> = emptyList(), val openAiRequestCount: Int = 0)
+    fun executeConfirmed(action: Action, allowAndroidActions: Boolean, cameraCaptureConfirmed: Boolean = false): Result<String> {
+        calls++
+        lastCameraCaptureConfirmed = cameraCaptureConfirmed
+        if (!allowAndroidActions) return Result.failure(SecurityException("blocked"))
+        return when (action) {
+            is Action.SetFlashlight -> Result.success(if (action.enabled) "Flashlight on confirmed" else "Flashlight off confirmed")
+            else -> Result.success("Home OK")
+        }
+    }
+    @Suppress("UNUSED_PARAMETER")
+    fun run(session: OpenAiSession, model: String, userText: String,
+            conversation: List<Pair<String, String>>, allowAndroidActions: Boolean,
+            attachmentName: String?, attachmentText: String?, attachmentImageDataUrls: List<String>,
+            shouldContinue: () -> Boolean): Outcome = Outcome()
+}
+KOTLIN
+cat > "$tmp/MetricsStub.kt" <<'KOTLIN'
+package io.jarvis.mobile.diagnostics
+object OpenAiCommandMetrics {
+    var calls = 0
+    @Suppress("UNUSED_PARAMETER")
+    fun record(requestCount: Int, rateLimited: Boolean) { calls++ }
+}
+KOTLIN
+cat > "$tmp/OpenAiSessionStub.kt" <<'KOTLIN'
+package io.jarvis.mobile.openai
+class OpenAiSession
+KOTLIN
+cat > "$tmp/ConversationStoreStub.kt" <<'KOTLIN'
+package io.jarvis.mobile.storage
+class ConversationStore {
+    val entries = mutableListOf<Pair<String, String>>()
+    fun append(role: String, text: String) { entries += role to text }
+    fun asPairs(limit: Int): List<Pair<String, String>> = entries.takeLast(limit)
+}
+KOTLIN
+src="$repo_root/app/src/main/java/io/jarvis/mobile"
+kotlinc \
+  "$src/agent/Action.kt" \
+  "$src/agent/AgentCommandCancellation.kt" \
+  "$src/agent/ConfirmationTicketGate.kt" \
+  "$src/agent/LocalCommandRouter.kt" \
+  "$src/agent/runtime/AgentRuntime.kt" \
+  "$src/agent/runtime/AgentEvent.kt" \
+  "$src/agent/runtime/AgentState.kt" \
+  "$src/agent/runtime/CompletionVerifier.kt" \
+  "$src/diagnostics/VoiceTaskTrace.kt" \
+  "$src/diagnostics/LocalActionEvidence.kt" \
+  "$tmp/OrchestratorStub.kt" \
+  "$tmp/MetricsStub.kt" \
+  "$tmp/OpenAiSessionStub.kt" \
+  "$tmp/ConversationStoreStub.kt" \
+  "$repo_root/tests/kotlin/AgentRuntimeCancellationTest.kt" \
+  -include-runtime -d "$tmp/agent-runtime-cancellation.jar"
+java -jar "$tmp/agent-runtime-cancellation.jar"

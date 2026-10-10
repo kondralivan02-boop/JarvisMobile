@@ -5,10 +5,10 @@ import io.jarvis.mobile.agent.Action
 /** Whitelist verified readbacks. Never infer state success from Result.isSuccess alone. */
 object LocalActionEvidence {
     fun classify(action: Action, result: Result<String>): VoiceTaskTrace.Evidence {
-        if (result.isFailure) return if (result.exceptionOrNull() is SecurityException) {
-            VoiceTaskTrace.Evidence.BLOCKED
-        } else {
-            VoiceTaskTrace.Evidence.FAILED
+        if (result.isFailure) return when (result.exceptionOrNull()) {
+            is java.util.concurrent.CancellationException -> VoiceTaskTrace.Evidence.CANCELLED
+            is SecurityException -> VoiceTaskTrace.Evidence.BLOCKED
+            else -> VoiceTaskTrace.Evidence.FAILED
         }
         val value = result.getOrNull().orEmpty()
         val confirmed = when (action) {

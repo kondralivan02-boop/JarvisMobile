@@ -24,9 +24,11 @@ import io.jarvis.mobile.agent.Action
 import io.jarvis.mobile.agent.ActionEngine
 import io.jarvis.mobile.agent.AgentOrchestrator
 import io.jarvis.mobile.agent.runtime.AgentRuntime
+import io.jarvis.mobile.agent.runtime.CompletionVerifier
 import io.jarvis.mobile.agent.runtime.TaskEvidenceLedger
 import io.jarvis.mobile.agent.AgentExecutionGate
 import io.jarvis.mobile.agent.AgentCommandCancellation
+import io.jarvis.mobile.agent.ConfirmationTicketGate
 import io.jarvis.mobile.diagnostics.RuntimeDiagnostics
 import io.jarvis.mobile.diagnostics.VoiceTaskTrace
 import io.jarvis.mobile.diagnostics.LocalActionEvidence
@@ -70,7 +72,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
 
     private var session: OpenAiSession? = null
     private var selectedModel: String? = null
-    private var pendingConfirmation: Action? = null
+    @Volatile private var pendingConfirmation: Action? = null
+    @Volatile private var pendingConfirmationTicket: ConfirmationTicketGate.Ticket? = null
     @Volatile private var pendingTaskId: Long? = null
     @Volatile private var activeTaskId: Long? = null
     @Volatile
@@ -141,6 +144,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 running = false
                 interruptActiveCommand()
                 serviceRunning = false
+                ConfirmationTicketGate.discard(pendingConfirmationTicket)
+                pendingConfirmationTicket = null
                 pendingConfirmation = null
                 awaitingCommand = false
                 commandDeadlineMs = 0L
@@ -175,6 +180,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         interruptActiveCommand()
         running = false
         serviceRunning = false
+        ConfirmationTicketGate.discard(pendingConfirmationTicket)
+        pendingConfirmationTicket = null
         pendingConfirmation = null
         awaitingCommand = false
         commandDeadlineMs = 0L
@@ -387,7 +394,23 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 return
             }
 
+            val confirmationTicket = pendingConfirmationTicket
+            if (confirmationTicket == null || !ConfirmationTicketGate.consume(confirmationTicket, pending)) {
+                VoiceTaskTrace.note(
+                    confirmationTraceId, VoiceTaskTrace.Event.CONFIRMATION_CANCELLED,
+                    VoiceTaskTrace.Evidence.CANCELLED
+                )
+                pendingTaskId?.let(TaskEvidenceLedger::cancelled)
+                ConfirmationTicketGate.discard(pendingConfirmationTicket)
+                pendingConfirmationTicket = null
+                pendingConfirmation = null
+                pendingTaskId = null
+                AgentExecutionGate.release()
+                speak("Подтверждение устарело или отменено. Повтори запрос.")
+                return
+            }
             VoiceTaskTrace.note(confirmationTraceId, VoiceTaskTrace.Event.CONFIRMATION_ACCEPTED)
+            pendingConfirmationTicket = null
             pendingConfirmation = null
             pendingTaskId = null
             activeTaskId = evidenceTaskId
@@ -395,7 +418,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             stopListening()
             updateNotification("Выполняю подтверждённое действие…")
             val generation = commandGeneration.incrementAndGet()
-            val cancellationEpoch = AgentCommandCancellation.snapshot()
+            // Keep the accepted action bound to its issuing command, even if STOP races.
+            val cancellationEpoch = confirmationTicket.cancellationEpoch
             val commandIsActive = {
                 running &&
                     commandGeneration.get() == generation &&
@@ -423,22 +447,22 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                     val result = AgentRuntime.confirm(
                         orchestrator = orchestrator,
                         action = pending,
-                        allowAndroidActions = allowConfirmedAction
+                        allowAndroidActions = allowConfirmedAction,
+                        confirmationTicket = confirmationTicket
+                    )
+                    val verdict = CompletionVerifier.local(
+                        pending, result, "Действие выполнено и подтверждено."
                     )
                     VoiceTaskTrace.note(
                         confirmationTraceId,
                         VoiceTaskTrace.Event.ACTION_RETURNED,
-                        LocalActionEvidence.classify(pending, result)
+                        verdict.evidence
                     )
                     TaskEvidenceLedger.localResult(evidenceTaskId, pending, result)
                     if (!commandIsActive()) {
                         return@Thread
                     }
-                    if (result.isSuccess) {
-                        speakIfActive("Подтверждено", commandIsActive)
-                    } else {
-                        speakIfActive("Не удалось выполнить действие", commandIsActive)
-                    }
+                    speakIfActive(verdict.reply, commandIsActive)
                 } finally {
                     if (!commandIsActive()) TaskEvidenceLedger.cancelled(evidenceTaskId)
                     if (activeTaskId == evidenceTaskId) activeTaskId = null
@@ -459,6 +483,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.CONFIRMATION_CANCELLED, VoiceTaskTrace.Evidence.CANCELLED)
             pendingTaskId?.let(TaskEvidenceLedger::cancelled)
             pendingTaskId = null
+            ConfirmationTicketGate.discard(pendingConfirmationTicket)
+            pendingConfirmationTicket = null
             pendingConfirmation = null
             speak("Отменено")
             return
@@ -473,6 +499,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             }
             pendingTaskId?.let(TaskEvidenceLedger::cancelled)
             pendingTaskId = null
+            ConfirmationTicketGate.discard(pendingConfirmationTicket)
+            pendingConfirmationTicket = null
             pendingConfirmation = null
             if (replacementCommand.isBlank()) {
                 VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.WAKE_ONLY)
@@ -541,6 +569,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         AgentCommandCancellation.cancel()
         commandGeneration.incrementAndGet()
         interruptActiveCommand()
+        ConfirmationTicketGate.discard(pendingConfirmationTicket)
+        pendingConfirmationTicket = null
         pendingConfirmation = null
         awaitingCommand = false
         commandDeadlineMs = 0L
@@ -559,6 +589,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     }
 
     private fun executeCommand(command: String) {
+        // Starting another request invalidates any ticket left in the text UI.
+        ConfirmationTicketGate.invalidateAll()
         val traceId = VoiceTaskTrace.begin()
         TaskEvidenceLedger.begin(traceId)
         // Resolve the local fast-path before touching the saved OpenAI session.
@@ -633,7 +665,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                     VoiceTaskTrace.note(
                         traceId,
                         VoiceTaskTrace.Event.ACTION_RETURNED,
-                        LocalActionEvidence.classify(localMatch.action, localOutcome.result)
+                        localOutcome.evidence
                     )
                     TaskEvidenceLedger.localResult(traceId, localMatch.action, localOutcome.result)
                     val reply = localOutcome.reply
@@ -665,6 +697,13 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 }
 
                 VoiceTaskTrace.note(traceId, VoiceTaskTrace.Event.MODEL_RETURNED, VoiceTaskTrace.Evidence.RETURNED_UNVERIFIED)
+                ConfirmationTicketGate.discard(pendingConfirmationTicket)
+                pendingConfirmationTicket = outcome.pendingConfirmation
+                    ?.let { ConfirmationTicketGate.issue(it, cancellationEpoch, outcome.confirmationText) }
+                if (outcome.pendingConfirmation != null && pendingConfirmationTicket == null) {
+                    TaskEvidenceLedger.cancelled(traceId)
+                    return@Thread
+                }
                 pendingConfirmation = outcome.pendingConfirmation
                 if (outcome.pendingConfirmation != null) {
                     TaskEvidenceLedger.pendingConfirmation(traceId)
@@ -681,10 +720,13 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                         prefix + confirmation + ". Подтвердить?"
                     }
                     outcome.reply.isNotBlank() -> outcome.reply
-                    else -> "Готово"
+                    else -> "Ответ пустой. Выполнение команды не подтверждено."
                 }
                 speakIfActive(reply, commandIsActive)
             } catch (error: Throwable) {
+                runCatching {
+                    diagnostics.recordAgentFailure(RuntimeDiagnostics.AgentFailureStage.VOICE, error, traceId)
+                }
                 VoiceTaskTrace.note(traceId, VoiceTaskTrace.Event.WORKER_FAILED, VoiceTaskTrace.Evidence.FAILED)
                 TaskEvidenceLedger.failed(traceId)
                 if (!commandIsActive()) {

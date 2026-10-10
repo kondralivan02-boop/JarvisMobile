@@ -22,6 +22,8 @@ controller = read("app/src/main/java/io/jarvis/mobile/voice/VoiceController.kt")
 main = read("app/src/main/java/io/jarvis/mobile/MainActivity.kt")
 
 require("class RuntimeDiagnostics" in diagnostics, "RuntimeDiagnostics must exist")
+require("IntentClassifier.classify(\"привет\")" in diagnostics and '"IntentClassifier"' in diagnostics,
+        "Android self-test must include passive IntentClassifier initialization check")
 for token in ["PASS", "FAIL", "BLOCKED", "NOT_CONFIGURED"]:
     require(token in diagnostics, f"Diagnostics must support {token}")
 for token in ["RECORD_AUDIO", "JarvisAccessibilityService", "JarvisNotificationListenerService", "ScreenCaptureService", "ENROLLMENT_ONLY", "OpenAI"]:
@@ -34,6 +36,17 @@ for name, source in [("VoiceController", controller), ("VoiceForegroundService",
     require("diagnostics.recordVoiceSuccess()" in source, f"{name} must record nonempty recognition success")
 require("KEY_NO_MATCH" in diagnostics and "error == SpeechRecognizer.ERROR_NO_MATCH" in diagnostics,
         "NO_MATCH must increment a separate counter")
+require('"Agent failure trace"' in diagnostics and "KEY_LAST_AGENT_FAILURE" in diagnostics,
+        "Self-test must report the latest sanitized worker exception type")
+require("fun recordAgentFailure(" in diagnostics and "error.stackTrace.firstOrNull" in diagnostics,
+        "Agent failure diagnostic must record exception classes and a sanitized app call site")
+require("prefs.edit().putString(KEY_LAST_AGENT_FAILURE" in diagnostics
+        and "error.message" not in diagnostics and "error.toString()" not in diagnostics,
+        "Agent diagnostic must never persist exception messages, which may contain private data")
+require("diagnostics.recordAgentFailure(RuntimeDiagnostics.AgentFailureStage.VOICE, error, traceId)" in voice,
+        "Voice cloud failures must retain sanitized diagnostics")
+require("RuntimeDiagnostics.AgentFailureStage.TEXT, error" in main,
+        "Text cloud failures must retain sanitized diagnostics")
 require("file.writeText(report)" in diagnostics, "Diagnostics must test internal report storage")
 for forbidden in ["requestPermissions(", "createScreenCaptureIntent(", "startActivity(",
                   "engine.execute(", "accessToken", "session.subject", "Log."]:

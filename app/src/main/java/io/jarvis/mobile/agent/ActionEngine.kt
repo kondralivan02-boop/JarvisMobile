@@ -33,7 +33,11 @@ class ActionEngine(private val context: Context) {
 
     private val contactResolver by lazy { ContactResolver(context) }
 
-    fun execute(action: Action): Result<String> = runCatching {
+    fun execute(action: Action, cameraCaptureConfirmed: Boolean = false): Result<String> = runCatching {
+        // Observe again at dispatch time: the UI may have changed since planning.
+        if (!ActionSafetyPolicy.canDispatch(action, actionTargetDescriptor(action), cameraCaptureConfirmed)) {
+            throw SecurityException("Camera shutter requires separate confirmation")
+        }
         when (action) {
             is Action.OpenApp -> openApp(action.appName)
             Action.Home -> requireService().global(AccessibilityService.GLOBAL_ACTION_HOME)

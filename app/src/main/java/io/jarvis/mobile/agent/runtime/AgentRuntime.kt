@@ -13,7 +13,11 @@ import java.util.concurrent.atomic.AtomicReference
  * lifecycle, cancellation, and Android execution gates remain in the callers.
  */
 object AgentRuntime {
-    data class LocalOutcome(val result: Result<String>, val reply: String)
+    data class LocalOutcome(
+        val result: Result<String>,
+        val reply: String,
+        val evidence: io.jarvis.mobile.diagnostics.VoiceTaskTrace.Evidence
+    )
 
     private val state = AtomicReference(AgentState())
 
@@ -25,9 +29,13 @@ object AgentRuntime {
     fun confirm(
         orchestrator: AgentOrchestrator,
         action: Action,
-        allowAndroidActions: Boolean
+        allowAndroidActions: Boolean,
+        confirmationTicket: io.jarvis.mobile.agent.ConfirmationTicketGate.Ticket
     ): Result<String> {
-        val result = orchestrator.executeConfirmed(action, allowAndroidActions)
+        val result = orchestrator.executeConfirmed(
+            action, allowAndroidActions,
+            cameraCaptureConfirmed = confirmationTicket.cameraCaptureAuthorized
+        )
         publish(AgentEvent(AgentEvent.Kind.CONFIRM_ATTEMPTED, 0))
         return result
     }
@@ -40,15 +48,24 @@ object AgentRuntime {
         allowAndroidActions: Boolean,
         shouldContinue: () -> Boolean
     ): LocalOutcome {
+        // Check cancellation before dispatch, not only before publishing the result.
+        if (!shouldContinue()) {
+            val cancelled = Result.failure<String>(
+                java.util.concurrent.CancellationException("Local command cancelled before dispatch")
+            )
+            val verdict = CompletionVerifier.local(match.action, cancelled, match.successReply)
+            return LocalOutcome(cancelled, verdict.reply, verdict.evidence)
+        }
         val result = orchestrator.executeConfirmed(match.action, allowAndroidActions)
-        val reply = if (result.isSuccess) match.successReply else "Не удалось выполнить действие"
+        val verdict = CompletionVerifier.local(match.action, result, match.successReply)
+        val reply = verdict.reply
         if (shouldContinue()) {
             OpenAiCommandMetrics.record(requestCount = 0, rateLimited = false)
             store.append("user", command)
             store.append("assistant", reply)
             publish(AgentEvent(AgentEvent.Kind.LOCAL_RETURNED, 0))
         }
-        return LocalOutcome(result, reply)
+        return LocalOutcome(result, reply, verdict.evidence)
     }
 
     fun plan(

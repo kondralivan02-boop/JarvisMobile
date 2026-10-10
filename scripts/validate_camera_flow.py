@@ -35,6 +35,20 @@ def require(ok: bool, message: str) -> None:
 
 require("cameraCaptureAuthorized" in safety,
         "Camera capture policy must receive explicit user authorization")
+require('it == "фото" || it == "photo"' in safety
+        and 'normalized.split(" | ")' in safety,
+        "Standalone Фото/Photo accessibility button labels must require shutter confirmation")
+require('"unlabeled Russian photo button"' in (ROOT / "scripts/tests/CameraSafetyPolicyJvmTest.kt").read_text(encoding="utf-8")
+        and '"unlabeled English photo button"' in (ROOT / "scripts/tests/CameraSafetyPolicyJvmTest.kt").read_text(encoding="utf-8"),
+        "JVM regression tests must cover short camera button labels")
+require("captureDescriptor(action.text, targetDescriptor)" in safety
+        and "captureDescriptor(action.viewId, targetDescriptor)" in safety,
+        "Camera confirmation must inspect requested element identity AND accessibility description")
+require("isCameraCaptureTarget(captureDescriptor(action.text, targetDescriptor))" in safety
+        and "isCameraCaptureTarget(captureDescriptor(action.viewId, targetDescriptor))" in safety,
+        "Camera action classification must not trust only an externally observed descriptor")
+require('"shutter view ID with benign descriptor"' in (ROOT / "scripts/tests/CameraSafetyPolicyJvmTest.kt").read_text(encoding="utf-8"),
+        "Camera test suite must prevent descriptor-only bypass")
 require("isCameraCaptureTarget(label)" in safety,
         "Camera shutter/capture targets must have a dedicated safety gate")
 require('"Подтвердить съёмку фотографии"' in safety,
@@ -61,6 +75,30 @@ require(r'Regex("""\b(take|make|shoot)\s+(a\s+)?(photo|picture)\b""")' in orches
         "English explicit-photo regex must use Kotlin raw-string escapes correctly")
 require("tapWithContext(action)" in engine,
         "Tap execution must preserve target context")
+require("ActionSafetyPolicy.canDispatch(action, actionTargetDescriptor(action), cameraCaptureConfirmed)" in engine,
+        "Camera safety must re-evaluate the live target before Android dispatch")
+require('throw SecurityException("Camera shutter requires separate confirmation")' in engine,
+        "Unconfirmed shutter detected at dispatch must be blocked")
+require("cameraCaptureConfirmed: Boolean = false" in engine
+        and "cameraCaptureConfirmed: Boolean = false" in orchestrator,
+        "Unconfirmed planner actions must not inherit camera approval")
+require("engine.execute(action, cameraCaptureConfirmed)" in orchestrator,
+        "Confirmed dispatch must forward camera authorization explicitly")
+require("executeConfirmed(action, allowAndroidActions = allowAndroidActions)" in orchestrator,
+        "Ordinary planner actions must use the default unconfirmed camera policy")
+require("executeConfirmed(action, allowAndroidActions = allowAndroidActions, cameraCaptureConfirmed = true)" not in orchestrator,
+        "Planner must not silently grant camera shutter authorization")
+runtime_source = (ROOT / "app/src/main/java/io/jarvis/mobile/agent/runtime/AgentRuntime.kt").read_text()
+confirm_source = runtime_source[runtime_source.index("fun confirm("):runtime_source.index("fun executeLocal(")]
+local_source = runtime_source[runtime_source.index("fun executeLocal("):runtime_source.index("fun plan(")]
+require("cameraCaptureConfirmed = confirmationTicket.cameraCaptureAuthorized" in confirm_source,
+        "Confirmed execution must use the consumed ticket's shutter-specific privilege")
+require("cameraCaptureConfirmed = true" not in runtime_source,
+        "No confirmation path may grant blanket camera authorization")
+require("cameraCaptureConfirmed = confirmationTicket.cameraCaptureAuthorized" not in local_source,
+        "Local commands cannot inherit user-confirmed shutter privileges")
+require('"stale harmless target becoming shutter is blocked at dispatch"' in (ROOT / "scripts/tests/CameraSafetyPolicyJvmTest.kt").read_text(),
+        "JVM regression for a changed shutter target is missing")
 require("Tap OK | target=" in engine,
         "Tap results must expose the observed target descriptor")
 require("camera shutter" in client and "take-photo" in client,

@@ -1,6 +1,8 @@
 package io.jarvis.mobile.tests
 
 import io.jarvis.mobile.agent.AgentCommandCancellation
+import io.jarvis.mobile.agent.Action
+import io.jarvis.mobile.agent.ConfirmationTicketGate
 import io.jarvis.mobile.voice.VoiceStopPhrases
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -31,9 +33,13 @@ fun main() {
     }
 
     val initial = AgentCommandCancellation.snapshot()
+    val pending = requireNotNull(ConfirmationTicketGate.issue(Action.Home, initial))
     check(AgentCommandCancellation.isActive(initial))
     AgentCommandCancellation.cancel()
     check(!AgentCommandCancellation.isActive(initial))
+    check(!ConfirmationTicketGate.consume(pending, Action.Home)) {
+        "Voice stop must revoke the pending confirmation"
+    }
     val fresh = AgentCommandCancellation.snapshot()
     check(AgentCommandCancellation.isActive(fresh))
 

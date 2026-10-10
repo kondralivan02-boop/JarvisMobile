@@ -2,6 +2,7 @@ package io.jarvis.mobile
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -29,8 +30,10 @@ import io.jarvis.mobile.agent.Action
 import io.jarvis.mobile.agent.ActionEngine
 import io.jarvis.mobile.agent.AgentOrchestrator
 import io.jarvis.mobile.agent.runtime.AgentRuntime
+import io.jarvis.mobile.agent.runtime.CompletionVerifier
 import io.jarvis.mobile.agent.AgentExecutionGate
 import io.jarvis.mobile.agent.AgentCommandCancellation
+import io.jarvis.mobile.agent.ConfirmationTicketGate
 import io.jarvis.mobile.diagnostics.RuntimeDiagnostics
 import io.jarvis.mobile.files.AttachmentReader
 import io.jarvis.mobile.openai.OpenAiAuthManager
@@ -39,6 +42,7 @@ import io.jarvis.mobile.openai.OpenAiSession
 import io.jarvis.mobile.openai.ModelPreference
 import io.jarvis.mobile.security.OwnerGate
 import io.jarvis.mobile.storage.ConversationStore
+import io.jarvis.mobile.storage.ConversationUpdateGate
 import io.jarvis.mobile.voice.VoiceController
 import io.jarvis.mobile.voice.VoiceForegroundService
 import io.jarvis.mobile.voice.VoiceStopPhrases
@@ -67,6 +71,7 @@ class MainActivity : Activity() {
     private var selectedModel: String? = null
     private var modelOptions: List<Pair<String, String>> = emptyList()
     private var pendingConfirmation: Action? = null
+    private var pendingConfirmationTicket: ConfirmationTicketGate.Ticket? = null
     @Volatile
     private var pendingAttachment: AttachmentReader.Attachment? = null
     private val attachmentGeneration =
@@ -100,6 +105,29 @@ class MainActivity : Activity() {
             loadModels(it)
         }
         restoreConversationPreview()
+        offerConversationAfterUpdate()
+    }
+
+    private fun offerConversationAfterUpdate() {
+        val prefs = getSharedPreferences("jarvis_build_acknowledgement", MODE_PRIVATE)
+        val gate = ConversationUpdateGate(
+            readBuild = { prefs.getString("build", null) },
+            writeBuild = { prefs.edit().putString("build", it).apply() }
+        )
+        val build = BuildConfig.BUILD_REF + ":" + BuildConfig.VERSION_CODE
+        if (!gate.onLaunch(build, conversationStore.load(1).isNotEmpty())) return
+        AlertDialog.Builder(this)
+            .setMessage("Жарвис обновлён. Начать новый чат или сохранить предыдущую переписку?")
+            .setPositiveButton("Очистить чат") { _, _ ->
+                gate.respond(ConversationUpdateGate.Choice.CLEAR) { newConversation() }
+            }
+            .setNegativeButton("Сохранить переписку") { _, _ ->
+                gate.respond(ConversationUpdateGate.Choice.KEEP) { newConversation() }
+            }
+            .setOnCancelListener {
+                gate.respond(ConversationUpdateGate.Choice.DISMISS) { newConversation() }
+            }
+            .show()
     }
 
     private fun updateRuntimeInfo() {
@@ -456,7 +484,12 @@ class MainActivity : Activity() {
     private fun newConversation() {
         commandGeneration.incrementAndGet()
         attachmentGeneration.incrementAndGet()
+        // Revoke cross-channel approvals and in-flight results from the old chat.
+        // This also prevents a slow voice worker from minting a late ticket.
+        AgentCommandCancellation.cancel()
         conversationStore.clear()
+        ConfirmationTicketGate.discard(pendingConfirmationTicket)
+        pendingConfirmationTicket = null
         pendingConfirmation = null
         pendingAttachment = null
         attachmentStatus.visibility = View.GONE
@@ -825,6 +858,8 @@ class MainActivity : Activity() {
         if (attachment == null && VoiceStopPhrases.matches(command)) {
             AgentCommandCancellation.cancel()
             commandGeneration.incrementAndGet()
+            ConfirmationTicketGate.discard(pendingConfirmationTicket)
+            pendingConfirmationTicket = null
             pendingConfirmation = null
             if (VoiceForegroundService.serviceRunning) {
                 startService(
@@ -875,9 +910,20 @@ class MainActivity : Activity() {
                 return
             }
 
+            val confirmationTicket = pendingConfirmationTicket
+            if (confirmationTicket == null || !ConfirmationTicketGate.consume(confirmationTicket, pending)) {
+                ConfirmationTicketGate.discard(pendingConfirmationTicket)
+                pendingConfirmationTicket = null
+                pendingConfirmation = null
+                AgentExecutionGate.release()
+                append("SYSTEM: Подтверждение устарело или отменено. Повтори запрос.")
+                return
+            }
+            pendingConfirmationTicket = null
             pendingConfirmation = null
             val generation = commandGeneration.incrementAndGet()
-            val cancellationEpoch = AgentCommandCancellation.snapshot()
+            // Keep the accepted action bound to its issuing command, even if STOP races.
+            val cancellationEpoch = confirmationTicket.cancellationEpoch
             val commandIsActive = {
                 commandGeneration.get() == generation &&
                     AgentCommandCancellation.isActive(cancellationEpoch)
@@ -887,36 +933,30 @@ class MainActivity : Activity() {
                     if (!commandIsActive()) {
                         return@Thread
                     }
-                    AgentRuntime.confirm(
+                    val execution = AgentRuntime.confirm(
                         orchestrator = orchestrator,
                         action = pending,
-                        allowAndroidActions = ownerGate.canExecuteAndroidActions(s)
+                        allowAndroidActions = ownerGate.canExecuteAndroidActions(s),
+                        confirmationTicket = confirmationTicket
                     )
-                        .onSuccess { result ->
-                            if (!commandIsActive()) {
-                                return@onSuccess
-                            }
-                            runOnUiThread {
-                                if (!commandIsActive()) return@runOnUiThread
-                                append("ACTION: " + result)
-                                voice.speak("Подтверждено")
-                            }
-                        }
-                        .onFailure { error ->
-                            if (!commandIsActive()) {
-                                return@onFailure
-                            }
-                            runOnUiThread {
-                                if (!commandIsActive()) return@runOnUiThread
+                    val verdict = CompletionVerifier.local(
+                        pending, execution, "Действие выполнено и подтверждено."
+                    )
+                    if (!commandIsActive()) {
+                        return@Thread
+                    }
+                    runOnUiThread {
+                        if (!commandIsActive()) return@runOnUiThread
+                        execution
+                            .onSuccess { result -> append("ACTION: " + result) }
+                            .onFailure { error ->
                                 append(
                                     "ACTION ERROR: " +
                                         (error.message ?: "unknown")
                                 )
-                                voice.speak(
-                                    "Не удалось выполнить подтвержденное действие"
-                                )
                             }
-                        }
+                        voice.speak(verdict.reply)
+                    }
                 } finally {
                     AgentExecutionGate.release()
                 }
@@ -928,6 +968,8 @@ class MainActivity : Activity() {
             pending != null &&
             normalized in CANCEL_WORDS
         ) {
+            ConfirmationTicketGate.discard(pendingConfirmationTicket)
+            pendingConfirmationTicket = null
             pendingConfirmation = null
             append("SYSTEM: Действие отменено")
             voice.speak("Отменено")
@@ -935,6 +977,8 @@ class MainActivity : Activity() {
         }
 
         if (pending != null) {
+            ConfirmationTicketGate.discard(pendingConfirmationTicket)
+            pendingConfirmationTicket = null
             pendingConfirmation = null
             append(
                 "SYSTEM: Предыдущее ожидавшее " +
@@ -943,6 +987,9 @@ class MainActivity : Activity() {
             )
         }
 
+        // Any new user command supersedes a pending confirmation in either
+        // channel, including one held by the foreground voice service.
+        ConfirmationTicketGate.invalidateAll()
         val localMatch = AgentRuntime.matchLocal(command, attachment != null)
 
         if (localMatch != null) {
@@ -1100,8 +1147,14 @@ class MainActivity : Activity() {
                             )
                         }
 
-                        pendingConfirmation =
-                            outcome.pendingConfirmation
+                        ConfirmationTicketGate.discard(pendingConfirmationTicket)
+                        pendingConfirmationTicket = outcome.pendingConfirmation
+                            ?.let { ConfirmationTicketGate.issue(it, cancellationEpoch, outcome.confirmationText) }
+                        if (outcome.pendingConfirmation != null && pendingConfirmationTicket == null) {
+                            pendingConfirmation = null
+                            return@runOnUiThread
+                        }
+                        pendingConfirmation = outcome.pendingConfirmation
 
                         val confirmation =
                             outcome.confirmationText
@@ -1146,6 +1199,11 @@ class MainActivity : Activity() {
                 .onFailure { error ->
                     if (!commandIsActive()) {
                         return@onFailure
+                    }
+                    runCatching {
+                        RuntimeDiagnostics(this).recordAgentFailure(
+                            RuntimeDiagnostics.AgentFailureStage.TEXT, error
+                        )
                     }
                     runOnUiThread {
                         if (!commandIsActive()) return@runOnUiThread

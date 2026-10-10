@@ -288,8 +288,9 @@ require(
 )
 
 require(
-    'targetDescriptor.ifBlank { action.text }' in policy
-    and 'targetDescriptor.ifBlank { action.viewId }' in policy,
+    'captureDescriptor(action.text, targetDescriptor)' in policy
+    and 'captureDescriptor(action.viewId, targetDescriptor)' in policy
+    and 'if (observed.isBlank()) identifier else "$identifier | $observed"' in policy,
     "Semantic click confirmation must evaluate observed target context",
 )
 require(
