@@ -22,6 +22,15 @@ controller = read("app/src/main/java/io/jarvis/mobile/voice/VoiceController.kt")
 main = read("app/src/main/java/io/jarvis/mobile/MainActivity.kt")
 
 require("class RuntimeDiagnostics" in diagnostics, "RuntimeDiagnostics must exist")
+manifest = read("app/src/main/AndroidManifest.xml")
+require("android.permission.ACCESS_NETWORK_STATE" in manifest,
+        "Network snapshot must use existing ACCESS_NETWORK_STATE permission")
+require('"Network snapshot"' in diagnostics and "ConnectivityManager" in diagnostics
+        and "getNetworkCapabilities(" in diagnostics and "NET_CAPABILITY_VALIDATED" in diagnostics,
+        "Self-test must show passive default-network capability snapshot")
+require("bindProcessToNetwork(" not in diagnostics and "requestNetwork(" not in diagnostics
+        and "openConnection(" not in diagnostics,
+        "Passive network self-test must never alter routing or make HTTP requests")
 for token in ["PASS", "FAIL", "BLOCKED", "NOT_CONFIGURED"]:
     require(token in diagnostics, f"Diagnostics must support {token}")
 for token in ["RECORD_AUDIO", "JarvisAccessibilityService", "JarvisNotificationListenerService", "ScreenCaptureService", "ENROLLMENT_ONLY", "OpenAI"]:
