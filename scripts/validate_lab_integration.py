@@ -78,4 +78,16 @@ require('if command -v kotlinc' in build_script and
         'SKIP: host Kotlin/JVM regression suites' in build_script,
         "Host Kotlin suite omission must be visible, never silently reported PASS")
 
+# VoiceStopPhrases now reuses the strict wake parser. A standalone JVM
+# cancellation compile must include both production sources, not just the stop
+# matcher. This catches a regression before Gradle is attempted.
+voice_cancellation_script = (
+    Path(__file__).resolve().parents[1] / "scripts/test_voice_cancellation.py"
+).read_text(encoding="utf-8")
+require(
+    voice_cancellation_script.count('voice/VoiceWakePhrase.kt') == 1
+    and voice_cancellation_script.count('voice/VoiceStopPhrases.kt') == 1,
+    "Voice cancellation JVM compiler must include wake and stop parser sources",
+)
+
 print("LAB CROSS-PR INTEGRATION CONTRACT: PASS (static source checks only)")
