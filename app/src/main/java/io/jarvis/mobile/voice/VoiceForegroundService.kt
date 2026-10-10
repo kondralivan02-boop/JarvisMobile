@@ -491,7 +491,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         }
 
         if (pending != null) {
-            val replacementCommand = stripWakePhrase(raw)
+            val replacementCommand = VoiceWakePhrase.commandAfterWake(raw)
             if (replacementCommand == null) {
                 VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.WAKE_MISSING)
                 scheduleListen(350L)
@@ -515,7 +515,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             return
         }
 
-        val command = stripWakePhrase(raw) ?: run {
+        val command = VoiceWakePhrase.commandAfterWake(raw) ?: run {
             VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.WAKE_MISSING)
             scheduleListen(350L)
             return
@@ -534,20 +534,6 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         executeCommand(command)
     }
 
-    private fun stripWakePhrase(text: String): String? {
-        val lower = text.lowercase(Locale.ROOT)
-        val indexRu = lower.indexOf("джарвис")
-        val indexEn = lower.indexOf("jarvis")
-        val index = listOf(indexRu, indexEn)
-            .filter { it >= 0 }
-            .minOrNull()
-            ?: return null
-
-        val wakeLength = if (index == indexRu && indexRu >= 0) "джарвис".length else "jarvis".length
-        return text
-            .substring((index + wakeLength).coerceAtMost(text.length))
-            .trim(' ', ',', '.', ':', ';', '-', '!')
-    }
 
     private fun interruptActiveCommand() {
         commandWorker?.let { worker ->
