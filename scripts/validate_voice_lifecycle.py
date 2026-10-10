@@ -43,6 +43,13 @@ for name, sink in [('VoiceController', 'onText(text)'),
             f'{name}: consume recognition session before handling final')
     require('consecutiveNoMatch = 0' in final, f'{name}: successful final resets NO_MATCH streak')
     require('diagnostics.recordVoiceError(error)' in error, f'{name}: preserve all error telemetry')
+    # Late Android SpeechRecognizer callbacks after cancel/destroy must not
+    # inflate NO_MATCH totals or emit trace events for stopped sessions.
+    stale_guard = error.find('if (!recognitionActive ||')
+    deactivated = error.find('recognitionActive = false')
+    recorded = error.find('diagnostics.recordVoiceError(error)')
+    require(0 <= stale_guard < deactivated < recorded,
+            f'{name}: stale callback must be ignored before error telemetry')
     require('SpeechRecognizer.ERROR_NO_MATCH' in error and 'consecutiveNoMatch' in error,
             f'{name}: handle NO_MATCH separately')
     for delay in ('750L', '1_500L', '2_500L'):
