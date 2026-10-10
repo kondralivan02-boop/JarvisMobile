@@ -10,6 +10,7 @@ trap 'rm -rf "$tmp"' EXIT
 
 kotlinc \
   "$repo_root/app/src/main/java/io/jarvis/mobile/voice/VoiceWakePhrase.kt" \
+  "$repo_root/app/src/main/java/io/jarvis/mobile/voice/VoiceStopPhrases.kt" \
   "$repo_root/tests/kotlin/VoiceWakePhraseTest.kt" \
   -include-runtime -d "$tmp/voice-wake-tests.jar"
 java -jar "$tmp/voice-wake-tests.jar"
