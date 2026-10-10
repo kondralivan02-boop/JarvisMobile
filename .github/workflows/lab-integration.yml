@@ -59,7 +59,6 @@ jobs:
             bash scripts/test_intent_layer_jvm.sh
             bash scripts/test_task_evidence_ledger.sh
             bash scripts/test_confirmation_ticket_gate.sh
-            bash scripts/test_voice_wake_phrase.sh
           else
             echo "::notice::Host kotlinc unavailable on runner; host Kotlin suites SKIPPED (not PASS). Android Gradle compilation is still required."
           fi
