@@ -213,9 +213,9 @@ require(
 )
 # A post-wake command window must be measured by elapsed time, not wall clock:
 # NTP/manual time changes must not extend the window or expire it prematurely.
-window_checks = re.findall(r'SystemClock\\.elapsedRealtime\\(\\)\\s*<=\\s*commandDeadlineMs', service)
+window_checks = re.findall(r'SystemClock\.elapsedRealtime\(\)\s*<=\s*commandDeadlineMs', service)
 window_sets = re.findall(
-    r'commandDeadlineMs\\s*=\\s*SystemClock\\.elapsedRealtime\\(\\)\\s*\\+\\s*COMMAND_WINDOW_MS',
+    r'commandDeadlineMs\s*=\s*SystemClock\.elapsedRealtime\(\)\s*\+\s*COMMAND_WINDOW_MS',
     service,
 )
 require(
