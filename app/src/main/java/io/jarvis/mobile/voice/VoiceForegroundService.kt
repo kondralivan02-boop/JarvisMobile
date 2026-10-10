@@ -231,12 +231,14 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     }
 
     override fun onError(error: Int) {
-        diagnostics.recordVoiceError(error)
-        VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.STT_ERROR, code = error)
+        // A cancelled recognizer can deliver a late callback: do not count
+        // it as a new recognition error or a new task event.
         if (!recognitionActive || !running) {
             return
         }
         recognitionActive = false
+        diagnostics.recordVoiceError(error)
+        VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.STT_ERROR, code = error)
         if (error == SpeechRecognizer.ERROR_TOO_MANY_REQUESTS) {
             recognitionCooldownUntilMs = SystemClock.elapsedRealtime() + 5_000L
         }
