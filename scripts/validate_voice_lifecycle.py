@@ -62,10 +62,20 @@ for name, sink in [('VoiceController', 'onText(text)'),
     init = method(source, 'onInit')
     require('pendingSpeech' in init and 'speak(' in init,
             f'{name}: drain pending speech after successful TTS initialization')
+    # TTS.onInit is asynchronous: it must not touch a disposed TTS engine.
+    expected_guard = 'if (destroyed) return' if name == 'VoiceController' else 'if (shuttingDown) return'
+    require(expected_guard in init and 0 <= init.find(expected_guard) < init.find('tts.language'),
+            f'{name}: late TTS init must return before accessing shut-down engine')
     require('Looper.myLooper() != Looper.getMainLooper()' in source and
             'mainHandler.post' in source,
             f'{name}: serialize TTS and recognizer lifecycle work on the main thread')
 
+service_source = (root / 'app/src/main/java/io/jarvis/mobile/voice/VoiceForegroundService.kt').read_text()
+voice_stop = service_source[service_source.find('ACTION_STOP -> {'):service_source.find('ACTION_START -> {')]
+voice_destroy = service_source[service_source.find('override fun onDestroy()'):service_source.find('override fun onInit(')]
+require('shuttingDown = true' in voice_stop and 'shuttingDown = true' in voice_destroy
+        and voice_destroy.find('shuttingDown = true') < voice_destroy.find('tts.shutdown()'),
+        'Voice service STOP/destroy must flag shutdown before late TTS callbacks')
 main = (root / 'app/src/main/java/io/jarvis/mobile/MainActivity.kt').read_text()
 service = (root / 'app/src/main/java/io/jarvis/mobile/voice/VoiceForegroundService.kt').read_text()
 require('append("VOICE: $status")' not in main, 'Voice status must not append conversation messages')
