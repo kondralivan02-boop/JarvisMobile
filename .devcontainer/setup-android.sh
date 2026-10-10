@@ -40,6 +40,21 @@ export PATH="$SDK_ROOT/cmdline-tools/latest/bin:$SDK_ROOT/platform-tools:$PATH"
 yes | sdkmanager --licenses >/dev/null || true
 sdkmanager   "platforms;android-37.0"   "build-tools;36.0.0"   "platform-tools"
 
+# sdkmanager may finish without installing every requested package.
+# Validate the files Gradle, signing verification and device tools need.
+if [[ ! -f "$SDK_ROOT/platforms/android-37.0/android.jar" ]]; then
+  echo "Android SDK incomplete: platforms;android-37.0 (android.jar missing)" >&2
+  exit 1
+fi
+if [[ ! -x "$SDK_ROOT/build-tools/36.0.0/apksigner" ]]; then
+  echo "Android SDK incomplete: build-tools;36.0.0 (apksigner missing)" >&2
+  exit 1
+fi
+if [[ ! -x "$SDK_ROOT/platform-tools/adb" ]]; then
+  echo "Android SDK incomplete: platform-tools (adb missing)" >&2
+  exit 1
+fi
+
 echo
 echo "Android SDK ready: $SDK_ROOT"
 echo "Bootstrap build:"
