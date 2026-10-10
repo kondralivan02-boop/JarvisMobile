@@ -24,6 +24,8 @@ import java.util.Locale;
 /** Single-action memory-pressure diagnostic; never claims to kill other apps. */
 public final class MainActivity extends Activity {
     private TextView status;
+    private android.widget.Spinner scenario;
+    private final java.util.concurrent.ExecutorService io = java.util.concurrent.Executors.newSingleThreadExecutor();
     private Snapshot before;
     private boolean awaitingReturn;
     private long beforeElapsed;
@@ -77,14 +79,16 @@ public final class MainActivity extends Activity {
     private Snapshot capture() {
         ActivityManager manager = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
         ActivityManager.MemoryInfo info = new ActivityManager.MemoryInfo();
-        manager.getMemoryInfo(info);
+        info.availMem=info.totalMem=info.threshold=-1;
+        try { if(manager!=null) manager.getMemoryInfo(info); } catch(RuntimeException ignored) {}
         PowerManager power = (PowerManager) getSystemService(POWER_SERVICE);
-        int thermal = android.os.Build.VERSION.SDK_INT >= 29 && power != null
-                ? power.getCurrentThermalStatus() : -1;
+        int thermal = -1;
+        try { if(android.os.Build.VERSION.SDK_INT>=29 && power!=null)thermal=power.getCurrentThermalStatus(); } catch(RuntimeException ignored) {}
         return new Snapshot(info, thermal);
     }
 
     private static String mib(long bytes) {
+        if(bytes<0)return "НЕДОСТУПНО";
         return String.format(Locale.getDefault(), "%.0f МиБ", bytes / 1048576.0);
     }
 
@@ -110,12 +114,22 @@ public final class MainActivity extends Activity {
         status.setTextSize(17);
         status.setTextColor(Color.DKGRAY);
         status.setGravity(Gravity.CENTER);
-        layout.addView(status, new LinearLayout.LayoutParams(-1, 0, 1));
+        android.widget.ScrollView scroll=new android.widget.ScrollView(this);
+        scroll.addView(status); layout.addView(scroll, new LinearLayout.LayoutParams(-1,0,1));
         Button button = new Button(this);
-        button.setText("ОПТИМИЗИРОВАТЬ");
+        button.setText("Открыть настройки приложений");
         layout.addView(button, new LinearLayout.LayoutParams(-1, -2));
+        scenario = new android.widget.Spinner(this);
+        scenario.setAdapter(new android.widget.ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item,
+            new String[]{"Обычный разговор ChatGPT", "AI-агент: инструменты и репозитории"}));
+        layout.addView(scenario);
+        Button diagnose = new Button(this); diagnose.setText("Диагностика 90 секунд"); layout.addView(diagnose);
+        diagnose.setOnClickListener(v -> beginSession());
+        Button stop = new Button(this); stop.setText("Остановить диагностику"); layout.addView(stop);
+        stop.setOnClickListener(v -> { try { startService(new Intent(this, DiagnosticService.class).setAction("stop")); }
+            catch(RuntimeException e){render(capture(), "Остановка недоступна: "+e.getClass().getSimpleName());} });
         Button export = new Button(this);
-        export.setText("ПОДЕЛИТЬСЯ ЖУРНАЛОМ");
+        export.setText("Сохранить CSV (затем можно поделиться файлом)");
         layout.addView(export, new LinearLayout.LayoutParams(-1, -2));
         export.setOnClickListener(v -> shareLog());
         button.setOnClickListener(v -> {
@@ -137,16 +151,7 @@ public final class MainActivity extends Activity {
             }
         });
         // A bounded foreground session continues while the user opens ChatGPT.
-        button.setOnLongClickListener(v -> {
-            try {
-                startForegroundService(new Intent(this, DiagnosticService.class));
-                render(capture(), "Запущен 90-секундный сеанс. Открой ChatGPT и воспроизведи лаги. " +
-                        "После окончания вернись сюда. Это замеры системы, не самого ChatGPT.");
-            } catch (RuntimeException e) {
-                render(capture(), "Не удалось запустить диагностику: " + e.getClass().getSimpleName());
-            }
-            return true;
-        });
+        button.setOnLongClickListener(v -> { beginSession(); return true; });
         setContentView(layout);
         render(capture(), null);
     }
@@ -156,7 +161,7 @@ public final class MainActivity extends Activity {
         if (status == null) return;
         Snapshot now = capture();
         appendLog("resume", now);
-        if (awaitingReturn && before != null) {
+        if (awaitingReturn && before != null && before.available>=0 && now.available>=0) {
             long delta = now.available - before.available;
             String sign = delta > 0 ? "+" : delta < 0 ? "−" : "";
             render(now, "Изменение доступной RAM: " + sign + mib(Math.abs(delta)) +
@@ -178,6 +183,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         handler.removeCallbacks(tick);
+        io.shutdown();
         super.onDestroy();
     }
 
@@ -209,57 +215,60 @@ public final class MainActivity extends Activity {
     }
 
     private void appendLog(String phase, Snapshot s) {
-        try (FileOutputStream stream = openFileOutput(LOG_FILE, MODE_APPEND)) {
-            String row = System.currentTimeMillis() + "," + phase + "," +
-                    s.available + "," + s.total + "," + s.threshold + "," +
-                    s.low + "," + s.thermal + ",\n";
-            stream.write(row.getBytes(StandardCharsets.UTF_8));
-        } catch (IOException e) {
-            android.util.Log.e("A52Optimizer", "Activity log write failed", e);
-        }
+        io.execute(() -> {
+            try(FileOutputStream stream=openFileOutput(LOG_FILE,MODE_APPEND)){
+                String row=System.currentTimeMillis()+","+phase+","+s.available+","+s.total+","+s.threshold+","+s.low+","+s.thermal+",\n";
+                stream.write(row.getBytes(StandardCharsets.UTF_8));
+            }catch(IOException e){android.util.Log.e("A52Optimizer","Activity log write failed",e);}
+        });
+    }
+
+
+    private void beginSession() {
+        try {
+            startForegroundService(new Intent(this, DiagnosticService.class).putExtra("scenario", scenario.getSelectedItemPosition()==1?"agent":"chat"));
+            render(capture(), "Сеанс запущен. Открой ChatGPT; вернись через 90 секунд.");
+        } catch(RuntimeException e){render(capture(), "Запуск недоступен: "+e.getClass().getSimpleName());}
     }
 
     private void shareLog() {
-        try {
-            ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-            try (FileInputStream input = openFileInput(LOG_FILE)) {
-                byte[] chunk = new byte[8192];
-                int read;
-                while ((read = input.read(chunk)) != -1) {
-                    if (buffer.size() + read > 2_000_000) {
-                        render(capture(), "Журнал больше 2 МБ. Экспорт остановлен, данные сохранены.");
-                        return;
-                    }
-                    buffer.write(chunk, 0, read);
-                }
-            }
-            if (buffer.size() == 0) {
-                render(capture(), "Журнал пуст. Сначала запусти диагностику.");
-                return;
-            }
-            Intent share = new Intent(Intent.ACTION_SEND);
-            share.setType("text/plain");
-            share.putExtra(Intent.EXTRA_SUBJECT, "A52 Optimizer diagnostics");
-            share.putExtra(Intent.EXTRA_TEXT, "time_ms,phase,available_bytes,total_bytes,threshold_bytes,low_memory,thermal_status,timer_lateness_ms\n" +
-                    new String(buffer.toByteArray(), StandardCharsets.UTF_8));
-            startActivity(Intent.createChooser(share, "Поделиться диагностикой"));
-        } catch (Exception e) {
-            render(capture(), "Журнал пока недоступен.");
-        }
+        try { startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("text/csv")
+            .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"A52Optimizer.csv"),52); }
+        catch(RuntimeException e){render(capture(), "Сохранение недоступно: "+e.getClass().getSimpleName());}
+    }
+    @Override protected void onActivityResult(int request,int result,Intent data){
+        super.onActivityResult(request,result,data);
+        if(request!=52||result!=RESULT_OK||data==null||data.getData()==null)return;
+        final android.net.Uri uri=data.getData();
+        io.execute(() -> {
+            String message;
+            try(java.io.InputStream input=openFileInput("measurements_v2.csv");
+                java.io.OutputStream output=getContentResolver().openOutputStream(uri,"w")){
+                if(output==null)throw new IOException("destination unavailable");
+                synchronized(DiagnosticService.LOG_LOCK){byte[] buffer=new byte[8192];int n;
+                    while((n=input.read(buffer))!=-1)output.write(buffer,0,n);}
+                message="CSV сохранён. Поделись им через файловый менеджер.";
+            }catch(IOException|RuntimeException e){message="Экспорт не завершён: "+e.getClass().getSimpleName();}
+            final String text=message; runOnUiThread(() -> {if(!isDestroyed())render(capture(),text);});
+        });
     }
 
     private void render(Snapshot s, String result) {
-        String body = "A52 Optimizer · 0.6.1\n\nДоступно RAM: " + mib(s.available) +
+        String body = "A52 Optimizer · 0.6.5\n\nДоступно RAM: " + mib(s.available) +
                 "\nВсего RAM: " + mib(s.total) +
                 "\nПорог нехватки: " + mib(s.threshold) +
-                "\nСистемный сигнал нехватки: " + (s.low ? "ДА" : "НЕТ") +
+                "\nСистемный сигнал нехватки: " + (s.available<0?"НЕДОСТУПНО":s.low ? "ДА" : "НЕТ") +
                 "\nТепловой статус Android: " + thermalLabel(s.thermal) +
                 "\n\nКнопка открывает список приложений. " +
-                "Останови ненужные приложения в их настройках, затем вернись сюда. " +
-                "ChatGPT лучше не останавливать во время работы. " +
+                "Автоматическая очистка и остановка приложений не выполняются. " +
+                "Не останавливай ChatGPT, VPN, клавиатуру и системные приложения. " +
                 "RAM Plus не равен физической RAM. " +
-                "Долгое нажатие кнопки: 90 секунд фоновых измерений. Кнопка ниже отправляет журнал. " +
+                "Выбери сценарий и запусти 90 секунд диагностики. " +
                 "Открой ChatGPT после запуска теста. Измеряются системные показатели, не FPS ChatGPT.";
+        android.content.SharedPreferences saved=getSharedPreferences("diagnostic",0);
+        body += "\nСлужба: "+(saved.getBoolean("active",false)?"измерение":"не активна")+
+            "\nПоследний результат: "+saved.getString("result","нет")+"; замеров: "+saved.getInt("samples",0)+
+            "\nОшибка журнала: "+saved.getString("error","нет");
         if (result != null) body += "\n\n" + result;
         status.setText(body);
     }
