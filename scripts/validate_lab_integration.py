@@ -84,9 +84,14 @@ require('if command -v kotlinc' in build_script and
 voice_cancellation_script = (
     Path(__file__).resolve().parents[1] / "scripts/test_voice_cancellation.py"
 ).read_text(encoding="utf-8")
+source_list_start = voice_cancellation_script.find("sources = [")
+source_list_end = voice_cancellation_script.find("]\nwith tempfile.TemporaryDirectory", source_list_start)
+require(source_list_start >= 0 and source_list_end > source_list_start,
+        "Voice cancellation JVM compiler source list must exist")
+voice_compiler_sources = voice_cancellation_script[source_list_start:source_list_end]
 require(
-    voice_cancellation_script.count('voice/VoiceWakePhrase.kt') == 1
-    and voice_cancellation_script.count('voice/VoiceStopPhrases.kt') == 1,
+    voice_compiler_sources.count('voice/VoiceWakePhrase.kt') == 1
+    and voice_compiler_sources.count('voice/VoiceStopPhrases.kt') == 1,
     "Voice cancellation JVM compiler must include wake and stop parser sources",
 )
 
