@@ -54,14 +54,24 @@ fun main() {
         "Стоп, Джарвис",
         "Джарвис, стоп",
         "отмена",
-        "cancel"
+        "cancel",
+        "Эй, Джарвис, отмена",
+        "Привет, Джарвис, стоп",
+        "hey Jarvis, cancel",
+        "hello, jarvis. stop",
+        "Эй, Джарвис, прекрати"
     )
     val stopRejected = listOf(
         "я сказал отмена",
         "Джарвис, скажи слово стоп",
         "слово стоп произнесено",
         "отмените",
-        "джарвис, стоп музыка"
+        "джарвис, стоп музыка",
+        "эй джарвис стоп музыку",
+        "я сказал эй джарвис отмена",
+        "hey jarvis cancel my alarm",
+        "«Эй, Джарвис, отмена»",
+        "superjarvis stop"
     )
     stopAccepted.forEach { utterance ->
         check(VoiceStopPhrases.matches(utterance)) {
