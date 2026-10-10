@@ -213,6 +213,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     }
 
     override fun onReadyForSpeech(params: android.os.Bundle?) {
+        if (!running || !recognitionActive) return
         updateNotification(
             if (processing.get()) "Слушаю «Стоп, Джарвис»"
             else "Слушаю wake-phrase «Джарвис»"
@@ -220,6 +221,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     }
 
     override fun onBeginningOfSpeech() {
+        if (!running || !recognitionActive) return
         updateNotification("Слышу речь…")
     }
 
@@ -227,6 +229,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     override fun onBufferReceived(buffer: ByteArray?) = Unit
 
     override fun onEndOfSpeech() {
+        if (!running || !recognitionActive) return
         updateNotification("Распознаю…")
     }
 
@@ -963,6 +966,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     }
 
     private fun updateNotification(status: String) {
+        // Android may deliver callbacks after STOP; never repost a stopped service notification.
+        if (!running) return
         val manager = getSystemService(NotificationManager::class.java)
         manager.notify(NOTIFICATION_ID, buildNotification(status))
     }
