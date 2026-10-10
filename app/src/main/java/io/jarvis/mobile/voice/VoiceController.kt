@@ -88,6 +88,8 @@ class VoiceController(
     }
 
     override fun onInit(status: Int) {
+        // Initialization can finish after Activity teardown. Never touch a shut-down TTS.
+        if (destroyed) return
         if (status == TextToSpeech.SUCCESS) {
             ttsReady = true
             tts.language = Locale("ru", "RU")
