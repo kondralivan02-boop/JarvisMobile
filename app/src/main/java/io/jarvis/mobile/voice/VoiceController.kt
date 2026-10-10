@@ -106,9 +106,10 @@ class VoiceController(
         if (recognitionActive && !destroyed) onStatus("Обрабатываю…")
     }
     override fun onError(error: Int) {
-        diagnostics.recordVoiceError(error)
+        // Android may deliver an error callback after cancel/destroy.
         if (!recognitionActive || destroyed) return
         recognitionActive = false
+        diagnostics.recordVoiceError(error)
         if (error == SpeechRecognizer.ERROR_NO_MATCH) {
             // One-shot dictation must not retry forever when no speech is detected.
             // Three bounded retries are allowed; the fourth NO_MATCH ends the attempt.
