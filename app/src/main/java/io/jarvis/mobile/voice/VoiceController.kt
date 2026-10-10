@@ -27,7 +27,7 @@ class VoiceController(
     private val retryListening = Runnable { startRecognition() }
     private var recognitionActive = false
     private var consecutiveNoMatch = 0
-    private var destroyed = false
+    @Volatile private var destroyed = false
     private var ttsReady = false
     private var pendingSpeech: String? = null
 
