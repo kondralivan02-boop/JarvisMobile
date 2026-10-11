@@ -35,3 +35,9 @@ Two notification actions: «Отметить лаг» writes `user_lag_mark` int
 New `measurements_v3.csv` has 15 columns. Streaming export combines preserved `measurements.csv`, `measurements_v2.csv`, `measurements_v3.csv`. Headers map by name; headerless legacy layouts of 8/10/13/15 columns are treated as prefixes of the documented schema. Missing CPU/heap/session/monotonic data stay blank; UTC may be derived from existing epoch time. Unknown columns/malformed rows cause an explicit export error, not silent data loss. Original logs are never modified. CSV test fixtures cover 10/13/15 and older 8-column rows.
 
 90 seconds is the monotonic scheduling deadline, not a hard real-time guarantee: Android deep sleep, process termination and scheduling/I/O delays can defer callback execution. No wake lock or root is added. Test shortService, permission deny/allow, rapid start/stop/restart, marks at the deadline, screen off and CSV export on a real Samsung before claiming device verification.
+
+## Анализ отметок (следующий этап, исходный код)
+
+При возвращении в приложение автоматически сопоставляются события `user_lag_mark` из локального `measurements_v3.csv` с ближайшими измерениями той же сессии в окне ±10 секунд. В интерфейсе также есть кнопка «Анализ отметок зависания» для повторного просмотра. Показываются RAM и задержки таймера до/после, минимальная RAM и максимальная задержка в окне, признаки системного давления на память и умеренного нагрева. Анализ читает журнал, ничего не изменяет и не требует новых разрешений.
+
+Событие фиксирует время обработки нажатия, не момент начала зависания. CPU/heap и таймер относятся к A52 Optimizer, а не ChatGPT. Отсутствие аномалий не доказывает отсутствие зависаний ChatGPT. JVM-тесты анализа выполняются `bash tests/run_lag_test.sh`; Android-сборка и проверка на устройстве необходимы отдельно.

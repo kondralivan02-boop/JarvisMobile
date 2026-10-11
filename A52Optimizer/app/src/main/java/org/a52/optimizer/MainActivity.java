@@ -132,6 +132,10 @@ public final class MainActivity extends Activity {
         export.setText("Сохранить CSV (затем можно поделиться файлом)");
         layout.addView(export, new LinearLayout.LayoutParams(-1, -2));
         export.setOnClickListener(v -> shareLog());
+        Button analyze = new Button(this);
+        analyze.setText("Анализ отметок зависания");
+        layout.addView(analyze, new LinearLayout.LayoutParams(-1, -2));
+        analyze.setOnClickListener(v -> analyzeLagMarks(true));
         button.setOnClickListener(v -> {
             if (sampling) {
                 sampling = false;
@@ -170,6 +174,7 @@ public final class MainActivity extends Activity {
             awaitingReturn = false;
             before = null;
         } else render(now, null);
+        analyzeLagMarks(false);
     }
 
     @Override protected void onPause() {
@@ -271,6 +276,31 @@ public final class MainActivity extends Activity {
                 message="CSV сохранён. Поделись им через файловый менеджер.";
             }catch(IOException|RuntimeException e){message="Экспорт не завершён: "+e.getClass().getSimpleName();}
             final String text=message; runOnUiThread(() -> {if(!isDestroyed())render(capture(),text);});
+        });
+    }
+
+    /** Automatically summarizes lag marks on return; explicit button allows refresh. */
+    private void analyzeLagMarks(boolean showEmpty) {
+        io.execute(() -> {
+            java.io.File file = new java.io.File(getFilesDir(), "measurements_v3.csv");
+            if (!file.isFile()) {
+                if (showEmpty) runOnUiThread(() -> {
+                    if (!isDestroyed()) render(capture(), "Данных новой диагностики пока нет.");
+                });
+                return;
+            }
+            String report;
+            synchronized (DiagnosticService.LOG_LOCK) {
+                try (java.io.Reader reader = new java.io.InputStreamReader(
+                        new java.io.FileInputStream(file), StandardCharsets.UTF_8)) {
+                    report = LagCorrelation.analyze(reader);
+                } catch (IOException | RuntimeException e) {
+                    report = "Анализ журнала не выполнен: " + e.getClass().getSimpleName();
+                }
+            }
+            if (!showEmpty && report.startsWith("Отметок зависания пока нет")) return;
+            final String result = report;
+            runOnUiThread(() -> { if (!isDestroyed()) render(capture(), result); });
         });
     }
 
