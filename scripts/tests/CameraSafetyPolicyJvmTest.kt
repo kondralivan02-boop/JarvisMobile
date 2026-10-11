@@ -49,6 +49,11 @@ fun main() {
         }
     }
 
+    test("fresh shutter observation overrides benign preliminary tap target") {
+        val tap = Action.Tap(10f, 20f)
+        ActionSafetyPolicy.canDispatch(tap, "Настройки", cameraCaptureConfirmed = false) &&
+            !ActionSafetyPolicy.canDispatch(tap, "Фото", cameraCaptureConfirmed = false)
+    }
     test("stale harmless target becoming shutter is blocked at dispatch") {
         !ActionSafetyPolicy.canDispatch(Action.Tap(10f, 20f), "Фото", cameraCaptureConfirmed = false)
     }
