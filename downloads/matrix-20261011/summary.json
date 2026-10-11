@@ -1,0 +1,99 @@
+[
+  {
+    "variant": "bootstrap",
+    "source_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "head": "8af1c940e966fad906bd26516ebb57e699022ae1",
+    "status": "PASS",
+    "package": "io.jarvis.mobile.bootstrap",
+    "size": 39155,
+    "sha256": "a1ce9917fba66581206e31f17dba7f53ce3c8d64b027573daa04af0cd2fa0792",
+    "apk": "/workspace/JarvisMobile/artifacts/all-local-final/bootstrap.apk",
+    "update_check": "NOT_RUN: previous APK not supplied",
+    "mode": "bootstrap"
+  },
+  {
+    "variant": "runtime",
+    "source_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "head": "6a9e9a99ea7ae9ce17f2e7fce20c6e07854c3154",
+    "status": "BLOCKED",
+    "reason": "required protected owner-binding variables absent or invalid"
+  },
+  {
+    "variant": "lab",
+    "source_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "head": "6a9e9a99ea7ae9ce17f2e7fce20c6e07854c3154",
+    "status": "PASS",
+    "package": "io.jarvis.mobile.lab",
+    "size": 1092483,
+    "sha256": "911c9c5673d8e011c0956582875da2aed84627d22156f65a541a818c2a042ad1",
+    "apk": "/workspace/JarvisMobile/artifacts/all-local-final/lab.apk",
+    "update_check": "PASS",
+    "mode": "enrollment-only"
+  },
+  {
+    "variant": "performance",
+    "source_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "head": "8649d494c0ce0e15e2bed0ea7f29f720ae934604",
+    "status": "BLOCKED",
+    "reason": "required protected owner-binding variables absent or invalid"
+  },
+  {
+    "variant": "pr16-profile",
+    "status": "PASS"
+  },
+  {
+    "variant": "pr16",
+    "source_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "head": "8af1c940e966fad906bd26516ebb57e699022ae1",
+    "status": "PASS",
+    "package": "io.jarvis.mobile.lab",
+    "size": 1123347,
+    "sha256": "a6aceea11031e5bc766c217e1ac0e343fc1c208ad706c2d1f183e22940e5bb82",
+    "apk": "/workspace/JarvisMobile/artifacts/all-local-final/pr16.apk",
+    "update_check": "PASS",
+    "mode": "enrollment-only"
+  },
+  {
+    "variant": "pr17-profile",
+    "status": "PASS"
+  },
+  {
+    "variant": "pr17",
+    "source_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "head": "5ffc64e531071f2baa86222c7f3d0a6b6741823b",
+    "status": "PASS",
+    "package": "io.jarvis.mobile.lab",
+    "size": 1124299,
+    "sha256": "7d0f95ee844bfe9c7d240d8530ce0dd56e3d3267ec260c2df60ec09b218b5cab",
+    "apk": "/workspace/JarvisMobile/artifacts/all-local-final/pr17.apk",
+    "update_check": "PASS",
+    "mode": "enrollment-only"
+  },
+  {
+    "variant": "combined-profile",
+    "status": "PASS"
+  },
+  {
+    "variant": "combined",
+    "source_diff_sha256": "dbd8d71cf578240f16b66310428ff9ebadf0a39d6411453c640bd6eb58062c7d",
+    "head": "8af1c940e966fad906bd26516ebb57e699022ae1",
+    "status": "PASS",
+    "package": "io.jarvis.mobile.lab",
+    "size": 1125095,
+    "sha256": "216d0a734331e89ec4d93e74395fd60638443e05a6d11d0696f2069b28c5e32b",
+    "apk": "/workspace/JarvisMobile/artifacts/all-local-final/combined.apk",
+    "update_check": "PASS",
+    "mode": "enrollment-only"
+  },
+  {
+    "variant": "stress-10000",
+    "status": "PASS",
+    "android_device": "NOT_RUN"
+  },
+  {
+    "variant": "combined-all-validators",
+    "status": "PASS",
+    "count": 23,
+    "failures": []
+  }
+]
