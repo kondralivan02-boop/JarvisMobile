@@ -210,20 +210,15 @@ class ActionEngine(private val context: Context) {
         // Re-evaluate the actual target immediately before issuing the gesture.
         // The screen may change between execute() preflight and this second
         // accessibility observation. Neither check makes Android UI atomic.
-        if (!ActionSafetyPolicy.canDispatch(action, target, cameraCaptureConfirmed)) {
-            throw SecurityException("Camera shutter requires separate confirmation")
+        if (!ActionSafetyPolicy.canDispatchObservedTap(action, target, cameraCaptureConfirmed)) {
+            throw SecurityException("Coordinate tap target is unknown or camera shutter requires confirmation")
         }
 
         service
             .tap(action.x, action.y)
             .requireSuccess("Tap")
 
-        return if (target.isBlank()) {
-            "Tap OK"
-        } else {
-            "Tap OK | target=" +
-                target.take(700)
-        }
+        return "Tap OK | target=" + target.take(700)
     }
 
     private fun readNotifications(): String {
