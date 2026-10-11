@@ -1,6 +1,18 @@
 # JarvisMobile — current Codex handoff
 
-Updated: 2026-10-08
+Updated: 2026-10-10
+
+## Current JarvisLab PR #10: build blocker fixed, Android build pending
+
+- Task-specific working branch: `fix/voice-wake-boundaries-20261010` (Draft PR #10). Routine stabilization guidance for `feature/runtime-self-test` below still applies to other tasks.
+- Source/test correction checkpoint: `f8057b8429bb761aa03ff8621d8a7c24f0b5ae96` (this handoff update adds one documentation commit).
+- A real host Kotlin compile reproduced `unresolved reference: VoiceWakePhrase`: `VoiceStopPhrases.kt` now depends on `VoiceWakePhrase.kt`, but `scripts/test_voice_cancellation.py` omitted it from its `sources` array. Both original source blobs matched GitHub by Git SHA-1.
+- **FIXED IN CODE**: added `VoiceWakePhrase.kt` to that JVM compiler list, plus a source-dependency contract in `scripts/validate_lab_integration.py`.
+- **HOST JVM VERIFIED**: the unchanged six source/test files were checked against GitHub blob hashes; Kotlin 1.9.0 / Java 21 compiled and ran `VoiceCancellationJvmTest` successfully: stop=9, ordinary=5, cancellation scenarios=5, PASS. This checks the Kotlin JVM portion, not the complete Android Gradle build or full Python validator suite.
+- **NOT BUILT / NOT DEVICE-VERIFIED**: no Android SDK/Gradle in the present chat runner; `git ls-remote` fails because github.com cannot resolve from its command-line network. The GitHub connector can still read and commit files but cannot launch Codex jobs.
+- **NEXT CODEX STEP**: fetch the current tip of this specific branch, read `AGENTS.md` and `DEVELOPMENT_RULES.md`, run `git diff --check`, then `bash scripts/build_lab.sh` in Codex with its provisioned Android SDK. Record full static/JVM/Gradle outputs, signature and APK SHA-256 only if they really exist. If a suite fails, fix and rerun without touching `main` or the stable APK. No GitHub Actions.
+- **DEVICE FOLLOW-UP**: after successful APK, check voice wake, `ERROR_NO_MATCH(7)`, direct and greeting-prefixed STOP, camera consent, and confirmed-action error handling. No device outcome has been observed for this branch.
+
 
 ## Start here
 

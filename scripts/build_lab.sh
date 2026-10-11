@@ -19,6 +19,24 @@ python3 scripts/validate_camera_flow.py
 python3 scripts/validate_build_doctor.py
 python3 scripts/validate_security_contract.py
 python3 scripts/validate_action_contract.py
+python3 scripts/validate_voice_lifecycle.py
+
+# Cancellation integration checks are mandatory even on hosts without kotlinc.
+# Their optional JVM scenario set reports SKIP explicitly if kotlinc is missing.
+echo "== Voice cancellation contract and JVM scenarios =="
+python3 scripts/test_voice_cancellation.py
+
+# Codex, not GitHub Actions, runs host suites for action intent, task evidence,
+# one-time approvals and voice wake/stop matching before any Lab APK is assembled.
+echo "== Lab host Kotlin/JVM regression suites =="
+if command -v kotlinc >/dev/null 2>&1 && command -v java >/dev/null 2>&1; then
+    bash scripts/test_intent_layer_jvm.sh
+    bash scripts/test_task_evidence_ledger.sh
+    bash scripts/test_confirmation_ticket_gate.sh
+    bash scripts/test_voice_wake_phrase.sh
+else
+    echo "SKIP: host Kotlin/JVM regression suites (kotlinc/java unavailable); Android Gradle compilation still required"
+fi
 
 echo "== Build isolated Jarvis Lab (does not assemble stable debug app) =="
 ./gradlew --no-daemon --stacktrace :app:assembleLab

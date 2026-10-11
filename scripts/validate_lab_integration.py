@@ -61,4 +61,38 @@ require('it == "фото" || it == "photo"' in camera,
 require('else -> "Готово"' not in voice
         and '"Ответ пустой. Выполнение команды не подтверждено."' in voice,
         "Blank model reply is incorrectly voiced as a completed action")
+# Codex build entry point must run existing JVM safety suites before compiling
+# the Lab APK. GitHub Actions do not participate in verification.
+build_script = (Path(__file__).resolve().parents[1] / "scripts/build_lab.sh").read_text(encoding="utf-8")
+gradle_start = build_script.index("./gradlew --no-daemon --stacktrace :app:assembleLab")
+for command in (
+    "python3 scripts/test_voice_cancellation.py",
+    "bash scripts/test_intent_layer_jvm.sh",
+    "bash scripts/test_task_evidence_ledger.sh",
+    "bash scripts/test_confirmation_ticket_gate.sh",
+    "bash scripts/test_voice_wake_phrase.sh",
+):
+    require(build_script.count(command) == 1 and build_script.index(command) < gradle_start,
+            f"Codex Lab build must execute {command} before Gradle")
+require('if command -v kotlinc' in build_script and
+        'SKIP: host Kotlin/JVM regression suites' in build_script,
+        "Host Kotlin suite omission must be visible, never silently reported PASS")
+
+# VoiceStopPhrases now reuses the strict wake parser. A standalone JVM
+# cancellation compile must include both production sources, not just the stop
+# matcher. This catches a regression before Gradle is attempted.
+voice_cancellation_script = (
+    Path(__file__).resolve().parents[1] / "scripts/test_voice_cancellation.py"
+).read_text(encoding="utf-8")
+source_list_start = voice_cancellation_script.find("sources = [")
+source_list_end = voice_cancellation_script.find("]\nwith tempfile.TemporaryDirectory", source_list_start)
+require(source_list_start >= 0 and source_list_end > source_list_start,
+        "Voice cancellation JVM compiler source list must exist")
+voice_compiler_sources = voice_cancellation_script[source_list_start:source_list_end]
+require(
+    voice_compiler_sources.count('voice/VoiceWakePhrase.kt') == 1
+    and voice_compiler_sources.count('voice/VoiceStopPhrases.kt') == 1,
+    "Voice cancellation JVM compiler must include wake and stop parser sources",
+)
+
 print("LAB CROSS-PR INTEGRATION CONTRACT: PASS (static source checks only)")

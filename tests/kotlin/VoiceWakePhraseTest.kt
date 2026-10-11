@@ -1,0 +1,87 @@
+package io.jarvis.mobile.tests
+
+import io.jarvis.mobile.voice.VoiceWakePhrase
+import io.jarvis.mobile.voice.VoiceStopPhrases
+
+fun main() {
+    val accepted = mapOf(
+        "Джарвис, включи фонарик" to "включи фонарик",
+        "  джарвис: открой календарь! " to "открой календарь",
+        "Jarvis open calendar" to "open calendar",
+        "JARVIS, stop!" to "stop",
+        "Эй, Джарвис, открой музыку" to "открой музыку",
+        "Привет, Джарвис!" to "",
+        "привет джарвис" to "",
+        "hey Jarvis, play music" to "play music",
+        "hello, jarvis. show apps" to "show apps",
+        "Джарвис" to "",
+        "Джарвис — фонарик" to "фонарик",
+        "Джарвис? расскажи погоду" to "расскажи погоду"
+    )
+    val rejected = listOf(
+        "суперджарвис включи фонарик",
+        "superjarvis open settings",
+        "Джарвисов открой календарь",
+        "JarvisAI run command",
+        "сейчас произнесу слово Джарвис включи фонарик",
+        "слово Джарвис открой календарь",
+        "приветики джарвис включи музыку",
+        "я сказал привет, Джарвис, включи свет",
+        "«Джарвис, сделай фото»",
+        "'Jarvis, call a friend'",
+        "говорит Джарвис, слушай",
+        "открой календарь",
+        "",
+        "джарвискоманда",
+        "эйджарвис включи",
+        "hello hey Jarvis open maps"
+    )
+    accepted.forEach { (utterance, expected) ->
+        check(VoiceWakePhrase.commandAfterWake(utterance) == expected) {
+            "Accepted wake was parsed incorrectly: $utterance"
+        }
+    }
+    rejected.forEach { utterance ->
+        check(VoiceWakePhrase.commandAfterWake(utterance) == null) {
+            "Invalid wake incorrectly accepted: $utterance"
+        }
+    }
+    println("VOICE WAKE JVM: PASS; valid=${accepted.size}; invalid=${rejected.size}")
+    // Regression: "Jarvis, cancel" must cancel, not become a new cloud/local command.
+    val stopAccepted = listOf(
+        "Джарвис, отмена",
+        "  джарвис... отмена  ",
+        "Стоп, Джарвис",
+        "Джарвис, стоп",
+        "отмена",
+        "cancel",
+        "Эй, Джарвис, отмена",
+        "Привет, Джарвис, стоп",
+        "hey Jarvis, cancel",
+        "hello, jarvis. stop",
+        "Эй, Джарвис, прекрати"
+    )
+    val stopRejected = listOf(
+        "я сказал отмена",
+        "Джарвис, скажи слово стоп",
+        "слово стоп произнесено",
+        "отмените",
+        "джарвис, стоп музыка",
+        "эй джарвис стоп музыку",
+        "я сказал эй джарвис отмена",
+        "hey jarvis cancel my alarm",
+        "«Эй, Джарвис, отмена»",
+        "superjarvis stop"
+    )
+    stopAccepted.forEach { utterance ->
+        check(VoiceStopPhrases.matches(utterance)) {
+            "Stop phrase was not recognized: $utterance"
+        }
+    }
+    stopRejected.forEach { utterance ->
+        check(!VoiceStopPhrases.matches(utterance)) {
+            "Non-stop phrase incorrectly cancelled work: $utterance"
+        }
+    }
+    println("VOICE STOP JVM: PASS; valid=${stopAccepted.size}; invalid=${stopRejected.size}")
+}

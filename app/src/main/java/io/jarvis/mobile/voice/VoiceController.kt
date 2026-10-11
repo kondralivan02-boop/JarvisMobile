@@ -27,7 +27,7 @@ class VoiceController(
     private val retryListening = Runnable { startRecognition() }
     private var recognitionActive = false
     private var consecutiveNoMatch = 0
-    private var destroyed = false
+    @Volatile private var destroyed = false
     private var ttsReady = false
     private var pendingSpeech: String? = null
 
@@ -88,6 +88,8 @@ class VoiceController(
     }
 
     override fun onInit(status: Int) {
+        // Initialization can finish after Activity teardown. Never touch a shut-down TTS.
+        if (destroyed) return
         if (status == TextToSpeech.SUCCESS) {
             ttsReady = true
             tts.language = Locale("ru", "RU")
@@ -106,9 +108,10 @@ class VoiceController(
         if (recognitionActive && !destroyed) onStatus("Обрабатываю…")
     }
     override fun onError(error: Int) {
-        diagnostics.recordVoiceError(error)
+        // Android may deliver an error callback after cancel/destroy.
         if (!recognitionActive || destroyed) return
         recognitionActive = false
+        diagnostics.recordVoiceError(error)
         if (error == SpeechRecognizer.ERROR_NO_MATCH) {
             // One-shot dictation must not retry forever when no speech is detected.
             // Three bounded retries are allowed; the fourth NO_MATCH ends the attempt.

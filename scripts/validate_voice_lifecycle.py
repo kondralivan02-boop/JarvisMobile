@@ -43,6 +43,13 @@ for name, sink in [('VoiceController', 'onText(text)'),
             f'{name}: consume recognition session before handling final')
     require('consecutiveNoMatch = 0' in final, f'{name}: successful final resets NO_MATCH streak')
     require('diagnostics.recordVoiceError(error)' in error, f'{name}: preserve all error telemetry')
+    # Late Android SpeechRecognizer callbacks after cancel/destroy must not
+    # inflate NO_MATCH totals or emit trace events for stopped sessions.
+    stale_guard = error.find('if (!recognitionActive ||')
+    deactivated = error.find('recognitionActive = false')
+    recorded = error.find('diagnostics.recordVoiceError(error)')
+    require(0 <= stale_guard < deactivated < recorded,
+            f'{name}: stale callback must be ignored before error telemetry')
     require('SpeechRecognizer.ERROR_NO_MATCH' in error and 'consecutiveNoMatch' in error,
             f'{name}: handle NO_MATCH separately')
     for delay in ('750L', '1_500L', '2_500L'):
@@ -55,10 +62,20 @@ for name, sink in [('VoiceController', 'onText(text)'),
     init = method(source, 'onInit')
     require('pendingSpeech' in init and 'speak(' in init,
             f'{name}: drain pending speech after successful TTS initialization')
+    # TTS.onInit is asynchronous: it must not touch a disposed TTS engine.
+    expected_guard = 'if (destroyed) return' if name == 'VoiceController' else 'if (shuttingDown) return'
+    require(expected_guard in init and 0 <= init.find(expected_guard) < init.find('tts.language'),
+            f'{name}: late TTS init must return before accessing shut-down engine')
     require('Looper.myLooper() != Looper.getMainLooper()' in source and
             'mainHandler.post' in source,
             f'{name}: serialize TTS and recognizer lifecycle work on the main thread')
 
+service_source = (root / 'app/src/main/java/io/jarvis/mobile/voice/VoiceForegroundService.kt').read_text()
+voice_stop = service_source[service_source.find('ACTION_STOP -> {'):service_source.find('ACTION_START -> {')]
+voice_destroy = service_source[service_source.find('override fun onDestroy()'):service_source.find('override fun onInit(')]
+require('shuttingDown = true' in voice_stop and 'shuttingDown = true' in voice_destroy
+        and voice_destroy.find('shuttingDown = true') < voice_destroy.find('tts.shutdown()'),
+        'Voice service STOP/destroy must flag shutdown before late TTS callbacks')
 main = (root / 'app/src/main/java/io/jarvis/mobile/MainActivity.kt').read_text()
 service = (root / 'app/src/main/java/io/jarvis/mobile/voice/VoiceForegroundService.kt').read_text()
 require('append("VOICE: $status")' not in main, 'Voice status must not append conversation messages')
@@ -173,6 +190,83 @@ require(
     and 'running = false' in stop,
     'Stopping voice mode must terminate its active network worker',
 )
+# Wake word must be a direct address, not a substring inside another word
+# or a phrase that merely mentions Jarvis. Preserve WAKE_ONLY and wake-window.
+wake = (root / 'app/src/main/java/io/jarvis/mobile/voice/VoiceWakePhrase.kt').read_text()
+require(
+    'VoiceWakePhrase.commandAfterWake(raw)' in service
+    and service.count('VoiceWakePhrase.commandAfterWake(raw)') == 2
+    and 'stripWakePhrase(' not in service,
+    'Both pending-confirmation replacement and normal voice path must use strict wake parsing',
+)
+require(
+    'fun commandAfterWake(raw: String): String?' in wake
+    and 'val prefix = invocation.find(text) ?: return null' in wake
+    and 'indexOf("джарвис")' not in wake,
+    'Wake parser must reject incidental word and mid-sentence matches',
+)
+require(
+    'COMMAND_WINDOW_MS = 10_000L' in service
+    and 'if (awaitingCommand)' in service
+    and 'VoiceStopPhrases.matches(text)' in service,
+    'Wake-only follow-up and exact STOP path must be preserved',
+)
+# A post-wake command window must be measured by elapsed time, not wall clock:
+# NTP/manual time changes must not extend the window or expire it prematurely.
+window_checks = re.findall(r'SystemClock\.elapsedRealtime\(\)\s*<=\s*commandDeadlineMs', service)
+window_sets = re.findall(
+    r'commandDeadlineMs\s*=\s*SystemClock\.elapsedRealtime\(\)\s*\+\s*COMMAND_WINDOW_MS',
+    service,
+)
+require(
+    len(window_checks) == 3 and len(window_sets) == 2
+    and 'System.currentTimeMillis()' not in service,
+    'All wake follow-up deadline reads and writes must use monotonic elapsedRealtime',
+)
+
+# A confirmed action can throw outside a Result<>: the worker must catch
+# it, record failure without leaking command contents, and always release gates.
+confirmation_start = service.find('if (pending != null && normalized in CONFIRM_WORDS)')
+confirmation_end = service.find('if (pending != null && normalized in CANCEL_WORDS)', confirmation_start)
+confirmation_flow = service[confirmation_start:confirmation_end]
+confirmation_worker_start = confirmation_flow.find('val worker = Thread {')
+confirmation_worker = confirmation_flow[confirmation_worker_start:]
+confirmation_catch = confirmation_worker.find('} catch (error: Throwable) {')
+confirmation_finally = confirmation_worker.find('} finally {')
+require(
+    confirmation_start >= 0 and confirmation_end > confirmation_start
+    and confirmation_worker_start >= 0 and 0 <= confirmation_catch < confirmation_finally
+    and confirmation_worker.find('AgentRuntime.confirm(') < confirmation_catch,
+    'Confirmed-action worker must catch exceptions before cleanup',
+)
+confirmation_catch_body = confirmation_worker[confirmation_catch:confirmation_finally]
+require(
+    'if (commandIsActive()) {' in confirmation_catch_body
+    and 'diagnostics.recordAgentFailure(' in confirmation_catch_body
+    and 'RuntimeDiagnostics.AgentFailureStage.VOICE' in confirmation_catch_body
+    and 'VoiceTaskTrace.Event.WORKER_FAILED' in confirmation_catch_body
+    and 'TaskEvidenceLedger.failed(evidenceTaskId)' in confirmation_catch_body
+    and 'speakIfActive(' in confirmation_catch_body,
+    'Confirmed-action failure must record sanitized diagnostics only for active work',
+)
+require(
+    'processing.set(false)' in confirmation_worker[confirmation_finally:]
+    and 'AgentExecutionGate.release()' in confirmation_worker[confirmation_finally:],
+    'Confirmed-action cleanup must always release processing and execution gate',
+)
+
+# A cancelled SpeechRecognizer may deliver late status callbacks. Do not
+# recreate the foreground notification after STOP or mislabel a stopped session.
+for callback in ('onReadyForSpeech', 'onBeginningOfSpeech', 'onEndOfSpeech'):
+    body = method(service, callback)
+    require('if (!running || !recognitionActive) return' in body
+            and body.find('if (!running || !recognitionActive) return') < body.find('updateNotification('),
+            f'{callback}: ignore stale status before updating notification')
+notify = service[service.find('private fun updateNotification('):service.find('private fun buildNotification(')]
+require('if (!running) return' in notify
+        and notify.find('if (!running) return') < notify.find('manager.notify('),
+        'STOP must block all late notification posts')
+
 if errors:
     print('VOICE LIFECYCLE CONTRACT: FAIL\n' + '\n'.join(errors))
     sys.exit(1)

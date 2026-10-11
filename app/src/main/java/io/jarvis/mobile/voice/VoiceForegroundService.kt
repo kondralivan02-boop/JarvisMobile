@@ -78,6 +78,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     @Volatile private var activeTaskId: Long? = null
     @Volatile
     private var running = false
+    @Volatile private var shuttingDown = false
     private var ttsReady = false
     private var pendingSpeech: String? = null
     @Volatile
@@ -138,6 +139,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             }
 
             ACTION_STOP -> {
+                shuttingDown = true
                 cancelTrackedTasks()
                 AgentCommandCancellation.cancel()
                 commandGeneration.incrementAndGet()
@@ -156,6 +158,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             }
 
             ACTION_START -> {
+                if (shuttingDown) return START_NOT_STICKY
                 if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                     stopSelf()
                     return START_NOT_STICKY
@@ -174,6 +177,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        shuttingDown = true
         cancelTrackedTasks()
         commandGeneration.incrementAndGet()
         running = false
@@ -197,6 +201,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     }
 
     override fun onInit(status: Int) {
+        // TTS initialization may finish after STOP/onDestroy; do not revive it.
+        if (shuttingDown) return
         if (status == TextToSpeech.SUCCESS) {
             ttsReady = true
             tts.language = Locale("ru", "RU")
@@ -213,6 +219,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     }
 
     override fun onReadyForSpeech(params: android.os.Bundle?) {
+        if (!running || !recognitionActive) return
         updateNotification(
             if (processing.get()) "Слушаю «Стоп, Джарвис»"
             else "Слушаю wake-phrase «Джарвис»"
@@ -220,6 +227,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     }
 
     override fun onBeginningOfSpeech() {
+        if (!running || !recognitionActive) return
         updateNotification("Слышу речь…")
     }
 
@@ -227,16 +235,19 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     override fun onBufferReceived(buffer: ByteArray?) = Unit
 
     override fun onEndOfSpeech() {
+        if (!running || !recognitionActive) return
         updateNotification("Распознаю…")
     }
 
     override fun onError(error: Int) {
-        diagnostics.recordVoiceError(error)
-        VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.STT_ERROR, code = error)
+        // A cancelled recognizer can deliver a late callback: do not count
+        // it as a new recognition error or a new task event.
         if (!recognitionActive || !running) {
             return
         }
         recognitionActive = false
+        diagnostics.recordVoiceError(error)
+        VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.STT_ERROR, code = error)
         if (error == SpeechRecognizer.ERROR_TOO_MANY_REQUESTS) {
             recognitionCooldownUntilMs = SystemClock.elapsedRealtime() + 5_000L
         }
@@ -289,7 +300,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 // backoff so the recognizer cannot spin.
                 val commandWindowOpen =
                     awaitingCommand &&
-                        System.currentTimeMillis() <= commandDeadlineMs
+                        SystemClock.elapsedRealtime() <= commandDeadlineMs
                 if (commandWindowOpen) {
                     consecutiveNoMatch = 0
                     350L
@@ -310,7 +321,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 .ERROR_SPEECH_TIMEOUT -> {
                 val commandWindowOpen =
                     awaitingCommand &&
-                        System.currentTimeMillis() <= commandDeadlineMs
+                        SystemClock.elapsedRealtime() <= commandDeadlineMs
                 if (commandWindowOpen) {
                     350L
                 } else {
@@ -371,7 +382,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
 
         if (awaitingCommand) {
             val stillValid =
-                System.currentTimeMillis() <=
+                SystemClock.elapsedRealtime() <=
                     commandDeadlineMs
 
             awaitingCommand = false
@@ -463,6 +474,21 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                         return@Thread
                     }
                     speakIfActive(verdict.reply, commandIsActive)
+                } catch (error: Throwable) {
+                    // Unexpected execution failures must not crash the Android process.
+                    // STOP/cancellation is not a command failure and must stay silent.
+                    if (commandIsActive()) {
+                        runCatching {
+                            diagnostics.recordAgentFailure(
+                                RuntimeDiagnostics.AgentFailureStage.VOICE, error, confirmationTraceId
+                            )
+                        }
+                        VoiceTaskTrace.note(
+                            confirmationTraceId, VoiceTaskTrace.Event.WORKER_FAILED, VoiceTaskTrace.Evidence.FAILED
+                        )
+                        TaskEvidenceLedger.failed(evidenceTaskId)
+                        speakIfActive("Не удалось выполнить подтверждённое действие", commandIsActive)
+                    }
                 } finally {
                     if (!commandIsActive()) TaskEvidenceLedger.cancelled(evidenceTaskId)
                     if (activeTaskId == evidenceTaskId) activeTaskId = null
@@ -491,7 +517,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         }
 
         if (pending != null) {
-            val replacementCommand = stripWakePhrase(raw)
+            val replacementCommand = VoiceWakePhrase.commandAfterWake(raw)
             if (replacementCommand == null) {
                 VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.WAKE_MISSING)
                 scheduleListen(350L)
@@ -506,7 +532,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.WAKE_ONLY)
                 awaitingCommand = true
                 commandDeadlineMs =
-                    System.currentTimeMillis() +
+                    SystemClock.elapsedRealtime() +
                         COMMAND_WINDOW_MS
                 speak("Слушаю")
                 return
@@ -515,7 +541,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             return
         }
 
-        val command = stripWakePhrase(raw) ?: run {
+        val command = VoiceWakePhrase.commandAfterWake(raw) ?: run {
             VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.WAKE_MISSING)
             scheduleListen(350L)
             return
@@ -525,7 +551,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.WAKE_ONLY)
             awaitingCommand = true
             commandDeadlineMs =
-                System.currentTimeMillis() +
+                SystemClock.elapsedRealtime() +
                     COMMAND_WINDOW_MS
             speak("Слушаю")
             return
@@ -534,20 +560,6 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         executeCommand(command)
     }
 
-    private fun stripWakePhrase(text: String): String? {
-        val lower = text.lowercase(Locale.ROOT)
-        val indexRu = lower.indexOf("джарвис")
-        val indexEn = lower.indexOf("jarvis")
-        val index = listOf(indexRu, indexEn)
-            .filter { it >= 0 }
-            .minOrNull()
-            ?: return null
-
-        val wakeLength = if (index == indexRu && indexRu >= 0) "джарвис".length else "jarvis".length
-        return text
-            .substring((index + wakeLength).coerceAtMost(text.length))
-            .trim(' ', ',', '.', ':', ';', '-', '!')
-    }
 
     private fun interruptActiveCommand() {
         commandWorker?.let { worker ->
@@ -975,6 +987,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     }
 
     private fun updateNotification(status: String) {
+        // Android may deliver callbacks after STOP; never repost a stopped service notification.
+        if (!running) return
         val manager = getSystemService(NotificationManager::class.java)
         manager.notify(NOTIFICATION_ID, buildNotification(status))
     }
