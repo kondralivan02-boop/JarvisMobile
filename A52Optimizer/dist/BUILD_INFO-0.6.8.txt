@@ -1,0 +1,19 @@
+A52 Optimizer 0.6.8 / versionCode12
+Source commit: 9df483ed39fa5a1576aeab0f9c369d42f42e580d
+Package org.a52.optimizer; min26 target34 compile35
+JDK17 / Gradle8.9 / AGP8.7.3
+Gradle assembleDebug + lintDebug: BUILD SUCCESSFUL
+Lint: 0 errors / 5 warnings
+Sampling/CSV primitive tests: 62/62 PASS
+CSV compatibility tests: 19/19 PASS
+Static assertions: 16+6 PASS; not device verification
+apksigner: Verifies; v2=true; 1 signer
+Certificate matches published0.6.5: PASS
+Certificate SHA256: 50f25d94e40cfb0ff27e8012a50c723ed9f8c01cef7c1287a44cbff51d026610
+Size: 43440
+APK SHA256: 81c5f114ed1038894cfd31032b905d71682b747154a6cabf90661f9cc09fabd5
+Permissions: FOREGROUND_SERVICE, POST_NOTIFICATIONS; no INTERNET
+Device test: NOT RUN
+Existing physical installation certificate: unknown; do not uninstall to bypass mismatch
+90s monotonic deadline; Android scheduling/deep sleep can defer actual completion
+No root, Shizuku, network, app stopping or data deletion
