@@ -1,0 +1,329 @@
+{
+  "source_pr16": "c9c36a40566e89a681c0ab1434b1734cd3c2d6db",
+  "source_pr17": "5ffc64e531071f2baa86222c7f3d0a6b6741823b",
+  "source_final": "dc8d3219936585c5e726c300be89f1c4d5dc37ff",
+  "original_matrix_commit": "de4cc567275e9b8cb136f9624db6829371df8aa6",
+  "owner_variables_present": false,
+  "owner_bound": false,
+  "device_tested": false,
+  "gradle_assemble_and_lint": "PASS",
+  "lint_errors": 0,
+  "lint_warnings": 9,
+  "gradle_testLabUnitTest": "TASK_NOT_FOUND",
+  "apk": {
+    "apksigner": {
+      "exit": 0
+    },
+    "apksigner-api34": {
+      "exit": 0
+    },
+    "package": {
+      "exit": 0,
+      "value": "io.jarvis.mobile.lab"
+    },
+    "min_sdk": {
+      "exit": 0,
+      "value": "26"
+    },
+    "target_sdk": {
+      "exit": 0,
+      "value": "37"
+    },
+    "version_code": {
+      "exit": 0,
+      "value": "7"
+    },
+    "version_name": {
+      "exit": 0,
+      "value": "0.7.0-dev-lab"
+    },
+    "signer_sha256": "ab9c4a4e78931429b3a6068eaa404b3f19274bb361c1f5aa408d90023a479419",
+    "sha256": "c6a4aa99507d595cd7a11301efda83dcc8bbe196a881a063ef2d3384916b3e63",
+    "size_bytes": 1123459,
+    "source_commit": "dc8d3219936585c5e726c300be89f1c4d5dc37ff",
+    "owner_bound": false,
+    "mode": "ENROLLMENT_ONLY",
+    "previous_installed_lab_signature_check": "NOT_RUN: previous installed Lab APK not supplied",
+    "generated_owner_fields_empty": true,
+    "generated_build_ref_matches": true
+  },
+  "python_original": [
+    {
+      "test": "validate_action_contract.py",
+      "exit": 0
+    },
+    {
+      "test": "validate_agent_navigation.py",
+      "exit": 0
+    },
+    {
+      "test": "validate_agent_step_budget.py",
+      "exit": 0
+    },
+    {
+      "test": "validate_agent_truthfulness.py",
+      "exit": 0
+    },
+    {
+      "test": "validate_attachment_contract.py",
+      "exit": 0
+    },
+    {
+      "test": "validate_build_doctor.py",
+      "exit": 0
+    },
+    {
+      "test": "validate_camera_flow.py",
+      "exit": 0
+    },
+    {
+      "test": "validate_confirmation_lifecycle.py",
+      "exit": 0
+    },
+    {
+      "test": "validate_conversation_update.py",
+      "exit": 0
+    },
+    {
+      "test": "validate_intent_layer.py",
+      "exit": 0
+    },
+    {
+      "test": "validate_lab_integration.py",
+      "exit": 0
+    },
+    {
+      "test": "validate_lab_variant.py",
+      "exit": 0
+    },
+    {
+      "test": "validate_local_fast_path.py",
+      "exit": 0
+    },
+    {
+      "test": "validate_notification_contract.py",
+      "exit": 0
+    },
+    {
+      "test": "validate_openai_contract.py",
+      "exit": 0
+    },
+    {
+      "test": "validate_rate_limit_policy.py",
+      "exit": 0
+    },
+    {
+      "test": "validate_refresh_lifecycle.py",
+      "exit": 0
+    },
+    {
+      "test": "validate_runtime_diagnostics.py",
+      "exit": 0
+    },
+    {
+      "test": "validate_runtime_performance.py",
+      "exit": 0
+    },
+    {
+      "test": "validate_security_contract.py",
+      "exit": 0
+    },
+    {
+      "test": "validate_shared_agent_runtime.py",
+      "exit": 0
+    },
+    {
+      "test": "validate_ui_contract.py",
+      "exit": 0
+    },
+    {
+      "test": "validate_voice_lifecycle.py",
+      "exit": 0
+    }
+  ],
+  "python_final": [
+    {
+      "test": "validate_action_contract.py",
+      "exit": 0
+    },
+    {
+      "test": "validate_agent_navigation.py",
+      "exit": 0
+    },
+    {
+      "test": "validate_agent_step_budget.py",
+      "exit": 0
+    },
+    {
+      "test": "validate_agent_truthfulness.py",
+      "exit": 0
+    },
+    {
+      "test": "validate_attachment_contract.py",
+      "exit": 0
+    },
+    {
+      "test": "validate_build_doctor.py",
+      "exit": 0
+    },
+    {
+      "test": "validate_camera_flow.py",
+      "exit": 0
+    },
+    {
+      "test": "validate_confirmation_lifecycle.py",
+      "exit": 0
+    },
+    {
+      "test": "validate_conversation_update.py",
+      "exit": 0
+    },
+    {
+      "test": "validate_intent_layer.py",
+      "exit": 0
+    },
+    {
+      "test": "validate_lab_integration.py",
+      "exit": 0
+    },
+    {
+      "test": "validate_lab_variant.py",
+      "exit": 0
+    },
+    {
+      "test": "validate_local_fast_path.py",
+      "exit": 0
+    },
+    {
+      "test": "validate_notification_contract.py",
+      "exit": 0
+    },
+    {
+      "test": "validate_openai_contract.py",
+      "exit": 0
+    },
+    {
+      "test": "validate_rate_limit_policy.py",
+      "exit": 0
+    },
+    {
+      "test": "validate_refresh_lifecycle.py",
+      "exit": 0
+    },
+    {
+      "test": "validate_runtime_diagnostics.py",
+      "exit": 0
+    },
+    {
+      "test": "validate_runtime_performance.py",
+      "exit": 0
+    },
+    {
+      "test": "validate_security_contract.py",
+      "exit": 0
+    },
+    {
+      "test": "validate_shared_agent_runtime.py",
+      "exit": 0
+    },
+    {
+      "test": "validate_ui_contract.py",
+      "exit": 0
+    },
+    {
+      "test": "validate_voice_lifecycle.py",
+      "exit": 0
+    }
+  ],
+  "jvm": [
+    {
+      "test": "test_agent_runtime_cancellation.sh",
+      "exit": 0
+    },
+    {
+      "test": "test_camera_observed_tap_gate.sh",
+      "exit": 0
+    },
+    {
+      "test": "test_confirmation_ticket_gate.sh",
+      "exit": 0
+    },
+    {
+      "test": "test_conversation_update.sh",
+      "exit": 0
+    },
+    {
+      "test": "test_intent_layer_jvm.sh",
+      "exit": 0
+    },
+    {
+      "test": "test_task_evidence_ledger.sh",
+      "exit": 0
+    },
+    {
+      "test": "test_voice_task_trace.sh",
+      "exit": 0
+    },
+    {
+      "test": "test_voice_wake_phrase.sh",
+      "exit": 0
+    },
+    {
+      "test": "validate_camera_flow.py",
+      "exit": 0
+    },
+    {
+      "test": "test_voice_cancellation.py",
+      "exit": 0
+    }
+  ],
+  "published_matrix": [
+    {
+      "file": "Bootstrap-8af1c94.apk",
+      "reported_sha256": "a1ce9917fba66581206e31f17dba7f53ce3c8d64b027573daa04af0cd2fa0792",
+      "git_size": 39155,
+      "metadata_match": true,
+      "binary_verified": true
+    },
+    {
+      "file": "JarvisLab-6a9e9a9.apk",
+      "reported_sha256": "911c9c5673d8e011c0956582875da2aed84627d22156f65a541a818c2a042ad1",
+      "git_size": 1092483,
+      "metadata_match": true,
+      "binary_verified": false
+    },
+    {
+      "file": "JarvisLab-PR16-8af1c94.apk",
+      "reported_sha256": "a6aceea11031e5bc766c217e1ac0e343fc1c208ad706c2d1f183e22940e5bb82",
+      "git_size": 1123347,
+      "metadata_match": true,
+      "binary_verified": false
+    },
+    {
+      "file": "JarvisLab-PR16-PR17.apk",
+      "reported_sha256": "216d0a734331e89ec4d93e74395fd60638443e05a6d11d0696f2069b28c5e32b",
+      "git_size": 1125095,
+      "metadata_match": true,
+      "binary_verified": false
+    },
+    {
+      "file": "JarvisLab-PR17-5ffc64e.apk",
+      "reported_sha256": "7d0f95ee844bfe9c7d240d8530ce0dd56e3d3267ec260c2df60ec09b218b5cab",
+      "git_size": 1124299,
+      "metadata_match": true,
+      "binary_verified": false
+    }
+  ],
+  "blocked": [
+    "owner-bound build: both protected Lab owner variables absent",
+    "installed Lab update signer compatibility: previous APK absent",
+    "old Lab binary verification: connector retrieval >1MiB limitation"
+  ],
+  "not_tested": [
+    "Samsung A52 Android14 runtime",
+    "live camera shutter confirmation and UI races",
+    "voice STT/TTS",
+    "Self-Test/Performance Lab",
+    "V2 runtime integration"
+  ]
+}
