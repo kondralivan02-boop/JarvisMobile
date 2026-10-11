@@ -22,7 +22,7 @@ fun main() {
     expect("compose but do not send SMS", Action.ComposeSmsContact("Саша", "Опоздаю"), auto)
     expect("media", Action.MediaNext, auto)
     expect("known UI navigation", Action.ClickText("Настройки"), auto, "Настройки", true)
-    expect("known safe swipe", Action.Swipe(0f, 0f, 300f, 0f), auto, "Список", true)
+    expect("known safe vertical swipe", Action.Swipe(0f, 0f, 0f, 300f), auto, "Список", true)
     expect("unknown tap is re-inspected not approved blindly", Action.Tap(20f, 50f), review)
     expect("unverified click", Action.ClickText("Настройки"), review, "Настройки")
     expect("unknown input target", Action.TypeText("привет"), review)
@@ -38,8 +38,13 @@ fun main() {
     expect("dangerous target behind innocuous command", Action.ClickText("Продолжить"), confirm, "Удалить", true)
     expect("sensitive view id", Action.ClickViewId("app:id/send_button"), confirm, "", true)
     expect("dangerous swipe target", Action.Swipe(0f, 0f, 300f, 0f), confirm, "Перевод денег", true)
-    expect("unverified safe swipe", Action.Swipe(0f, 0f, 300f, 0f), review, "Список")
+    expect("unverified safe vertical swipe", Action.Swipe(0f, 0f, 0f, 300f), review, "Список")
     expect("confirmed owner does not change decision", Action.ClickText("Опубликовать"), confirm, "Опубликовать", true)
+
+    expect("verified but blank tap target is not permission", Action.Tap(20f, 50f), review, "", true)
+    expect("verified but blank click target is not permission", Action.ClickText("Настройки"), review, "", true)
+    expect("verified horizontal swipe still requires confirmation", Action.Swipe(0f, 0f, 300f, 0f), confirm, "Список", true)
+    expect("verified blank vertical swipe target is not permission", Action.Swipe(0f, 0f, 0f, 300f), review, "", true)
 
     println("ACTION TRUST V2: $checked/$checked PASS")
 }
