@@ -25,7 +25,7 @@
 ## Проверки
 
 - Хостовый runner: `bash scripts/test_action_trust_v2.sh`, `kotlinc` и `java` должны быть доступны. Отсутствие компилятора = `SKIP`, а не `PASS`.
-- Авторский локальный тест: 32/32 PASS, Kotlin 1.9.0 + JDK 21, с `Action.kt` и `ActionSafetyPolicy.kt`, побайтово сверенными с текущим PR #10 baseline GitHub по blob SHA.
+- Авторский локальный тест: 34/34 PASS, Kotlin 1.9.0 + JDK 21, с `Action.kt` и `ActionSafetyPolicy.kt`, побайтово сверенными с текущим PR #10 baseline GitHub по blob SHA.
 - **НЕ ПРОВЕРЕНО:** Android Gradle, APK, интеграция с Accessibility, реальное устройство.
 
 ## Следующий шаг
