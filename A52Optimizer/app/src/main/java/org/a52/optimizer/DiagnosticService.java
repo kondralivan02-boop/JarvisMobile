@@ -1,6 +1,7 @@
 package org.a52.optimizer;
 
 import android.app.ActivityManager;
+import android.app.PendingIntent;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -29,6 +30,8 @@ public final class DiagnosticService extends Service {
     private final Handler main = new Handler(Looper.getMainLooper());
     private volatile int generation;
     private volatile int latestStartId;
+    private volatile int foregroundStartId;
+    private final Runnable endSession=() -> finish("background_deadline");
     private int sessionGeneration;
     private SamplingPlan plan;
     private String scenario;
@@ -80,17 +83,32 @@ public final class DiagnosticService extends Service {
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         latestStartId = startId;
+        if(intent!=null && "mark_lag".equals(intent.getAction())){
+            handler.post(() -> {if(active && sessionGeneration==generation){
+                if(plan.expired(SystemClock.elapsedRealtime()))finish("background_deadline");
+                else append(System.currentTimeMillis()+",user_lag_mark,,,,,,\n");
+            }else{final int id=startId;main.post(() -> {if(id==latestStartId)stopSelfResult(id);});}});
+            return START_NOT_STICKY;
+        }
         final int token = ++generation;
         if (intent == null || "stop".equals(intent.getAction())) {
             handler.post(() -> { if (token == generation) { sessionGeneration=token; finish("background_stopped"); } });
             return START_NOT_STICKY;
         }
+        foregroundStartId=startId;
         final long start = SystemClock.elapsedRealtime();
         final String selected = "agent".equals(intent.getStringExtra("scenario")) ? "agent" : "chat";
+        int immutable=PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE;
+        PendingIntent mark=PendingIntent.getService(this,1,new Intent(this,DiagnosticService.class).setAction("mark_lag"),immutable);
+        PendingIntent stop=PendingIntent.getService(this,2,new Intent(this,DiagnosticService.class).setAction("stop"),immutable);
+        PendingIntent open=PendingIntent.getActivity(this,3,new Intent(this,MainActivity.class),immutable);
         Notification notification = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_menu_info_details)
                 .setContentTitle("A52 Optimizer: диагностика")
                 .setContentText("90 секунд измерений. Можно открыть ChatGPT.")
+                .setContentIntent(open)
+                .addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_edit,"Отметить лаг",mark).build())
+                .addAction(new Notification.Action.Builder(android.R.drawable.ic_media_pause,"Остановить",stop).build())
                 .setOngoing(true)
                 .build();
         try { if (Build.VERSION.SDK_INT >= 34) {
@@ -101,23 +119,25 @@ public final class DiagnosticService extends Service {
         handler.post(() -> {
             if (token != generation) return;
             handler.removeCallbacks(sample);
+            handler.removeCallbacks(endSession);
             if (active) append(System.currentTimeMillis()+",background_restarted,,,,,,\n");
             active = true; sessionGeneration = token; count = 0;
             scenario = selected; session = java.util.UUID.randomUUID().toString();
             plan = new SamplingPlan(start); deadline = plan.deadline(); expected = plan.nextAt();
             getSharedPreferences("diagnostic",0).edit().putBoolean("active",true).putString("scenario",scenario).putString("session",session).remove("error").apply();
             append(System.currentTimeMillis() + ",background_start,,,,,,\n");
+            handler.postDelayed(endSession,plan.remaining(SystemClock.elapsedRealtime()));
             handler.post(sample);
         });
         return START_NOT_STICKY;
     }
 
     private void append(String line) {
-        synchronized(LOG_LOCK) { try (FileOutputStream out = openFileOutput("measurements_v2.csv", MODE_APPEND)) {
-            if(out.getChannel().size()==0) out.write("time_ms,phase,available_bytes,total_bytes,threshold_bytes,low_memory,thermal_status,timer_lateness_ms,scenario,session,time_utc,elapsed_realtime_ms,own_process_trim_level\n".getBytes(StandardCharsets.UTF_8));
+        synchronized(LOG_LOCK) { try (FileOutputStream out = openFileOutput("measurements_v3.csv", MODE_APPEND)) {
+            if(out.getChannel().size()==0) out.write((CsvCompat.HEADER+"\n").getBytes(StandardCharsets.UTF_8));
             ActivityManager.RunningAppProcessInfo own = new ActivityManager.RunningAppProcessInfo();
             ActivityManager.getMyMemoryState(own);
-            String row = line.trim()+","+CsvCodec.cell(scenario)+","+CsvCodec.cell(session)+","+java.time.Instant.now()+","+SystemClock.elapsedRealtime()+","+own.lastTrimLevel+"\n";
+            String row = line.trim()+","+CsvCodec.cell(scenario)+","+CsvCodec.cell(session)+","+java.time.Instant.ofEpochMilli(Long.parseLong(line.substring(0,line.indexOf(","))))+","+SystemClock.elapsedRealtime()+","+own.lastTrimLevel+","+android.os.Process.getElapsedCpuTime()+","+(Runtime.getRuntime().totalMemory()-Runtime.getRuntime().freeMemory())+"\n";
             out.write(row.getBytes(StandardCharsets.UTF_8));
         } catch (IOException | RuntimeException e) {
             getSharedPreferences("diagnostic",0).edit().putString("error",e.getClass().getSimpleName()).apply();
@@ -131,12 +151,18 @@ public final class DiagnosticService extends Service {
         if(token!=generation)return;
         active = false;
         handler.removeCallbacks(sample);
+        handler.removeCallbacks(endSession);
         append(System.currentTimeMillis() + "," + phase + ",,,,,,\n");
         getSharedPreferences("diagnostic",0).edit().putBoolean("active",false).putString("result",phase).putInt("samples",count).apply();
         main.post(() -> { if (token == generation) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelfResult(id); } });
     }
 
-    @Override public void onTimeout(int startId) { handler.post(() -> { if(startId==latestStartId) finish("background_timeout"); }); }
+    @Override public void onTimeout(int startId) {
+        final int token=generation;
+        // Notification actions have their own startId but do not renew shortService.
+        if(startId<foregroundStartId)return;
+        handler.post(() -> {if(token==generation)finish("background_timeout");});
+    }
     @Override public void onDestroy() {
         ++generation;
         handler.post(() -> { active=false; handler.removeCallbacksAndMessages(null); worker.quitSafely();

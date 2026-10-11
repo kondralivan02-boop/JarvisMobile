@@ -1,4 +1,4 @@
-# A52 Optimizer 0.6.5
+# A52 Optimizer 0.6.8
 
 Самостоятельное Android-приложение `org.a52.optimizer`, minSdk 26, targetSdk 34, compileSdk 35. Исходники 0.6.4 сохранены; основной JarvisMobile не используется и не изменяется.
 
@@ -20,8 +20,18 @@
 
 Android API предоставляет общесистемные RAM/lowMemory/threshold и thermal status. own_process_trim_level относится только к A52 Optimizer. Это не CPU/RAM/FPS ChatGPT, не доказательство зависаний его интерфейса и не причинный анализ работы AI. Без wake lock Handler задерживается в глубоком сне; дедлайн проверяется при пробуждении. OEM может остановить службу; незавершённый сеанс виден по отсутствию финальной записи. Физический A52 ещё не тестировался.
 
-Разрешение только FOREGROUND_SERVICE. Нет INTERNET, root, shell, доступа к приложениям, аккаунтам или файлам пользователя. На Android 13+ без POST_NOTIFICATIONS уведомление FGS может быть видно только в системном диспетчере активных приложений; остановка доступна в самом приложении.
+Разрешения FOREGROUND_SERVICE и POST_NOTIFICATIONS. Нет INTERNET, root, shell, доступа к приложениям, аккаунтам или файлам пользователя. На Android 13+ перед запуском запрашивается POST_NOTIFICATIONS для кнопок уведомления; при отказе сеанс не запускается.
 
 ## Сборка и проверки
 
 JDK 17, SDK platform35/build-tools35, Gradle8.9/AGP8.7.3. `./gradlew :app:assembleDebug :app:lintDebug :app:testDebugUnitTest`; `bash test.sh` — автономные Java проверки расписания и CSV плюс структурные контракты безопасности. Структурные проверки не заменяют Android/device тесты. GitHub Actions не используются.
+
+## 0.6.8 — notification marks and own-process metrics
+
+Two notification actions: «Отметить лаг» writes `user_lag_mark` into the same session without resetting its deadline; «Остановить» ends sampling. On Android13+ notification permission is requested explicitly before starting; denial does not start an invisible session. No additional permissions beyond FOREGROUND_SERVICE and POST_NOTIFICATIONS; INTERNET remains absent.
+
+`own_cpu_time_ms` is cumulative CPU time of this process, not ChatGPT CPU usage. `own_java_heap_bytes` is currently used Java heap, not total RAM/PSS. A manual lag mark records when the notification action reaches the service; it cannot precisely timestamp an earlier freeze or identify its cause.
+
+New `measurements_v3.csv` has 15 columns. Streaming export combines preserved `measurements.csv`, `measurements_v2.csv`, `measurements_v3.csv`. Headers map by name; headerless legacy layouts of 8/10/13/15 columns are treated as prefixes of the documented schema. Missing CPU/heap/session/monotonic data stay blank; UTC may be derived from existing epoch time. Unknown columns/malformed rows cause an explicit export error, not silent data loss. Original logs are never modified. CSV test fixtures cover 10/13/15 and older 8-column rows.
+
+90 seconds is the monotonic scheduling deadline, not a hard real-time guarantee: Android deep sleep, process termination and scheduling/I/O delays can defer callback execution. No wake lock or root is added. Test shortService, permission deny/allow, rapid start/stop/restart, marks at the deadline, screen off and CSV export on a real Samsung before claiming device verification.

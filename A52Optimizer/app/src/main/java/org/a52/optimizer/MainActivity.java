@@ -216,15 +216,27 @@ public final class MainActivity extends Activity {
 
     private void appendLog(String phase, Snapshot s) {
         io.execute(() -> {
-            try(FileOutputStream stream=openFileOutput(LOG_FILE,MODE_APPEND)){
+            synchronized(DiagnosticService.LOG_LOCK){try(FileOutputStream stream=openFileOutput(LOG_FILE,MODE_APPEND)){
                 String row=System.currentTimeMillis()+","+phase+","+s.available+","+s.total+","+s.threshold+","+s.low+","+s.thermal+",\n";
                 stream.write(row.getBytes(StandardCharsets.UTF_8));
-            }catch(IOException e){android.util.Log.e("A52Optimizer","Activity log write failed",e);}
+            }catch(IOException e){android.util.Log.e("A52Optimizer","Activity log write failed",e);}}
         });
     }
 
 
     private void beginSession() {
+        if(android.os.Build.VERSION.SDK_INT>=33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},53);return;
+        }
+        startDiagnosticSession();
+    }
+    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] grants){
+        super.onRequestPermissionsResult(request,permissions,grants);
+        if(request!=53)return;
+        if(grants.length>0 && grants[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)startDiagnosticSession();
+        else render(capture(),"Уведомления не разрешены. Кнопки отметки лага требуют разрешения; диагностика не запущена.");
+    }
+    private void startDiagnosticSession() {
         try {
             startForegroundService(new Intent(this, DiagnosticService.class).putExtra("scenario", scenario.getSelectedItemPosition()==1?"agent":"chat"));
             render(capture(), "Сеанс запущен. Открой ChatGPT; вернись через 90 секунд.");
@@ -242,11 +254,20 @@ public final class MainActivity extends Activity {
         final android.net.Uri uri=data.getData();
         io.execute(() -> {
             String message;
-            try(java.io.InputStream input=openFileInput("measurements_v2.csv");
-                java.io.OutputStream output=getContentResolver().openOutputStream(uri,"w")){
+            try(java.io.OutputStream output=getContentResolver().openOutputStream(uri,"w")){
                 if(output==null)throw new IOException("destination unavailable");
-                synchronized(DiagnosticService.LOG_LOCK){byte[] buffer=new byte[8192];int n;
-                    while((n=input.read(buffer))!=-1)output.write(buffer,0,n);}
+                java.io.Writer writer=new java.io.OutputStreamWriter(output,StandardCharsets.UTF_8);
+                synchronized(DiagnosticService.LOG_LOCK){
+                    writer.write(CsvCompat.HEADER+"\n");
+                    for(String name:new String[]{"measurements.csv","measurements_v2.csv","measurements_v3.csv"}){
+                        java.io.File file=new java.io.File(getFilesDir(),name);
+                        if(!file.exists())continue;
+                        try(java.io.Reader reader=new java.io.InputStreamReader(new java.io.FileInputStream(file),StandardCharsets.UTF_8)){
+                            CsvCompat.convert(reader,writer);
+                        }
+                    }
+                    writer.flush();
+                }
                 message="CSV сохранён. Поделись им через файловый менеджер.";
             }catch(IOException|RuntimeException e){message="Экспорт не завершён: "+e.getClass().getSimpleName();}
             final String text=message; runOnUiThread(() -> {if(!isDestroyed())render(capture(),text);});
@@ -254,7 +275,7 @@ public final class MainActivity extends Activity {
     }
 
     private void render(Snapshot s, String result) {
-        String body = "A52 Optimizer · 0.6.5\n\nДоступно RAM: " + mib(s.available) +
+        String body = "A52 Optimizer · 0.6.8\n\nДоступно RAM: " + mib(s.available) +
                 "\nВсего RAM: " + mib(s.total) +
                 "\nПорог нехватки: " + mib(s.threshold) +
                 "\nСистемный сигнал нехватки: " + (s.available<0?"НЕДОСТУПНО":s.low ? "ДА" : "НЕТ") +
