@@ -63,7 +63,11 @@ object ActionTrustPolicyV2 {
             is Action.TypeText,
             is Action.TypeViewId -> {
                 // Typing into an unknown focus is not a safe routine action.
-                return if (targetVerified) Decision.AUTO else Decision.REVIEW_TARGET
+                return if (targetVerified && liveTargetDescriptor.isNotBlank()) {
+                    Decision.AUTO
+                } else {
+                    Decision.REVIEW_TARGET
+                }
             }
 
             else -> return Decision.AUTO
