@@ -260,11 +260,17 @@ require(
     and "ownerGate.canExecuteAndroidActions(" in voice,
     "Voice confirmation must re-check owner authorization",
 )
+replacement_start = voice.index("val replacementCommand = VoiceWakePhrase.commandAfterWake(raw)")
+replacement_end = voice.index("executeCommand(replacementCommand)", replacement_start)
+replacement_flow = voice[replacement_start:replacement_end]
 require(
-    "if (pending != null) {" in voice
-    and "val replacementCommand = stripWakePhrase(raw)" in voice
-    and "pendingConfirmation = null" in voice,
-    "A new wake-word command must clear a stale pending voice confirmation",
+    "if (pending != null) {" in voice[:replacement_start]
+    and "if (replacementCommand == null)" in replacement_flow
+    and "return" in replacement_flow
+    and "ConfirmationTicketGate.discard(pendingConfirmationTicket)" in replacement_flow
+    and "pendingConfirmationTicket = null" in replacement_flow
+    and "pendingConfirmation = null" in replacement_flow,
+    "A new wake-word command must clear a stale pending voice confirmation before execution",
 )
 require(
     voice.count("pendingConfirmation = null") >= 4
