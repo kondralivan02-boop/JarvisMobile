@@ -9,3 +9,4 @@ bash tests/run_csv_test.sh
 bash tests/run_lag_test.sh
 python3 validate.py
 python3 -m unittest discover -s tests -p test_frame_probe.py -v
+python3 -m unittest discover -s tests -p test_perfetto_capture.py -v
