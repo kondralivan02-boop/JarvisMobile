@@ -8,3 +8,4 @@ java -cp "$tmp" org.a52.optimizer.SamplingPlanTest
 bash tests/run_csv_test.sh
 bash tests/run_lag_test.sh
 python3 validate.py
+python3 -m unittest discover -s tests -p test_frame_probe.py -v
