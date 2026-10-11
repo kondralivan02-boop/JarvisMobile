@@ -46,5 +46,8 @@ fun main() {
     expect("verified horizontal swipe still requires confirmation", Action.Swipe(0f, 0f, 300f, 0f), confirm, "Список", true)
     expect("verified blank vertical swipe target is not permission", Action.Swipe(0f, 0f, 0f, 300f), review, "", true)
 
+    expect("verified but blank typing target is not permission", Action.TypeText("hello"), review, "", true)
+    expect("verified but blank view-ID typing target is not permission", Action.TypeViewId("app:id/text", "hello"), review, "", true)
+
     println("ACTION TRUST V2: $checked/$checked PASS")
 }
