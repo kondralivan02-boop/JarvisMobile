@@ -1,0 +1,18 @@
+A52 Optimizer 0.6.9 versionCode13 package org.a52.optimizer
+Source commit: 35781c577b33c2cdb10201a3d6eb12bcd477e300
+Based on ef4133613d91771ec3edd22c24071c61a769deb1
+JDK17 / Gradle8.9 / AGP8.7.3 / compile35 target34 min26
+bash test.sh: sampling62/62, CSV19/19, lag14/14 PASS; static22 PASS
+First regression failure: LagCorrelationTest case14, unknown thermal incorrectly shown as no heat
+Fix: unknown thermal shown as n/a; production diagnostics unchanged
+Gradle assembleDebug + lintDebug + testDebugUnitTest: BUILD SUCCESSFUL
+Gradle unit-test task: NO-SOURCE (not counted as PASS)
+Lint: 0 errors / 5 warnings
+apksigner: Verifies, v2=true, one signer
+Certificate matches published0.6.8: PASS
+Certificate SHA256: 50f25d94e40cfb0ff27e8012a50c723ed9f8c01cef7c1287a44cbff51d026610
+APK SHA256: 362f514fd3fa2d5d5c0975c104e08d045d2f8baaede99eea6636b22cb8ba74f7
+APK size: 29321 bytes
+Permissions: FOREGROUND_SERVICE, POST_NOTIFICATIONS; INTERNET absent
+Device test: NOT RUN; certificate of physical installation not inspected
+Previous0.6.8 APK preserved; no JarvisMobile/main changes; no CI used

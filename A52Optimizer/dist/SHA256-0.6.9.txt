@@ -1,0 +1,1 @@
+362f514fd3fa2d5d5c0975c104e08d045d2f8baaede99eea6636b22cb8ba74f7  dist/A52Optimizer-0.6.9-debug.apk
