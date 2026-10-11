@@ -128,6 +128,16 @@ require("cameraCaptureConfirmed = confirmationTicket.cameraCaptureAuthorized" no
         "Local commands cannot inherit user-confirmed shutter privileges")
 require('"stale harmless target becoming shutter is blocked at dispatch"' in (ROOT / "scripts/tests/CameraSafetyPolicyJvmTest.kt").read_text(),
         "JVM regression for a changed shutter target is missing")
+jvm_camera_tests = (ROOT / "scripts/tests/CameraSafetyPolicyJvmTest.kt").read_text()
+require(
+    all(name in jvm_camera_tests for name in (
+        "fresh shutter observation blocks text click after benign preflight",
+        "fresh shutter observation blocks view ID click after benign preflight",
+        "generic confirmation does not authorize shutter on text click",
+        "shutter-specific confirmation allows intended selected text click",
+    )),
+    "Camera JVM regressions must cover dynamic ClickText/ClickViewId dispatch and explicit authorization",
+)
 require("Tap OK | target=" in engine,
         "Tap results must expose the observed target descriptor")
 require("camera shutter" in client and "take-photo" in client,
