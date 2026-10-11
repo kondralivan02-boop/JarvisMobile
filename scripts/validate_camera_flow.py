@@ -84,6 +84,26 @@ require(
     and tap_body.index("ActionSafetyPolicy.canDispatch(") < tap_body.index(".tap(action.x, action.y)"),
     "Coordinate tap must recheck the freshly observed target BEFORE dispatching a gesture",
 )
+accessibility = (ROOT / "app/src/main/java/io/jarvis/mobile/accessibility/JarvisAccessibilityService.kt").read_text()
+require(
+    "clickText(action.text, cameraCaptureConfirmed)" in engine
+    and "clickViewId(action.viewId, cameraCaptureConfirmed)" in engine,
+    "Text and view-ID clicks must forward shutter consent into accessibility dispatch",
+)
+require(
+    "clickNodeOrParent(target, Action.ClickText(text), cameraCaptureConfirmed)" in accessibility
+    and "clickNodeOrParent(target, Action.ClickViewId(viewId), cameraCaptureConfirmed)" in accessibility,
+    "Accessibility must validate the selected click target, not only the planner's previous observation",
+)
+click_body = accessibility[
+    accessibility.index("private fun clickNodeOrParent("):
+    accessibility.index("companion object {")
+]
+require(
+    "ActionSafetyPolicy.canDispatch(action, actualTarget, cameraCaptureConfirmed)" in click_body
+    and click_body.index("ActionSafetyPolicy.canDispatch(") < click_body.index("candidate.performAction("),
+    "Each clickable accessibility target must pass the camera safety gate before ACTION_CLICK",
+)
 require("ActionSafetyPolicy.canDispatch(action, actionTargetDescriptor(action), cameraCaptureConfirmed)" in engine,
         "Camera safety must re-evaluate the live target before Android dispatch")
 require('throw SecurityException("Camera shutter requires separate confirmation")' in engine,
