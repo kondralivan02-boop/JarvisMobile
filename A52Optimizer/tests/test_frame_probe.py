@@ -58,6 +58,15 @@ class FrameProbeTests(unittest.TestCase):
         self.assertEqual(result["p50_ms"], 10)
         self.assertEqual(result["p99_ms"], 1000)
 
+    def test_pending_timestamp_is_not_a_freeze(self):
+        raw = dataset("0,1000000000,9223372036854775807", "0,1020000000,1032000000")
+        for hz in (60, 90):
+            result = module.analyze_text(raw, hz)
+            self.assertEqual(result["frames"], 1)
+            self.assertEqual(result["skipped_rows"]["invalid"], 1)
+            self.assertEqual(result["max_ms"], 12)
+            self.assertEqual(result["over_700_ms"], 0)
+
     def test_multiple_blocks(self):
         raw = dataset("0,1000000000,1010000000") + dataset("0,1030000000,1040000000")
         self.assertEqual(module.analyze_text(raw, 60)["frames"], 2)

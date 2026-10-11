@@ -73,7 +73,8 @@ def parse_framestats(contents: str) -> tuple[list[Frame], dict[str, int]]:
         if flags != 0:
             stats["flagged"] += 1
             continue
-        if intended <= 0 or completed <= intended:
+        # Unfinished HWUI timestamps use the signed 64-bit sentinel.
+        if intended <= 0 or completed <= intended or completed >= (1 << 63) - 1:
             stats["invalid"] += 1
             continue
         key = (intended, completed)
