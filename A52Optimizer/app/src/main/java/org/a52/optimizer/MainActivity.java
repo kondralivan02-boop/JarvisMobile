@@ -305,7 +305,7 @@ public final class MainActivity extends Activity {
     }
 
     private void render(Snapshot s, String result) {
-        String body = "A52 Optimizer · 0.6.8\n\nДоступно RAM: " + mib(s.available) +
+        String body = "A52 Optimizer · 0.6.9\n\nДоступно RAM: " + mib(s.available) +
                 "\nВсего RAM: " + mib(s.total) +
                 "\nПорог нехватки: " + mib(s.threshold) +
                 "\nСистемный сигнал нехватки: " + (s.available<0?"НЕДОСТУПНО":s.low ? "ДА" : "НЕТ") +

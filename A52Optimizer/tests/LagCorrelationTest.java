@@ -36,6 +36,10 @@ public final class LagCorrelationTest {
         for (int i=0; i<8; i++) many.append(row(1000+i, "user_lag_mark", "s"+i, 100+i, -1, -1, false, -1));
         String limited = LagCorrelation.analyze(new StringReader(many.toString()));
         check(limited.contains("Автоанализ отметок: 8 (показаны последние 5)"));
+        String unknown = LagCorrelation.analyze(new StringReader(header +
+                row(1,"background_sample","u",100,-1,-1,false,-1) +
+                row(2,"user_lag_mark","u",101,-1,-1,false,-1)));
+        check(unknown.contains("нагрев ≥умеренного: н/д"));
         System.out.println("Lag correlation: " + checks + "/" + checks + " PASS");
     }
 }

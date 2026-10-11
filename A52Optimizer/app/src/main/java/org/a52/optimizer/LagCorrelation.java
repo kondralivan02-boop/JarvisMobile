@@ -109,7 +109,7 @@ final class LagCorrelation {
     private static String summarize(Point mark, List<Point> samples) {
         Point before = null, after = null;
         long minRam = Long.MAX_VALUE, maxLate = -1;
-        boolean pressure = false, warm = false;
+        boolean pressure = false, warm = false, thermalKnown = false;
         int nearby = 0;
         for (Point s : samples) {
             long delta = s.mono - mark.mono;
@@ -120,6 +120,7 @@ final class LagCorrelation {
             if (s.ram >= 0) minRam = Math.min(minRam, s.ram);
             if (s.lateness >= 0) maxLate = Math.max(maxLate, s.lateness);
             pressure |= s.low || (s.threshold >= 0 && s.ram >= 0 && s.ram <= s.threshold);
+            thermalKnown |= s.thermal >= 0;
             warm |= s.thermal >= 2;
         }
         String timestamp = Instant.ofEpochMilli(mark.epoch).atZone(ZoneId.systemDefault()).format(LOCAL_TIME);
@@ -130,7 +131,7 @@ final class LagCorrelation {
         else b.append("\n±10 с: RAM минимум ").append(minRam == Long.MAX_VALUE ? "н/д" : mib(minRam))
                 .append(", задержка таймера максимум ").append(maxLate < 0 ? "н/д" : maxLate + " мс")
                 .append(", нехватка RAM: ").append(pressure ? "есть признаки" : "не обнаружена")
-                .append(", нагрев ≥умеренного: ").append(warm ? "да" : "нет");
+                .append(", нагрев ≥умеренного: ").append(warm ? "да" : thermalKnown ? "нет" : "н/д");
         return b.toString();
     }
 
