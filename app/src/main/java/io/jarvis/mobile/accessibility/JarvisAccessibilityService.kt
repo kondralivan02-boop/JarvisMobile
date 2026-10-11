@@ -7,6 +7,8 @@ import android.graphics.Rect
 import android.os.Bundle
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import io.jarvis.mobile.agent.Action
+import io.jarvis.mobile.agent.ActionSafetyPolicy
 
 class JarvisAccessibilityService : AccessibilityService() {
 
@@ -107,20 +109,20 @@ class JarvisAccessibilityService : AccessibilityService() {
         }
     }
 
-    fun clickText(text: String): Boolean {
+    fun clickText(text: String, cameraCaptureConfirmed: Boolean = false): Boolean {
         val root = rootInActiveWindow ?: return false
         val target = root.findAccessibilityNodeInfosByText(text)
             .firstOrNull { it.isVisibleToUser }
             ?: return false
-        return clickNodeOrParent(target)
+        return clickNodeOrParent(target, Action.ClickText(text), cameraCaptureConfirmed)
     }
 
-    fun clickViewId(viewId: String): Boolean {
+    fun clickViewId(viewId: String, cameraCaptureConfirmed: Boolean = false): Boolean {
         val root = rootInActiveWindow ?: return false
         val target = root.findAccessibilityNodeInfosByViewId(viewId)
             .firstOrNull { it.isVisibleToUser }
             ?: return false
-        return clickNodeOrParent(target)
+        return clickNodeOrParent(target, Action.ClickViewId(viewId), cameraCaptureConfirmed)
     }
 
     fun typeText(text: String): Boolean {
@@ -340,12 +342,25 @@ class JarvisAccessibilityService : AccessibilityService() {
         return out.toString()
     }
 
-    private fun clickNodeOrParent(node: AccessibilityNodeInfo?): Boolean {
+    private fun clickNodeOrParent(
+        node: AccessibilityNodeInfo?,
+        action: Action,
+        cameraCaptureConfirmed: Boolean
+    ): Boolean {
+        // The node selected now may differ from the one observed by the planner.
+        // Preserve child labels while checking each clickable ancestor.
+        val selectedDescription = node?.let { describeNodeChain(it) }.orEmpty()
         var current = node
         repeat(8) {
-            if (current == null) return false
-            if (current!!.isClickable && current!!.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
-            current = current!!.parent
+            val candidate = current ?: return false
+            if (candidate.isClickable) {
+                val actualTarget = selectedDescription + " | " + describeNodeChain(candidate)
+                if (!ActionSafetyPolicy.canDispatch(action, actualTarget, cameraCaptureConfirmed)) {
+                    throw SecurityException("Camera shutter requires separate confirmation")
+                }
+                if (candidate.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+            }
+            current = candidate.parent
         }
         return false
     }
