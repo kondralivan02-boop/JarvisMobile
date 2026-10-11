@@ -73,8 +73,17 @@ require(r'Regex("""\b(сфотографируй|сфоткай|сними\s+ф�
         "Russian explicit-photo regex must use Kotlin raw-string escapes correctly")
 require(r'Regex("""\b(take|make|shoot)\s+(a\s+)?(photo|picture)\b""")' in orchestrator,
         "English explicit-photo regex must use Kotlin raw-string escapes correctly")
-require("tapWithContext(action)" in engine,
-        "Tap execution must preserve target context")
+require("tapWithContext(action, cameraCaptureConfirmed)" in engine,
+        "Tap execution must forward shutter authorization to the last-moment check")
+tap_body = engine[
+    engine.index("private fun tapWithContext("):
+    engine.index("private fun readNotifications(")
+]
+require(
+    "ActionSafetyPolicy.canDispatch(action, target, cameraCaptureConfirmed)" in tap_body
+    and tap_body.index("ActionSafetyPolicy.canDispatch(") < tap_body.index(".tap(action.x, action.y)"),
+    "Coordinate tap must recheck the freshly observed target BEFORE dispatching a gesture",
+)
 require("ActionSafetyPolicy.canDispatch(action, actionTargetDescriptor(action), cameraCaptureConfirmed)" in engine,
         "Camera safety must re-evaluate the live target before Android dispatch")
 require('throw SecurityException("Camera shutter requires separate confirmation")' in engine,
