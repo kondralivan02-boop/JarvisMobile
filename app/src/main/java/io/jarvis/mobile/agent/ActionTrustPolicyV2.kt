@@ -33,6 +33,11 @@ object ActionTrustPolicyV2 {
                 if (ActionSafetyPolicy.isCameraCaptureAction(action, liveTargetDescriptor)) {
                     return Decision.CONFIRM
                 }
+                // Keep the existing horizontal-swipe consent boundary: a
+                // verified label alone cannot prove the gesture is reversible.
+                if (action is Action.Swipe && ActionSafetyPolicy.confirmationText(action) != null) {
+                    return Decision.CONFIRM
+                }
                 val sensitiveLabel = when (action) {
                     is Action.ClickText -> action.text
                     is Action.ClickViewId -> action.viewId
@@ -49,6 +54,9 @@ object ActionTrustPolicyV2 {
                     ) != null) {
                     return Decision.CONFIRM
                 }
+                // The verification flag is not a substitute for an actual
+                // current accessibility observation.
+                if (liveTargetDescriptor.isBlank()) return Decision.REVIEW_TARGET
                 return if (targetVerified) Decision.AUTO else Decision.REVIEW_TARGET
             }
 
