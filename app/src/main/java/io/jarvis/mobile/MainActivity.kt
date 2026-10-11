@@ -553,7 +553,7 @@ class MainActivity : Activity() {
                         contentResolver
                             .takePersistableUriPermission(
                                 uri,
-                                takeFlags
+                                Intent.FLAG_GRANT_READ_URI_PERMISSION
                             )
                     }
                 }
