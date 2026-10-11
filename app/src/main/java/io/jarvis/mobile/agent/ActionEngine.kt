@@ -69,7 +69,7 @@ class ActionEngine(private val context: Context) {
             Action.BluetoothSettings -> openSystemSettings(Settings.ACTION_BLUETOOTH_SETTINGS, "Bluetooth settings")
             Action.DisplaySettings -> openSystemSettings(Settings.ACTION_DISPLAY_SETTINGS, "Display settings")
             Action.SoundSettings -> openSystemSettings(Settings.ACTION_SOUND_SETTINGS, "Sound settings")
-            is Action.Tap -> tapWithContext(action)
+            is Action.Tap -> tapWithContext(action, cameraCaptureConfirmed)
             is Action.Swipe -> requireService().swipe(
                 action.fromX,
                 action.fromY,
@@ -200,12 +200,19 @@ class ActionEngine(private val context: Context) {
             else -> ""
         }
 
-    private fun tapWithContext(action: Action.Tap): String {
+    private fun tapWithContext(action: Action.Tap, cameraCaptureConfirmed: Boolean): String {
         val service = requireService()
         val target =
             service
                 .describeNodeAt(action.x, action.y)
                 .trim()
+
+        // Re-evaluate the actual target immediately before issuing the gesture.
+        // The screen may change between execute() preflight and this second
+        // accessibility observation. Neither check makes Android UI atomic.
+        if (!ActionSafetyPolicy.canDispatch(action, target, cameraCaptureConfirmed)) {
+            throw SecurityException("Camera shutter requires separate confirmation")
+        }
 
         service
             .tap(action.x, action.y)
