@@ -6,7 +6,8 @@ package io.jarvis.mobile.visionbridge
  * identity, obtain explicit user consent, and select the capture source with
  * Windows' UI before invoking approve().
  *
- * A Grant is process-local, unforgeable by external peers, and revoked by stop().
+ * A Grant is a process-local identity token, not network authentication,
+ * and is revoked by stop(). Never serialize it or accept one from the network.
  * Neither JPEG content nor secrets are stored between calls.
  */
 class VisionBridgeFrameGate(
@@ -16,10 +17,11 @@ class VisionBridgeFrameGate(
 ) {
     enum class State { IDLE, PENDING, SHARING, STOPPED }
 
-    data class Grant internal constructor(val generation: Long)
+    class Grant internal constructor(internal val generation: Long)
 
     private var state = State.IDLE
     private var generation = 0L
+    private var activeGrant: Grant? = null
     private var fingerprint: String? = null
     private var sourceId: String? = null
     private var pendingSince = 0L
@@ -50,7 +52,7 @@ class VisionBridgeFrameGate(
         lastAcceptedAt = null
         lastSequence = -1L
         state = State.PENDING
-        return Grant(generation)
+        return Grant(generation).also { activeGrant = it }
     }
 
     /**
@@ -65,7 +67,7 @@ class VisionBridgeFrameGate(
         selectedSourceId: String,
         sharingTtlMs: Long = 300_000L
     ): Boolean {
-        if (state != State.PENDING || grant?.generation != generation) return false
+        if (state != State.PENDING || grant !== activeGrant) return false
         val now = monotonicMs()
         if (now < pendingSince || now - pendingSince >= PENDING_TTL_MS) {
             stop()
@@ -98,7 +100,7 @@ class VisionBridgeFrameGate(
         sequence: Long,
         jpeg: ByteArray
     ): ByteArray? {
-        if (state != State.SHARING || grant?.generation != generation) return null
+        if (state != State.SHARING || grant !== activeGrant) return null
         val now = monotonicMs()
         if (now < approvedAt || now - approvedAt >= ttlMs) {
             stop()
@@ -129,6 +131,7 @@ class VisionBridgeFrameGate(
     fun stop() {
         generation += 1L
         fingerprint = null
+        activeGrant = null
         sourceId = null
         pendingSince = 0L
         approvedAt = 0L
