@@ -12,6 +12,18 @@ object ActionSafetyPolicy {
     fun canDispatch(action: Action, currentTargetDescriptor: String, cameraCaptureConfirmed: Boolean = false): Boolean =
         cameraCaptureConfirmed || !isCameraCaptureAction(action, currentTargetDescriptor)
 
+    /**
+     * Coordinate gestures must fail closed when Accessibility cannot identify
+     * the currently selected target. An unknown target cannot be declared safe
+     * by a previous screen observation or by a camera confirmation.
+     */
+    fun canDispatchObservedTap(
+        action: Action.Tap,
+        currentTargetDescriptor: String,
+        cameraCaptureConfirmed: Boolean = false
+    ): Boolean = currentTargetDescriptor.isNotBlank() &&
+        canDispatch(action, currentTargetDescriptor, cameraCaptureConfirmed)
+
     fun confirmationText(
         action: Action,
         targetDescriptor: String = "",

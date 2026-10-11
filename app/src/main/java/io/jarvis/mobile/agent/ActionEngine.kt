@@ -69,7 +69,7 @@ class ActionEngine(private val context: Context) {
             Action.BluetoothSettings -> openSystemSettings(Settings.ACTION_BLUETOOTH_SETTINGS, "Bluetooth settings")
             Action.DisplaySettings -> openSystemSettings(Settings.ACTION_DISPLAY_SETTINGS, "Display settings")
             Action.SoundSettings -> openSystemSettings(Settings.ACTION_SOUND_SETTINGS, "Sound settings")
-            is Action.Tap -> tapWithContext(action)
+            is Action.Tap -> tapWithContext(action, cameraCaptureConfirmed)
             is Action.Swipe -> requireService().swipe(
                 action.fromX,
                 action.fromY,
@@ -77,8 +77,8 @@ class ActionEngine(private val context: Context) {
                 action.toY,
                 action.durationMs
             ).requireSuccess("Swipe")
-            is Action.ClickText -> requireService().clickText(action.text).requireSuccess("Click text")
-            is Action.ClickViewId -> requireService().clickViewId(action.viewId).requireSuccess("Click view id")
+            is Action.ClickText -> requireService().clickText(action.text, cameraCaptureConfirmed).requireSuccess("Click text")
+            is Action.ClickViewId -> requireService().clickViewId(action.viewId, cameraCaptureConfirmed).requireSuccess("Click view id")
             is Action.TypeText -> requireService().typeText(action.text).requireSuccess("Type text")
             is Action.TypeViewId -> requireService().typeTextByViewId(action.viewId, action.text).requireSuccess("Type view id")
             Action.ScrollForward -> requireService().scrollForward().requireSuccess("Scroll forward")
@@ -200,23 +200,25 @@ class ActionEngine(private val context: Context) {
             else -> ""
         }
 
-    private fun tapWithContext(action: Action.Tap): String {
+    private fun tapWithContext(action: Action.Tap, cameraCaptureConfirmed: Boolean): String {
         val service = requireService()
         val target =
             service
                 .describeNodeAt(action.x, action.y)
                 .trim()
 
+        // Re-evaluate the actual target immediately before issuing the gesture.
+        // The screen may change between execute() preflight and this second
+        // accessibility observation. Neither check makes Android UI atomic.
+        if (!ActionSafetyPolicy.canDispatchObservedTap(action, target, cameraCaptureConfirmed)) {
+            throw SecurityException("Coordinate tap target is unknown or camera shutter requires confirmation")
+        }
+
         service
             .tap(action.x, action.y)
             .requireSuccess("Tap")
 
-        return if (target.isBlank()) {
-            "Tap OK"
-        } else {
-            "Tap OK | target=" +
-                target.take(700)
-        }
+        return "Tap OK | target=" + target.take(700)
     }
 
     private fun readNotifications(): String {

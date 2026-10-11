@@ -73,8 +73,43 @@ require(r'Regex("""\b(сфотографируй|сфоткай|сними\s+ф�
         "Russian explicit-photo regex must use Kotlin raw-string escapes correctly")
 require(r'Regex("""\b(take|make|shoot)\s+(a\s+)?(photo|picture)\b""")' in orchestrator,
         "English explicit-photo regex must use Kotlin raw-string escapes correctly")
-require("tapWithContext(action)" in engine,
-        "Tap execution must preserve target context")
+require("tapWithContext(action, cameraCaptureConfirmed)" in engine,
+        "Tap execution must forward shutter authorization to the last-moment check")
+tap_body = engine[
+    engine.index("private fun tapWithContext("):
+    engine.index("private fun readNotifications(")
+]
+require(
+    "ActionSafetyPolicy.canDispatchObservedTap(action, target, cameraCaptureConfirmed)" in tap_body
+    and tap_body.index("ActionSafetyPolicy.canDispatchObservedTap(") < tap_body.index(".tap(action.x, action.y)"),
+    "Coordinate tap must recheck the freshly observed target BEFORE dispatching a gesture",
+)
+accessibility = (ROOT / "app/src/main/java/io/jarvis/mobile/accessibility/JarvisAccessibilityService.kt").read_text()
+require(
+    "clickText(action.text, cameraCaptureConfirmed)" in engine
+    and "clickViewId(action.viewId, cameraCaptureConfirmed)" in engine,
+    "Text and view-ID clicks must forward shutter consent into accessibility dispatch",
+)
+require(
+    "clickNodeOrParent(target, Action.ClickText(text), cameraCaptureConfirmed)" in accessibility
+    and "clickNodeOrParent(target, Action.ClickViewId(viewId), cameraCaptureConfirmed)" in accessibility,
+    "Accessibility must validate the selected click target, not only the planner's previous observation",
+)
+click_body = accessibility[
+    accessibility.index("private fun clickNodeOrParent("):
+    accessibility.index("companion object {")
+]
+require(
+    "ActionSafetyPolicy.canDispatch(action, actualTarget, cameraCaptureConfirmed)" in click_body
+    and click_body.index("ActionSafetyPolicy.canDispatch(") < click_body.index("candidate.performAction("),
+    "Each clickable accessibility target must pass the camera safety gate before ACTION_CLICK",
+)
+require(
+    "fun canDispatchObservedTap(" in safety
+    and "currentTargetDescriptor.isNotBlank()" in safety
+    and "canDispatch(action, currentTargetDescriptor, cameraCaptureConfirmed)" in safety,
+    "Unobserved coordinate targets must fail closed even with camera authorization",
+)
 require("ActionSafetyPolicy.canDispatch(action, actionTargetDescriptor(action), cameraCaptureConfirmed)" in engine,
         "Camera safety must re-evaluate the live target before Android dispatch")
 require('throw SecurityException("Camera shutter requires separate confirmation")' in engine,
@@ -99,6 +134,16 @@ require("cameraCaptureConfirmed = confirmationTicket.cameraCaptureAuthorized" no
         "Local commands cannot inherit user-confirmed shutter privileges")
 require('"stale harmless target becoming shutter is blocked at dispatch"' in (ROOT / "scripts/tests/CameraSafetyPolicyJvmTest.kt").read_text(),
         "JVM regression for a changed shutter target is missing")
+jvm_camera_tests = (ROOT / "scripts/tests/CameraSafetyPolicyJvmTest.kt").read_text()
+require(
+    all(name in jvm_camera_tests for name in (
+        "fresh shutter observation blocks text click after benign preflight",
+        "fresh shutter observation blocks view ID click after benign preflight",
+        "generic confirmation does not authorize shutter on text click",
+        "shutter-specific confirmation allows intended selected text click",
+    )),
+    "Camera JVM regressions must cover dynamic ClickText/ClickViewId dispatch and explicit authorization",
+)
 require("Tap OK | target=" in engine,
         "Tap results must expose the observed target descriptor")
 require("camera shutter" in client and "take-photo" in client,

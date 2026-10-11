@@ -49,6 +49,31 @@ fun main() {
         }
     }
 
+    test("fresh shutter observation overrides benign preliminary tap target") {
+        val tap = Action.Tap(10f, 20f)
+        ActionSafetyPolicy.canDispatch(tap, "Настройки", cameraCaptureConfirmed = false) &&
+            !ActionSafetyPolicy.canDispatch(tap, "Фото", cameraCaptureConfirmed = false)
+    }
+    test("fresh shutter observation blocks text click after benign preflight") {
+        val click = Action.ClickText("Продолжить")
+        ActionSafetyPolicy.canDispatch(click, "Открыть меню", cameraCaptureConfirmed = false) &&
+            !ActionSafetyPolicy.canDispatch(click, "Фото | android.widget.ImageButton", cameraCaptureConfirmed = false)
+    }
+    test("fresh shutter observation blocks view ID click after benign preflight") {
+        val click = Action.ClickViewId("app:id/action_button")
+        ActionSafetyPolicy.canDispatch(click, "Открыть меню", cameraCaptureConfirmed = false) &&
+            !ActionSafetyPolicy.canDispatch(click, "Camera shutter | android.widget.ImageButton", cameraCaptureConfirmed = false)
+    }
+    test("generic confirmation does not authorize shutter on text click") {
+        !ActionSafetyPolicy.canDispatch(
+            Action.ClickText("Продолжить"), "Фото", cameraCaptureConfirmed = false
+        )
+    }
+    test("shutter-specific confirmation allows intended selected text click") {
+        ActionSafetyPolicy.canDispatch(
+            Action.ClickText("Фото"), "Фото", cameraCaptureConfirmed = true
+        )
+    }
     test("stale harmless target becoming shutter is blocked at dispatch") {
         !ActionSafetyPolicy.canDispatch(Action.Tap(10f, 20f), "Фото", cameraCaptureConfirmed = false)
     }
