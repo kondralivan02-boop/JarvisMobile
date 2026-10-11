@@ -77,8 +77,8 @@ class ActionEngine(private val context: Context) {
                 action.toY,
                 action.durationMs
             ).requireSuccess("Swipe")
-            is Action.ClickText -> requireService().clickText(action.text).requireSuccess("Click text")
-            is Action.ClickViewId -> requireService().clickViewId(action.viewId).requireSuccess("Click view id")
+            is Action.ClickText -> requireService().clickText(action.text, cameraCaptureConfirmed).requireSuccess("Click text")
+            is Action.ClickViewId -> requireService().clickViewId(action.viewId, cameraCaptureConfirmed).requireSuccess("Click view id")
             is Action.TypeText -> requireService().typeText(action.text).requireSuccess("Type text")
             is Action.TypeViewId -> requireService().typeTextByViewId(action.viewId, action.text).requireSuccess("Type view id")
             Action.ScrollForward -> requireService().scrollForward().requireSuccess("Scroll forward")
