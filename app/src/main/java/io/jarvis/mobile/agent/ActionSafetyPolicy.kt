@@ -15,6 +15,9 @@ object ActionSafetyPolicy {
         cameraCaptureConfirmed: Boolean = false,
         approvedConfirmationText: String? = null
     ): Boolean {
+        // A single camera confirmation may never authorize a simultaneous
+        // deletion/payment/other irreversible label on the same observed target.
+        if (isMixedCameraAndHighImpactUiTarget(action, currentTargetDescriptor)) return false
         // Compare the warning actually approved with a fresh target observation.
         // A photo-specific ticket cannot authorize an unrelated delete/payment click.
         val required = confirmationText(action, currentTargetDescriptor) ?: return true
@@ -122,6 +125,18 @@ object ActionSafetyPolicy {
 
             else -> null
         }
+    }
+
+    fun isMixedCameraAndHighImpactUiTarget(
+        action: Action, targetDescriptor: String
+    ): Boolean {
+        val fullLabel = when (action) {
+            is Action.ClickText -> captureDescriptor(action.text, targetDescriptor)
+            is Action.ClickViewId -> captureDescriptor(action.viewId, targetDescriptor)
+            is Action.Tap -> targetDescriptor
+            else -> return false
+        }
+        return isCameraCaptureTarget(fullLabel) && riskyClickDescription(fullLabel) != null
     }
 
     fun isCameraCaptureAction(
