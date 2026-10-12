@@ -8,7 +8,6 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
-import java.security.SecureRandom
 import java.util.UUID
 import javax.crypto.Cipher
 import javax.crypto.SecretKey
@@ -194,9 +193,14 @@ class ExperienceJournal(
     }
 
     private fun encrypt(clear: ByteArray): ByteArray {
-        val iv = ByteArray(IV_BYTES).also { SecureRandom().nextBytes(it) }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(128, iv))
+        // AndroidKeyStore keys with randomizedEncryptionRequired=true reject a
+        // caller-supplied IV, even a SecureRandom-generated one. Let the
+        // provider generate the nonce, then persist its actual IV for decrypt.
+        // Never relax the Android Keystore randomized-encryption requirement.
+        cipher.init(Cipher.ENCRYPT_MODE, key)
+        val iv = cipher.iv ?: throw CorruptExperienceJournal("GCM provider supplied no IV")
+        if (iv.size != IV_BYTES) throw CorruptExperienceJournal("Unexpected GCM IV size")
         cipher.updateAAD(HEADER)
         val blob = HEADER + iv + cipher.doFinal(clear)
         if (blob.size > policy.maxBytes) throw CorruptExperienceJournal("Encrypted journal exceeds quota")
