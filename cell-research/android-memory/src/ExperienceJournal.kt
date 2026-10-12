@@ -242,4 +242,10 @@ class SafeExperienceObserver(private val journal: ExperienceJournal) {
     fun onVerifiedOutcome(event: VerifiedActionEvent): Boolean = try {
         journal.append(event)
     } catch (_: Exception) { false }
+
+    /** Privacy erase is explicit, not tied to the feature-enabled flag. */
+    fun eraseByUserRequest(): Boolean = try {
+        journal.eraseByUserRequest()
+        true
+    } catch (_: Exception) { false }
 }
