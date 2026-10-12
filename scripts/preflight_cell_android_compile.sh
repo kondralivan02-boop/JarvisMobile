@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Disposable worktree, compile-only CELL-05.7 Android candidate.
+# Disposable worktree, compile-only CELL-05.8 Android candidate.
 # Does not modify active checkout, action dispatch, OwnerGate, main or installed APK.
 set -euo pipefail
 
 JARVIS_BASE='3b6f51bc741634633671c57396d73cdcd5c52de2'
-CELL_SOURCE='c49876478d6cf30e4c9aebe56291b2e49472e7cc'
+CELL_SOURCE='3cb798acbe8bfa9f4424692a3a0b200f52ba4199'
 
 fail() { printf 'BLOCKED: %s\n' "$*" >&2; exit 1; }
 for tool in git python3 java tar mktemp; do
@@ -30,6 +30,15 @@ trap cleanup EXIT
 git worktree add --detach --quiet "$worktree" "$JARVIS_BASE" || fail 'cannot create isolated worktree'
 git archive "$CELL_SOURCE" cell-research | tar -xf - -C "$worktree" || fail 'cannot stage pinned Cell research files'
 cd "$worktree"
+
+# CELL-05.8 is required for confirmed CLOUD follow-up receipt handling.
+# Fail closed if a caller accidentally stages the obsolete CELL-05.7 sources.
+grep -q 'fun recordConfirmedCloudLocalResult(' cell-research/android-memory/src/AcceptedReceiptBridge.kt ||
+  fail 'pinned Cell tree lacks confirmed-cloud bridge method'
+grep -q 'fun recordConfirmedCloudLocalResult(' cell-research/android-memory/src/LabEvidenceReceiptPort.kt ||
+  fail 'pinned Cell tree lacks confirmed-cloud receipt port'
+[[ -f cell-research/android-memory/tests/ConfirmedCloudFollowUpJvmTest.kt ]] ||
+  fail 'pinned Cell tree lacks confirmed-cloud regression test'
 
 printf 'JARVIS_BASE=%s\nCELL_SOURCE=%s\n' "$(git rev-parse HEAD)" "$CELL_SOURCE"
 python3 cell-research/android-memory/contract_guard.py --jarvis-root "$worktree" --snapshot cell05_3 || fail 'static contract drift; no auto-repin'
