@@ -23,9 +23,13 @@ kotlinc "$LAB/src/ExperienceJournal.kt" "$LAB/src/JarvisReceiptMapper.kt" \
   "$KOTLIN_SRC/agent/runtime/TaskEvidenceLedger.kt" \
   "$LAB/tests/ExperienceJournalJvmTest.kt" \
   "$LAB/tests/LedgerAcceptanceJvmTest.kt" \
+  "$LAB/src/LabEvidenceReceiptPort.kt" \
+  "$LAB/tests/LabEvidencePortJvmTest.kt" \
   "$LAB/tests/AcceptedBridgeJvmTest.kt" -include-runtime -d "$TMP/experience-tests.jar"
 java -cp "$TMP/experience-tests.jar" io.jarvis.mobile.cellresearch.ExperienceJournalJvmTest
 
 java -cp "$TMP/experience-tests.jar" io.jarvis.mobile.cellresearch.LedgerAcceptanceJvmTest
 
 java -cp "$TMP/experience-tests.jar" io.jarvis.mobile.cellresearch.AcceptedBridgeJvmTest
+
+java -cp "$TMP/experience-tests.jar" io.jarvis.mobile.cellresearch.LabEvidencePortJvmTest
