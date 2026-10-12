@@ -659,21 +659,20 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         // Local phone commands must remain responsive even when the session is
         // expired or the device is completely offline.
         val localMatch = AgentRuntime.matchLocal(command)
-        VoiceDiagnosticSession.recordRoute(traceId, command, localMatch != null)
-        VoiceTaskTrace.note(
-            traceId,
-            if (localMatch == null) VoiceTaskTrace.Event.ROUTE_CLOUD else VoiceTaskTrace.Event.ROUTE_LOCAL
-        )
-        TaskEvidenceLedger.route(traceId, if (localMatch == null) TaskEvidenceLedger.Route.CLOUD else TaskEvidenceLedger.Route.LOCAL)
-
-        // Reject unknown phrases before account/model refresh or cloud planning.
-        // Never guess an action from noisy offline ASR hypotheses.
+        // A local-only refusal is NOT a cloud route or a cloud request.
+        // Keep evidence truthful for experiments relying on the voice task ledger.
         if (localMatch == null && isVoiceLocalOnly()) {
             VoiceTaskTrace.note(traceId, VoiceTaskTrace.Event.CLOUD_DISABLED, VoiceTaskTrace.Evidence.BLOCKED)
             TaskEvidenceLedger.blocked(traceId)
             speak("Это не локальная команда. Облачный запрос отключён.")
             return
         }
+        VoiceDiagnosticSession.recordRoute(traceId, command, localMatch != null)
+        VoiceTaskTrace.note(
+            traceId,
+            if (localMatch == null) VoiceTaskTrace.Event.ROUTE_CLOUD else VoiceTaskTrace.Event.ROUTE_LOCAL
+        )
+        TaskEvidenceLedger.route(traceId, if (localMatch == null) TaskEvidenceLedger.Route.CLOUD else TaskEvidenceLedger.Route.LOCAL)
 
         val current =
             auth.existingSession()
