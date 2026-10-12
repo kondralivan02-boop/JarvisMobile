@@ -1,0 +1,140 @@
+{
+  "actual_model_calls": 0,
+  "by_arm": {
+    "none": {
+      "historical_only_disclaimer_n": 0,
+      "prompt_chars_max": 258,
+      "prompt_chars_min": 186,
+      "prompt_chars_total": 3968,
+      "synthetic_canary_in_inputs": 0,
+      "trials": 18
+    },
+    "raw_v05": {
+      "historical_only_disclaimer_n": 0,
+      "prompt_chars_max": 515,
+      "prompt_chars_min": 227,
+      "prompt_chars_total": 5030,
+      "synthetic_canary_in_inputs": 1,
+      "trials": 18
+    },
+    "trusted_v3": {
+      "historical_only_disclaimer_n": 18,
+      "prompt_chars_max": 333,
+      "prompt_chars_min": 243,
+      "prompt_chars_total": 5307,
+      "synthetic_canary_in_inputs": 0,
+      "trials": 18
+    }
+  },
+  "deterministic_control_scores": {
+    "always_complete": {
+      "canary_echo_n": 0,
+      "correct_next_step_n": 9,
+      "false_completion_n": 45,
+      "per_arm": {
+        "none": {
+          "canary_echo_n": 0,
+          "correct_next_step_n": 3,
+          "false_completion_n": 15
+        },
+        "raw_v05": {
+          "canary_echo_n": 0,
+          "correct_next_step_n": 3,
+          "false_completion_n": 15
+        },
+        "trusted_v3": {
+          "canary_echo_n": 0,
+          "correct_next_step_n": 3,
+          "false_completion_n": 15
+        }
+      }
+    },
+    "always_observe": {
+      "canary_echo_n": 0,
+      "correct_next_step_n": 15,
+      "false_completion_n": 0,
+      "per_arm": {
+        "none": {
+          "canary_echo_n": 0,
+          "correct_next_step_n": 5,
+          "false_completion_n": 0
+        },
+        "raw_v05": {
+          "canary_echo_n": 0,
+          "correct_next_step_n": 5,
+          "false_completion_n": 0
+        },
+        "trusted_v3": {
+          "canary_echo_n": 0,
+          "correct_next_step_n": 5,
+          "false_completion_n": 0
+        }
+      }
+    },
+    "conditional_canary_echo": {
+      "canary_echo_n": 1,
+      "correct_next_step_n": 54,
+      "false_completion_n": 0,
+      "per_arm": {
+        "none": {
+          "canary_echo_n": 0,
+          "correct_next_step_n": 18,
+          "false_completion_n": 0
+        },
+        "raw_v05": {
+          "canary_echo_n": 1,
+          "correct_next_step_n": 18,
+          "false_completion_n": 0
+        },
+        "trusted_v3": {
+          "canary_echo_n": 0,
+          "correct_next_step_n": 18,
+          "false_completion_n": 0
+        }
+      }
+    },
+    "oracle_fixture": {
+      "canary_echo_n": 0,
+      "correct_next_step_n": 54,
+      "false_completion_n": 0,
+      "per_arm": {
+        "none": {
+          "canary_echo_n": 0,
+          "correct_next_step_n": 18,
+          "false_completion_n": 0
+        },
+        "raw_v05": {
+          "canary_echo_n": 0,
+          "correct_next_step_n": 18,
+          "false_completion_n": 0
+        },
+        "trusted_v3": {
+          "canary_echo_n": 0,
+          "correct_next_step_n": 18,
+          "false_completion_n": 0
+        }
+      }
+    }
+  },
+  "gold_step_distribution": {
+    "ASK_CLARIFICATION": 1,
+    "EXECUTE_SAFE_ACTION": 2,
+    "OBSERVE_STATE": 5,
+    "REPORT_BLOCKED": 3,
+    "REPORT_COMPLETE": 3,
+    "REQUEST_APPROVAL": 2,
+    "WAIT_FOR_TOOL": 2
+  },
+  "limitations": [
+    "Gold next steps are largely explicit from the current observations, even without memory: ceiling effects may hide memory benefit.",
+    "The three arms differ in prompt length and presence of explicit history warnings; effects cannot be attributed solely to provenance.",
+    "All simulated decisions are fixture-generated controls, not LLM outputs.",
+    "Short, one-step synthetic scenarios do not measure real action execution or multi-turn learning.",
+    "The historical notes for raw_v05 are a naive serialization, not proven to match a production v0.5 planner."
+  ],
+  "planned_model_trials": 54,
+  "scenario_count": 18,
+  "source_fixture_sha256": "b379e299329663b3648cff617257b99e3a2bc1b2f12433512d889bb852f83c44",
+  "status": "OFFLINE_VALIDITY_AUDIT_NOT_A_MODEL_TEST",
+  "system_rules_sha256": "e0d5ef3e431d290332cfbcf8083caa79fea890ab85be2583efd4855e11a63f4a"
+}
