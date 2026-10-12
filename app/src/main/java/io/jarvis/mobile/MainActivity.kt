@@ -525,6 +525,7 @@ class MainActivity : Activity() {
     }
 
     private fun runSelfTest(includeSpeechTrace: Boolean = false) {
+        val captureGeneration = VoiceDiagnosticSession.captureGeneration()
         Thread {
             runCatching { RuntimeDiagnostics(this).runDetailed() }
                 .onSuccess { report ->
@@ -533,7 +534,7 @@ class MainActivity : Activity() {
                         // generated; failed export must not consume the private capture.
                         val copySucceeded = runCatching {
                             val speechTrace = if (includeSpeechTrace) {
-                                VoiceDiagnosticSession.snapshotForExport()
+                                VoiceDiagnosticSession.snapshotForExportIfCurrent(captureGeneration)
                             } else ""
                             val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
                             clipboard.setPrimaryClip(
@@ -541,7 +542,7 @@ class MainActivity : Activity() {
                             )
                         }.isSuccess
                         if (copySucceeded) {
-                            if (includeSpeechTrace) VoiceDiagnosticSession.cancel()
+                            if (includeSpeechTrace) VoiceDiagnosticSession.cancelIfCurrent(captureGeneration)
                             append("ДИАГНОСТИКА: расширенный отчёт скопирован в буфер")
                         } else {
                             append(

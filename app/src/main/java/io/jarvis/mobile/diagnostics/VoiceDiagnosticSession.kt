@@ -152,6 +152,18 @@ object VoiceDiagnosticSession {
         }
     }
 
+    @Synchronized
+    fun captureGeneration(): Long = generation
+
+    @Synchronized
+    fun snapshotForExportIfCurrent(expectedGeneration: Long): String =
+        if (generation == expectedGeneration) snapshotForExport() else ""
+
+    @Synchronized
+    fun cancelIfCurrent(expectedGeneration: Long) {
+        if (generation == expectedGeneration) cancel()
+    }
+
     /** Legacy one-shot consume for the deterministic JVM contract tests. */
     @Synchronized
     fun finishAndConsume(): String {

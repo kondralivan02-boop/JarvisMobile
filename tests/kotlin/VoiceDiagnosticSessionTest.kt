@@ -110,5 +110,16 @@ fun main() {
     VoiceDiagnosticSession.begin() // stale timer must not erase a replacement capture
     Thread.sleep(180);check(!rawEmpty())
     VoiceDiagnosticSession.cancel()
+    VoiceDiagnosticSession.begin()
+    val oldExport = VoiceDiagnosticSession.captureGeneration()
+    VoiceDiagnosticSession.stopForExport()
+    VoiceDiagnosticSession.cancel()
+    VoiceDiagnosticSession.begin()
+    VoiceDiagnosticSession.recordSpeech(VoiceDiagnosticSession.Source.ONE_SHOT,listOf("NEW PRIVATE CAPTURE"),null,null)
+    check(VoiceDiagnosticSession.snapshotForExportIfCurrent(oldExport).isEmpty())
+    VoiceDiagnosticSession.cancelIfCurrent(oldExport)
+    check(VoiceDiagnosticSession.hasReport())
+    check(VoiceDiagnosticSession.snapshotForExport().contains("NEW PRIVATE CAPTURE"))
+    VoiceDiagnosticSession.cancel()
     println("VoiceDiagnosticSessionTest PASS: opt-in, alternatives, bounds, capture expiry, retention expiry, consume, cancel")
 }
