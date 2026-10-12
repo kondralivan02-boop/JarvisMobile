@@ -111,24 +111,26 @@ class JarvisAccessibilityService : AccessibilityService() {
 
     fun clickText(
         text: String, cameraCaptureConfirmed: Boolean = false,
-        approvedConfirmationText: String? = null
+        approvedConfirmationText: String? = null,
+        approvedTargetDigest: String? = null
     ): Boolean {
         val root = rootInActiveWindow ?: return false
         val target = root.findAccessibilityNodeInfosByText(text)
             .firstOrNull { it.isVisibleToUser }
             ?: return false
-        return clickNodeOrParent(target, Action.ClickText(text), cameraCaptureConfirmed, approvedConfirmationText)
+        return clickNodeOrParent(target, Action.ClickText(text), cameraCaptureConfirmed, approvedConfirmationText, approvedTargetDigest)
     }
 
     fun clickViewId(
         viewId: String, cameraCaptureConfirmed: Boolean = false,
-        approvedConfirmationText: String? = null
+        approvedConfirmationText: String? = null,
+        approvedTargetDigest: String? = null
     ): Boolean {
         val root = rootInActiveWindow ?: return false
         val target = root.findAccessibilityNodeInfosByViewId(viewId)
             .firstOrNull { it.isVisibleToUser }
             ?: return false
-        return clickNodeOrParent(target, Action.ClickViewId(viewId), cameraCaptureConfirmed, approvedConfirmationText)
+        return clickNodeOrParent(target, Action.ClickViewId(viewId), cameraCaptureConfirmed, approvedConfirmationText, approvedTargetDigest)
     }
 
     fun typeText(text: String): Boolean {
@@ -352,7 +354,8 @@ class JarvisAccessibilityService : AccessibilityService() {
         node: AccessibilityNodeInfo?,
         action: Action,
         cameraCaptureConfirmed: Boolean,
-        approvedConfirmationText: String?
+        approvedConfirmationText: String?,
+        approvedTargetDigest: String?
     ): Boolean {
         // The node selected now may differ from the one observed by the planner.
         // Preserve child labels while checking each clickable ancestor.
@@ -367,7 +370,9 @@ class JarvisAccessibilityService : AccessibilityService() {
                     else -> selectedDescription
                 }
                 val actualTarget = selectedDescription + " | " + describeNodeChain(candidate)
-                if (!ActionSafetyPolicy.canDispatchObservedClick(
+                if (!ActionSafetyPolicy.approvedTargetMatches(
+                        action, originalTarget, approvedConfirmationText, approvedTargetDigest
+                    ) || !ActionSafetyPolicy.canDispatchObservedClick(
                         action, originalTarget, actualTarget,
                         cameraCaptureConfirmed, approvedConfirmationText
                     )) {
