@@ -254,6 +254,20 @@ class MainActivity : Activity() {
                 }
             })
         }
+        if (io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab")) {
+            settingsPanel.addView(android.widget.Switch(this).apply {
+                text = "Только локальные голосовые команды (без OpenAI)"
+                isChecked = getSharedPreferences("hearing", MODE_PRIVATE).getBoolean("local_only", false)
+                setOnCheckedChangeListener { _, enabled ->
+                    getSharedPreferences("hearing", MODE_PRIVATE).edit().putBoolean("local_only", enabled).apply()
+                }
+            })
+            settingsPanel.addView(TextView(this).apply {
+                text = "Перезапусти голосовой режим. Резервный системный STT может использовать сеть."
+                textSize = 12f
+                setTextColor(Color.LTGRAY)
+            })
+        }
         runtimeInfo = TextView(this).apply {
             textSize = 12f
             setTextColor(Color.LTGRAY)

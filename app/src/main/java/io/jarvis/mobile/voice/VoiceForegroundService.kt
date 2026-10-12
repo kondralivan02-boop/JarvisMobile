@@ -139,7 +139,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         }
 
         createNotificationChannel()
-        loadModelIfPossible()
+        // Never preload the OpenAI model catalog in opt-in Lab local-only voice mode.
+        if (!isVoiceLocalOnly()) loadModelIfPossible()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -644,6 +645,11 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         }
     }
 
+    /** Lab-only guard: unmatched voice commands must not spend OpenAI quota. */
+    private fun isVoiceLocalOnly(): Boolean =
+        io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab") &&
+            getSharedPreferences("hearing", MODE_PRIVATE).getBoolean("local_only", false)
+
     private fun executeCommand(command: String) {
         // Starting another request invalidates any ticket left in the text UI.
         ConfirmationTicketGate.invalidateAll()
@@ -659,6 +665,15 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             if (localMatch == null) VoiceTaskTrace.Event.ROUTE_CLOUD else VoiceTaskTrace.Event.ROUTE_LOCAL
         )
         TaskEvidenceLedger.route(traceId, if (localMatch == null) TaskEvidenceLedger.Route.CLOUD else TaskEvidenceLedger.Route.LOCAL)
+
+        // Reject unknown phrases before account/model refresh or cloud planning.
+        // Never guess an action from noisy offline ASR hypotheses.
+        if (localMatch == null && isVoiceLocalOnly()) {
+            VoiceTaskTrace.note(traceId, VoiceTaskTrace.Event.CLOUD_DISABLED, VoiceTaskTrace.Evidence.BLOCKED)
+            TaskEvidenceLedger.blocked(traceId)
+            speak("Это не локальная команда. Облачный запрос отключён.")
+            return
+        }
 
         val current =
             auth.existingSession()
