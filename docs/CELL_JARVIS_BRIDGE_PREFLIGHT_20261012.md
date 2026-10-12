@@ -145,3 +145,60 @@ a `MemorySettingsPort` or enable the history flag yet.
 
 **Execution status of updated script in this chat:** NOT RUN with a real
 Android SDK or on device. AndroidKeystore: NOT RUN. APK: NOT BUILT.
+
+
+## Addendum: existing owner-bound hearing APK and **real A52 device evidence** (2026-10-12)
+
+**Important chronology correction:** prior checkpoint language describing the last
+hearing APK as not device-verified was overbroad. The pinned owner-bound hearing
+build **was** tested on a Samsung Galaxy A52 (see
+`docs/HEARING_A52_DEVICE_CHECKPOINT_20261012.md` in the chosen Jarvis baseline).
+This does **not** mean the subsequently changed Android sources, CELL code or
+any integration of memory have passed device tests.
+
+- Actual hearing **source commit**:
+  `feature/hearing-engine-20261012` @
+  `2731cb8498136c79a7ededb3341f3e3599e53ed7`.
+- Preserved owner-bound artifact (private GitHub branch
+  `artifact/lab-owner-6a9e9a9`):
+  `downloads/JarvisLab-hearing-owner-2731cb8.apk`, Git blob
+  `38c2defca1b63a5571d13719d133d18eaf480a2a`,
+  exact Git-tree **52,913,465 bytes**.
+  Adjacent `.apk.sha256` records
+  `84795ce88d3b7399313508b556e35e512c491440bf012d7afe1f59fa6c377823`.
+  Tree size and checksum sidecar were read through GitHub; SHA-256 binary
+  hash and signature were **not re-computed in this checkpoint**.
+  Existing build handoff reports signed v2/one signer, matching Lab
+  certificate prefix `e133c7f`, Lab applicationId `io.jarvis.mobile.lab`,
+  OwnerGate LOCKED. Do not equate that report to fresh verification.
+- **Existing A52 evidence** documented on that APK: Android 14,
+  `OwnerGate AUTHORIZED`, microphone granted, Accessibility and Notification
+  Listener connected; local neural hearing **30 cumulative turns**, no
+  recorded backend errors; latest decode **287 ms**, process **PSS 189 MB**,
+  native heap about **177 MB**, available system memory **802 MB**.
+  Wake word was detected at least once, but **ASR quality was poor**.
+  **Five cloud tasks failed** with zero Android actions dispatched; last
+  failure at `OpenAiClient#readSseText`. The hypothesis of exhausted cloud
+  quota is **not proven**.
+- `fix/hearing-offline-voice-20261012` @
+  `f7651121b1893fc087b8db9558444113ca30362b` is **11 commits ahead**
+  of the hearing APK's source commit; includes local-only voice mode, local
+  routes and SSE diagnostic changes. The chosen UI-document baseline
+  `3b6f51bc741634633671c57396d73cdcd5c52de2` is **13 commits ahead**
+  of `2731cb8`, so the Silero/Zipformer implementation is **already
+  inherited**, not absent from the compile candidate.
+  The newer voice fixes/Android HEAD have **not** been compiled into a
+  signed APK or tested on A52 according to the current repository checkpoint.
+
+**Codex requirements:** keep the 52.9 MB owner-bound hearing APK as a **known
+rollback artifact**, not an Android proof for the latest HEAD. Do not rebuild
+it without a reason, do not overwrite the artifact or use a different signing
+certificate. The compile-only test is intended to use the *newer* pinned
+Android source base while preserving its neural hearing implementation.
+Do not run cloud/ASR re-probes or expensive old matrices merely to revisit
+already recorded evidence; Cell Android compile is still NOT RUN.
+
+**Safety:** this compile-only task must not assemble/sign/install any APK,
+alter OwnerGate, change hearing/voice classes, use Actions/Work, or expose
+owner secrets. The eventual owner-bound install/upgrade requires the same
+signing identity and separate verification, not merely `:compileLabKotlin`.
