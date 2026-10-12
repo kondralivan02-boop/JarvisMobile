@@ -73,26 +73,26 @@ require(r'Regex("""\b(сфотографируй|сфоткай|сними\s+ф�
         "Russian explicit-photo regex must use Kotlin raw-string escapes correctly")
 require(r'Regex("""\b(take|make|shoot)\s+(a\s+)?(photo|picture)\b""")' in orchestrator,
         "English explicit-photo regex must use Kotlin raw-string escapes correctly")
-require("tapWithContext(action, cameraCaptureConfirmed)" in engine,
+require("tapWithContext(action, cameraCaptureConfirmed, approvedConfirmationText)" in engine,
         "Tap execution must forward shutter authorization to the last-moment check")
 tap_body = engine[
     engine.index("private fun tapWithContext("):
     engine.index("private fun readNotifications(")
 ]
 require(
-    "ActionSafetyPolicy.canDispatchObservedTap(action, target, cameraCaptureConfirmed)" in tap_body
+    "ActionSafetyPolicy.canDispatchObservedTap(action, target, cameraCaptureConfirmed, approvedConfirmationText)" in tap_body
     and tap_body.index("ActionSafetyPolicy.canDispatchObservedTap(") < tap_body.index(".tap(action.x, action.y)"),
     "Coordinate tap must recheck the freshly observed target BEFORE dispatching a gesture",
 )
 accessibility = (ROOT / "app/src/main/java/io/jarvis/mobile/accessibility/JarvisAccessibilityService.kt").read_text()
 require(
-    "clickText(action.text, cameraCaptureConfirmed)" in engine
-    and "clickViewId(action.viewId, cameraCaptureConfirmed)" in engine,
+    "clickText(action.text, cameraCaptureConfirmed, approvedConfirmationText)" in engine
+    and "clickViewId(action.viewId, cameraCaptureConfirmed, approvedConfirmationText)" in engine,
     "Text and view-ID clicks must forward shutter consent into accessibility dispatch",
 )
 require(
-    "clickNodeOrParent(target, Action.ClickText(text), cameraCaptureConfirmed)" in accessibility
-    and "clickNodeOrParent(target, Action.ClickViewId(viewId), cameraCaptureConfirmed)" in accessibility,
+    "clickNodeOrParent(target, Action.ClickText(text), cameraCaptureConfirmed, approvedConfirmationText)" in accessibility
+    and "clickNodeOrParent(target, Action.ClickViewId(viewId), cameraCaptureConfirmed, approvedConfirmationText)" in accessibility,
     "Accessibility must validate the selected click target, not only the planner's previous observation",
 )
 click_body = accessibility[
@@ -100,24 +100,24 @@ click_body = accessibility[
     accessibility.index("companion object {")
 ]
 require(
-    "ActionSafetyPolicy.canDispatch(action, actualTarget, cameraCaptureConfirmed)" in click_body
+    "ActionSafetyPolicy.canDispatch(action, actualTarget, cameraCaptureConfirmed, approvedConfirmationText)" in click_body
     and click_body.index("ActionSafetyPolicy.canDispatch(") < click_body.index("candidate.performAction("),
     "Each clickable accessibility target must pass the camera safety gate before ACTION_CLICK",
 )
 require(
     "fun canDispatchObservedTap(" in safety
     and "currentTargetDescriptor.isNotBlank()" in safety
-    and "canDispatch(action, currentTargetDescriptor, cameraCaptureConfirmed)" in safety,
+    and "canDispatch(action, currentTargetDescriptor, cameraCaptureConfirmed, approvedConfirmationText)" in safety,
     "Unobserved coordinate targets must fail closed even with camera authorization",
 )
-require("ActionSafetyPolicy.canDispatch(action, actionTargetDescriptor(action), cameraCaptureConfirmed)" in engine,
+require("ActionSafetyPolicy.canDispatch(action, actionTargetDescriptor(action), cameraCaptureConfirmed, approvedConfirmationText)" in engine,
         "Camera safety must re-evaluate the live target before Android dispatch")
-require('throw SecurityException("Camera shutter requires separate confirmation")' in engine,
+require('throw SecurityException("Live UI target requires a matching, fresh confirmation")' in engine,
         "Unconfirmed shutter detected at dispatch must be blocked")
 require("cameraCaptureConfirmed: Boolean = false" in engine
         and "cameraCaptureConfirmed: Boolean = false" in orchestrator,
         "Unconfirmed planner actions must not inherit camera approval")
-require("engine.execute(action, cameraCaptureConfirmed)" in orchestrator,
+require("engine.execute(action, cameraCaptureConfirmed, approvedConfirmationText)" in orchestrator,
         "Confirmed dispatch must forward camera authorization explicitly")
 require("executeConfirmed(action, allowAndroidActions = allowAndroidActions)" in orchestrator,
         "Ordinary planner actions must use the default unconfirmed camera policy")
