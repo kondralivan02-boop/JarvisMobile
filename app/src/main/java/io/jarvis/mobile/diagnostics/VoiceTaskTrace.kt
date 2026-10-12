@@ -63,6 +63,26 @@ object VoiceTaskTrace {
         }
     }.ifBlank { "no voice tasks recorded in this process" }
 
+    /**
+     * Complete bounded event snapshot for an explicitly requested diagnostic.
+     * No audio, transcripts, model output, arguments or secrets are retained.
+     * Offsets are relative to the oldest retained event, not wall-clock time.
+     */
+    fun detailedDiagnostic(): String {
+        val snapshot = recent(CAPACITY)
+        if (snapshot.isEmpty()) return "no voice events recorded in this process"
+        val firstMs = snapshot.first().monotonicMs
+        return snapshot.joinToString("\n") { entry ->
+            buildString {
+                append("t+").append((entry.monotonicMs - firstMs).coerceAtLeast(0L))
+                append("ms task=").append(entry.taskId)
+                append(" event=").append(entry.event.name)
+                append(" evidence=").append(entry.evidence.name)
+                if (entry.code != 0) append(" code=").append(entry.code)
+            }
+        }
+    }
+
     /** For deterministic tests only; production must not erase evidence on demand. */
     @Synchronized
     internal fun resetForTest() {

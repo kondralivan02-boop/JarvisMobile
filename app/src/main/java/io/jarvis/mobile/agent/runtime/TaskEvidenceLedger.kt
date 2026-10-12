@@ -91,6 +91,24 @@ object TaskEvidenceLedger {
     }.ifBlank { "no task evidence in this process" }
 
     /**
+     * Passive, bounded ledger export. Never includes commands, action
+     * arguments, user data, model replies or credential material.
+     */
+    @Synchronized
+    fun detailedDiagnostic(): String = recent(MAX_TASKS).joinToString("\n") { entry ->
+        buildString {
+            append("task=").append(entry.id)
+            append(" route=").append(entry.route.name)
+            append(" status=").append(entry.status.name)
+            append(" evidence=").append(entry.evidence.name)
+            append(" duration_ms=").append(entry.durationMs?.toString() ?: "pending")
+            append(" confirmation=").append(entry.hadConfirmation)
+            append(" elapsed_since_start_ms=")
+                .append((entry.updatedAtMs - entry.startedAtMs).coerceAtLeast(0L))
+        }
+    }.ifBlank { "no task evidence in this process" }
+
+    /**
      * Time from entering the voice command path to terminal return.
      * Excludes human-confirmed tasks, which include unbounded user waiting.
      * Only the latest bounded in-process outcomes are sampled.

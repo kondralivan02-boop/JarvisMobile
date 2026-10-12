@@ -29,6 +29,10 @@ fun main() {
     check(TaskEvidenceLedger.get(3)?.status == TaskEvidenceLedger.Status.RETURNED_UNVERIFIED)
     check(TaskEvidenceLedger.latencyDiagnostic().contains("local_n=2"))
     check(TaskEvidenceLedger.latencyDiagnostic().contains("cloud_n=1"))
+    val journal = TaskEvidenceLedger.detailedDiagnostic()
+    check(journal.contains("task=1 route=LOCAL status=STATE_CONFIRMED"))
+    check(journal.contains("task=3 route=CLOUD status=RETURNED_UNVERIFIED"))
+    check(!journal.contains("Flashlight off confirmed"))
     check(TaskEvidenceLedger.latencyDiagnostic().contains("p50_ms="))
     check(TaskEvidenceLedger.latencyDiagnostic().contains("p90_ms="))
 

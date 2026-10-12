@@ -222,6 +222,7 @@ class MainActivity : Activity() {
         }
         controls.addView(button("ChatGPT") { connectOpenAi() })
         controls.addView(button("Self-test") { runSelfTest() })
+        controls.addView(button("Полный отчёт") { runSelfTest(detailed = true) })
         controls.addView(button("Копировать ошибку") { copyLastError() })
         controls.addView(button("Accessibility") {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -465,14 +466,21 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun runSelfTest() {
+    private fun runSelfTest(detailed: Boolean = false) {
         Thread {
-            runCatching { RuntimeDiagnostics(this).run() }
+            runCatching {
+                val diagnostics = RuntimeDiagnostics(this)
+                if (detailed) diagnostics.runDetailed() else diagnostics.run()
+            }
                 .onSuccess { report ->
                     runOnUiThread {
                         val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-                        clipboard.setPrimaryClip(ClipData.newPlainText("Jarvis Self-test", report))
-                        append("SELF-TEST: готово, лог скопирован в буфер")
+                        val label = if (detailed) "Jarvis Extended Diagnostic" else "Jarvis Self-test"
+                        clipboard.setPrimaryClip(ClipData.newPlainText(label, report))
+                        append(
+                            if (detailed) "ДИАГНОСТИКА: полный журнал скопирован в буфер"
+                            else "SELF-TEST: готово, лог скопирован в буфер"
+                        )
                     }
                 }
                 .onFailure {

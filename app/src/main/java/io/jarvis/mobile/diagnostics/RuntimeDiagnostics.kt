@@ -30,7 +30,12 @@ class RuntimeDiagnostics(private val context: Context) {
     enum class AgentFailureStage { VOICE, TEXT }
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun run(): String {
+    fun run(): String = runInternal(includeEventJournal = false)
+
+    /** On-demand expanded Self-Test; no new Android actions or permissions. */
+    fun runDetailed(): String = runInternal(includeEventJournal = true)
+
+    private fun runInternal(includeEventJournal: Boolean): String {
         val ownerGate = OwnerGate(context)
         val session = OpenAiAuthManager(context).existingSession()
         val results = mutableListOf<Result>()
@@ -169,9 +174,10 @@ class RuntimeDiagnostics(private val context: Context) {
                 " agent_busy=" + AgentExecutionGate.isBusy()
         )
 
-        val reportBody = buildReport(ownerGate, results)
+        val eventJournal = if (includeEventJournal) buildEventJournal() else ""
+        val reportBody = buildReport(ownerGate, results) + eventJournal
         val storage = writeReport(reportBody)
-        return buildReport(ownerGate, results + storage)
+        return buildReport(ownerGate, results + storage) + eventJournal
     }
 
     private fun buildReport(ownerGate: OwnerGate, results: List<Result>) = buildString {
@@ -184,6 +190,31 @@ class RuntimeDiagnostics(private val context: Context) {
         appendLine("NOTE: diagnostic is passive; it does not grant permissions or execute actions")
         appendLine()
         results.forEach { appendLine("${it.status} | ${it.name} | ${it.detail}") }
+    }
+
+    /**
+     * First diagnostic-core stage: export all already available bounded event
+     * evidence without changing STT, routing, execution or retention policy.
+     */
+    private fun buildEventJournal(): String = buildString {
+        appendLine()
+        appendLine("=== JARVIS DIAGNOSTIC CORE / EXTENDED PASSIVE JOURNAL ===")
+        appendLine("scope=process-local, events_max=48, tasks_max=32")
+        appendLine("privacy=no transcripts, audio, command text, model replies or secrets")
+        appendLine("note=STT_RESULT means nonempty recognition, not correct transcription")
+        appendLine("note=MODEL_RETURNED is unverified; only typed action evidence can confirm device state")
+        appendLine("note=BUSY/BLOCKED may indicate discarded user speech")
+        appendLine()
+        appendLine("[VOICE EVENT TIMELINE]")
+        appendLine(VoiceTaskTrace.detailedDiagnostic())
+        appendLine()
+        appendLine("[TASK EVIDENCE TIMELINE]")
+        appendLine(TaskEvidenceLedger.detailedDiagnostic())
+        appendLine()
+        appendLine("[NOT MEASURED]")
+        appendLine("actual speech transcript; STT alternatives/confidence; cloud plan details;")
+        appendLine("per-step Android action receipts; exact completed repeat count")
+        appendLine("This passive report must not be treated as proof of those outcomes.")
     }
 
     private fun writeReport(report: String): Result = runCatching {
