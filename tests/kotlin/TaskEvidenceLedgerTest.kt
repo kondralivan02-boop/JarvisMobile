@@ -72,6 +72,96 @@ fun main() {
     TaskEvidenceLedger.localResult(999, Action.SetFlashlight(true), Result.success("Flashlight on confirmed"))
     check(TaskEvidenceLedger.get(999) == null)
 
+    val cloudTorch = ActionReceipt.fromExecution(
+        ordinal = 1,
+        action = Action.SetFlashlight(true),
+        result = Result.success("Flashlight on confirmed")
+    )
+    check(cloudTorch.kind == ActionReceipt.Kind.SET_FLASHLIGHT)
+    check(cloudTorch.evidence == VoiceTaskTrace.Evidence.STATE_CONFIRMED)
+
+    val cloudHome = ActionReceipt.fromExecution(
+        ordinal = 2,
+        action = Action.Home,
+        result = Result.success("Home OK")
+    )
+    check(cloudHome.kind == ActionReceipt.Kind.HOME)
+    check(cloudHome.evidence == VoiceTaskTrace.Evidence.RETURNED_UNVERIFIED)
+    check(
+        ActionReceipt.kindOf(
+            Action.ComposeSmsNumber("+10000000000", "private text")
+        ) == ActionReceipt.Kind.COMPOSE_SMS_NUMBER
+    )
+
+    check(
+        TaskEvidenceLedger.classifyCloudReceipts(emptyList()) ==
+            VoiceTaskTrace.Evidence.RETURNED_UNVERIFIED
+    )
+    check(
+        TaskEvidenceLedger.classifyCloudReceipts(listOf(cloudTorch)) ==
+            VoiceTaskTrace.Evidence.RETURNED_UNVERIFIED
+    )
+    check(
+        TaskEvidenceLedger.classifyCloudReceipts(listOf(cloudTorch, cloudHome)) ==
+            VoiceTaskTrace.Evidence.RETURNED_UNVERIFIED
+    )
+
+    val cloudFailure = ActionReceipt.fromExecution(
+        ordinal = 1,
+        action = Action.Home,
+        result = Result.failure(IllegalStateException("broken"))
+    )
+    val cloudBlocked = ActionReceipt.fromExecution(
+        ordinal = 1,
+        action = Action.Home,
+        result = Result.failure(SecurityException("denied"))
+    )
+    val cloudCancelled = ActionReceipt.fromExecution(
+        ordinal = 1,
+        action = Action.Home,
+        result = Result.failure(java.util.concurrent.CancellationException("cancelled"))
+    )
+    check(
+        TaskEvidenceLedger.classifyCloudReceipts(listOf(cloudFailure)) ==
+            VoiceTaskTrace.Evidence.FAILED
+    )
+    check(
+        TaskEvidenceLedger.classifyCloudReceipts(listOf(cloudBlocked, cloudFailure)) ==
+            VoiceTaskTrace.Evidence.BLOCKED
+    )
+    check(
+        TaskEvidenceLedger.classifyCloudReceipts(listOf(cloudCancelled, cloudBlocked)) ==
+            VoiceTaskTrace.Evidence.CANCELLED
+    )
+
+    val openApp = ActionReceipt.fromExecution(
+        ordinal = 1,
+        action = Action.OpenApp("Camera"),
+        result = Result.success("App launch request sent for com.android.camera")
+    )
+    check(openApp.evidence == VoiceTaskTrace.Evidence.RETURNED_UNVERIFIED)
+    check(
+        openApp.confirmedAfterObservation().evidence ==
+            VoiceTaskTrace.Evidence.STATE_CONFIRMED
+    )
+
+    TaskEvidenceLedger.begin(153)
+    TaskEvidenceLedger.route(153, TaskEvidenceLedger.Route.CLOUD)
+    val cloudTaskEvidence = TaskEvidenceLedger.cloudResult(153, listOf(cloudTorch))
+    check(cloudTaskEvidence == VoiceTaskTrace.Evidence.RETURNED_UNVERIFIED)
+    check(TaskEvidenceLedger.get(153)?.status == TaskEvidenceLedger.Status.RETURNED_UNVERIFIED)
+    check(TaskEvidenceLedger.get(153)?.actionCount == 1)
+    check(TaskEvidenceLedger.get(153)?.confirmedActionCount == 1)
+    TaskEvidenceLedger.cloudResult(153, listOf(cloudFailure))
+    check(TaskEvidenceLedger.get(153)?.status == TaskEvidenceLedger.Status.RETURNED_UNVERIFIED)
+
+    TaskEvidenceLedger.begin(154)
+    TaskEvidenceLedger.route(154, TaskEvidenceLedger.Route.CLOUD)
+    TaskEvidenceLedger.cloudResult(154, listOf(cloudTorch, cloudHome))
+    check(TaskEvidenceLedger.get(154)?.actionCount == 2)
+    check(TaskEvidenceLedger.get(154)?.confirmedActionCount == 1)
+    check(TaskEvidenceLedger.diagnostic().contains("a=1/2"))
+
     for (id in 9L..150L) TaskEvidenceLedger.begin(id)
     check(TaskEvidenceLedger.recent(100).size == 32)
     check(TaskEvidenceLedger.get(1) == null)
@@ -154,5 +244,5 @@ fun main() {
     check(claimed.reply != "Я точно всё сделал!")
     println("CompletionVerifier PASS: confirmed, unverified, failure, denial, false-claim guard")
 
-    println("TaskEvidenceLedgerTest PASS: proof gate, cancellation, bounds, concurrency, latency samples")
+    println("TaskEvidenceLedgerTest PASS: proof gate, typed cloud receipts, cancellation, bounds, concurrency, latency samples")
 }

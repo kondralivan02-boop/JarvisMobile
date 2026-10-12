@@ -3,6 +3,7 @@ package io.jarvis.mobile.agent
 import io.jarvis.mobile.openai.OpenAiClient
 import io.jarvis.mobile.agent.intent.IntentClassifier
 import io.jarvis.mobile.agent.intent.IntentActionGuard
+import io.jarvis.mobile.agent.runtime.ActionReceipt
 import io.jarvis.mobile.openai.OpenAiHttpException
 import io.jarvis.mobile.openai.OpenAiSession
 import org.json.JSONObject
@@ -14,6 +15,7 @@ class AgentOrchestrator(
     data class Outcome(
         val reply: String,
         val results: List<String>,
+        val actionReceipts: List<ActionReceipt> = emptyList(),
         val pendingConfirmation: Action? = null,
         val confirmationText: String? = null,
         val openAiRequestCount: Int = 0
@@ -45,9 +47,25 @@ class AgentOrchestrator(
         attachmentImageDataUrls: List<String> = emptyList(),
         shouldContinue: () -> Boolean = { true }
     ): Outcome {
+        val actionReceipts = mutableListOf<ActionReceipt>()
+        fun outcome(
+            reply: String,
+            results: List<String>,
+            pendingConfirmation: Action? = null,
+            confirmationText: String? = null,
+            openAiRequestCount: Int = 0
+        ): Outcome = Outcome(
+            reply = reply,
+            results = results.toList(),
+            actionReceipts = actionReceipts.toList(),
+            pendingConfirmation = pendingConfirmation,
+            confirmationText = confirmationText,
+            openAiRequestCount = openAiRequestCount
+        )
+
         val commandIntent = IntentClassifier.classify(userText)
         if (commandIntent.ambiguousCapture) {
-            return Outcome(
+            return outcome(
                 reply = "Уточни: сделать фотографию камерой или снимок экрана?",
                 results = listOf("INTENT_AMBIGUOUS: capture target unspecified"),
                 openAiRequestCount = 0
@@ -71,7 +89,7 @@ class AgentOrchestrator(
         for (round in 0 until MAX_PLANNER_ROUNDS) {
             if (!shouldContinue()) {
                 results += "CANCELLED: command lifecycle ended"
-                return Outcome(
+                return outcome(
                     reply = "",
                     results = results,
                     openAiRequestCount = openAiRequestCount
@@ -117,6 +135,31 @@ class AgentOrchestrator(
                     previousResult = previousResult,
                     shouldContinue = shouldContinue
                 )
+            if (
+                previousAction is Action.OpenApp &&
+                appLaunchVerified(
+                    previousResult = previousResult,
+                    screenSummary = screenSummary
+                )
+            ) {
+                confirmLatestReceipt(
+                    actionReceipts,
+                    ActionReceipt.Kind.OPEN_APP
+                )
+            }
+            if (
+                previousAction is Action.OpenNotification &&
+                notificationOpenVerified(
+                    previousResult = previousResult,
+                    screenSummary = screenSummary
+                )
+            ) {
+                confirmLatestReceipt(
+                    actionReceipts,
+                    ActionReceipt.Kind.OPEN_NOTIFICATION
+                )
+            }
+
             val screenImage = if (
                 engine.shouldUseVision(
                     screenSummary,
@@ -182,7 +225,7 @@ class AgentOrchestrator(
                     results +=
                         "OPENAI_RATE_LIMIT: retry_after_ms=" +
                             retryAfter
-                    return Outcome(
+                    return outcome(
                         reply =
                             "OpenAI временно ограничил запросы. " +
                                 "Повтори чуть позже.",
@@ -196,7 +239,7 @@ class AgentOrchestrator(
 
             if (!shouldContinue()) {
                 results += "CANCELLED: command lifecycle ended"
-                return Outcome(
+                return outcome(
                     reply = "",
                     results = results,
                     openAiRequestCount = openAiRequestCount
@@ -236,7 +279,7 @@ class AgentOrchestrator(
                                 "target package not observed"
                             }
 
-                    return Outcome(
+                    return outcome(
                         reply =
                             if (screenSummary.isBlank()) {
                                 "Запрос на запуск приложения отправлен, " +
@@ -275,7 +318,7 @@ class AgentOrchestrator(
                                 "target package not observed"
                             }
 
-                    return Outcome(
+                    return outcome(
                         reply =
                             if (screenSummary.isBlank()) {
                                 "Запрос на открытие уведомления отправлен, " +
@@ -343,7 +386,7 @@ class AgentOrchestrator(
                         plannedReply.ifBlank { "Готово" }
                 }
 
-                return Outcome(
+                return outcome(
                     reply = finalReply,
                     results = results,
                     openAiRequestCount =
@@ -374,7 +417,7 @@ class AgentOrchestrator(
                             "target package not observed before next action"
                         }
 
-                return Outcome(
+                return outcome(
                     reply =
                         if (screenSummary.isBlank()) {
                             "Запрос на запуск приложения отправлен, " +
@@ -414,7 +457,7 @@ class AgentOrchestrator(
                             "target package not observed before next action"
                         }
 
-                return Outcome(
+                return outcome(
                     reply =
                         if (screenSummary.isBlank()) {
                             "Запрос на открытие уведомления отправлен, " +
@@ -436,14 +479,14 @@ class AgentOrchestrator(
             }
 
             val obj = actions.optJSONObject(0)
-                ?: return Outcome(
+                ?: return outcome(
                     reply = "Не удалось разобрать следующий шаг",
                     results = results,
                     openAiRequestCount =
                         openAiRequestCount
                 )
             val action = parseAction(obj)
-                ?: return Outcome(
+                ?: return outcome(
                     reply = "Получено неизвестное действие",
                     results = results,
                     openAiRequestCount =
@@ -468,7 +511,7 @@ class AgentOrchestrator(
 
             if (executedActions >= MAX_ANDROID_ACTIONS) {
                 results += "STOPPED: maximum Android actions reached"
-                return Outcome(
+                return outcome(
                     reply =
                         "Остановился после максимального числа Android-действий без подтверждённого завершения",
                     results = results,
@@ -479,7 +522,7 @@ class AgentOrchestrator(
 
             if (!allowAndroidActions) {
                 results += "ACTIONS_DISABLED: enrollment build"
-                return Outcome(
+                return outcome(
                     reply =
                         "Android action was not executed: " +
                             "this enrollment build keeps device control disabled",
@@ -503,7 +546,7 @@ class AgentOrchestrator(
                             "unknown preflight failure"
                         }
 
-                return Outcome(
+                return outcome(
                     reply =
                         preflightFailureReply(
                             action = action,
@@ -520,7 +563,7 @@ class AgentOrchestrator(
             val mismatch = IntentActionGuard.mismatch(commandIntent, action, isCameraCapture)
             if (mismatch != null) {
                 results += "SEMANTIC_MISMATCH: " + mismatch
-                return Outcome(
+                return outcome(
                     reply = "Команда не выполнена: предложенное действие не соответствует запросу.",
                     results = results,
                     openAiRequestCount = openAiRequestCount
@@ -534,7 +577,7 @@ class AgentOrchestrator(
             )
             if (confirmation != null) {
                 results += "CONFIRMATION_REQUIRED: " + confirmation
-                return Outcome(
+                return outcome(
                     reply = "",
                     results = results,
                     pendingConfirmation = action,
@@ -546,7 +589,7 @@ class AgentOrchestrator(
 
             if (!shouldContinue()) {
                 results += "CANCELLED: command lifecycle ended before Android action"
-                return Outcome(
+                return outcome(
                     reply = "",
                     results = results,
                     openAiRequestCount = openAiRequestCount
@@ -559,6 +602,12 @@ class AgentOrchestrator(
                 onFailure = { "ERROR: " + (it.message ?: "unknown Android action failure") }
             )
             results += resultText
+            actionReceipts +=
+                ActionReceipt.fromExecution(
+                    ordinal = executedActions + 1,
+                    action = action,
+                    result = execution
+                )
             actionHistory +=
                 action.javaClass.simpleName + ": " +
                     resultText.take(ACTION_HISTORY_RESULT_CHARS)
@@ -586,12 +635,28 @@ class AgentOrchestrator(
         }
 
         results += "STOPPED: maximum planner rounds reached"
-        return Outcome(
+        return outcome(
             reply = "Остановился после максимального числа проверок без подтверждённого завершения",
             results = results,
             openAiRequestCount =
                 openAiRequestCount
         )
+    }
+
+    private fun confirmLatestReceipt(
+        receipts: MutableList<ActionReceipt>,
+        expectedKind: ActionReceipt.Kind
+    ) {
+        val index = receipts.lastIndex
+        if (index < 0) return
+        val current = receipts[index]
+        if (
+            current.kind == expectedKind &&
+            current.evidence ==
+            io.jarvis.mobile.diagnostics.VoiceTaskTrace.Evidence.RETURNED_UNVERIFIED
+        ) {
+            receipts[index] = current.confirmedAfterObservation()
+        }
     }
 
     private fun userExplicitlyRequestedPhoto(text: String): Boolean {

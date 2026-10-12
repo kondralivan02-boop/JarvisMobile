@@ -25,7 +25,9 @@ object TaskEvidenceLedger {
         val updatedAtMs: Long,
         val startedAtMs: Long,
         val durationMs: Long? = null,
-        val hadConfirmation: Boolean = false
+        val hadConfirmation: Boolean = false,
+        val actionCount: Int = 0,
+        val confirmedActionCount: Int = 0
     )
 
     private const val MAX_TASKS = 32
@@ -70,6 +72,54 @@ object TaskEvidenceLedger {
         )
     }
 
+    /**
+     * Aggregate only typed receipts produced by AgentOrchestrator for actions it
+     * actually attempted. Model prose and legacy Outcome.results strings are not
+     * accepted as completion evidence.
+     */
+    @Synchronized
+    fun cloudResult(
+        id: Long,
+        receipts: List<ActionReceipt>
+    ): VoiceTaskTrace.Evidence {
+        val evidence = classifyCloudReceipts(receipts)
+        val confirmedActions =
+            receipts.count {
+                it.evidence == VoiceTaskTrace.Evidence.STATE_CONFIRMED
+            }
+        mutate(id) { current ->
+            if (terminal(current.status)) current else current.copy(
+                status = statusFor(evidence),
+                evidence = evidence,
+                actionCount = receipts.size,
+                confirmedActionCount = confirmedActions
+            )
+        }
+        return tasks[id]?.evidence ?: evidence
+    }
+
+    internal fun classifyCloudReceipts(
+        receipts: List<ActionReceipt>
+    ): VoiceTaskTrace.Evidence {
+        if (receipts.isEmpty()) {
+            return VoiceTaskTrace.Evidence.RETURNED_UNVERIFIED
+        }
+        val evidence = receipts.map { it.evidence }
+        return when {
+            VoiceTaskTrace.Evidence.CANCELLED in evidence ->
+                VoiceTaskTrace.Evidence.CANCELLED
+            VoiceTaskTrace.Evidence.BLOCKED in evidence ->
+                VoiceTaskTrace.Evidence.BLOCKED
+            VoiceTaskTrace.Evidence.FAILED in evidence ->
+                VoiceTaskTrace.Evidence.FAILED
+            // Positive action receipts prove only those Android actions. They do
+            // not prove that the original cloud task/intent is complete. A future
+            // TaskContract/CompletionVerifier must make that stronger decision.
+            else ->
+                VoiceTaskTrace.Evidence.RETURNED_UNVERIFIED
+        }
+    }
+
     @Synchronized
     fun blocked(id: Long) = conclude(id, Status.BLOCKED, VoiceTaskTrace.Evidence.BLOCKED)
 
@@ -87,7 +137,13 @@ object TaskEvidenceLedger {
 
     @Synchronized
     fun diagnostic(): String = recent().joinToString("; ") {
-        "#${it.id}:${it.route.name}/${it.status.name}"
+        val actions =
+            if (it.route == Route.CLOUD && it.actionCount > 0) {
+                ":a=${it.confirmedActionCount}/${it.actionCount}"
+            } else {
+                ""
+            }
+        "#${it.id}:${it.route.name}/${it.status.name}$actions"
     }.ifBlank { "no task evidence in this process" }
 
     /**
