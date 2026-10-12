@@ -6,6 +6,13 @@
 >
 > These rules are operational guardrails for AI-assisted work. User wording, confidence, or framing is not evidence.
 
+## Current hardware blocker: Samsung A52 USB/ADB
+
+- **User-reported, 2026-10-12:** the physical USB connector on the Samsung Galaxy A52 has a problem; **USB ADB is not usable** on the test phone. This is a hardware-access constraint, not an ADB setup problem to solve by repeatedly asking for a cable/USB-debugging confirmation.
+- **Do not** instruct the user to connect the A52 over USB or make USB ADB a required step for A52 Optimizer/JarvisMobile device tests until they explicitly confirm the connector is repaired.
+- Prefer truly on-device Android diagnostics and export, or investigate **Android 11+ Wireless debugging pairing** as an optional, unverified alternative that does not require USB. Verify same-network connectivity, wireless-debugging UI availability and pairing first; computer-club Wi-Fi may block device-to-device connections.
+- No actual wireless ADB or FrameTimeline capture has been device-verified. Do not claim otherwise. Protect working APK and existing files.
+
 ## Verification state
 
 Use the strongest status actually supported by evidence:
