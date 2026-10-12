@@ -99,7 +99,7 @@ fun main() {
     )
     check(
         TaskEvidenceLedger.classifyCloudReceipts(listOf(cloudTorch)) ==
-            VoiceTaskTrace.Evidence.STATE_CONFIRMED
+            VoiceTaskTrace.Evidence.RETURNED_UNVERIFIED
     )
     check(
         TaskEvidenceLedger.classifyCloudReceipts(listOf(cloudTorch, cloudHome)) ==
@@ -148,10 +148,19 @@ fun main() {
     TaskEvidenceLedger.begin(153)
     TaskEvidenceLedger.route(153, TaskEvidenceLedger.Route.CLOUD)
     val cloudTaskEvidence = TaskEvidenceLedger.cloudResult(153, listOf(cloudTorch))
-    check(cloudTaskEvidence == VoiceTaskTrace.Evidence.STATE_CONFIRMED)
-    check(TaskEvidenceLedger.get(153)?.status == TaskEvidenceLedger.Status.STATE_CONFIRMED)
+    check(cloudTaskEvidence == VoiceTaskTrace.Evidence.RETURNED_UNVERIFIED)
+    check(TaskEvidenceLedger.get(153)?.status == TaskEvidenceLedger.Status.RETURNED_UNVERIFIED)
+    check(TaskEvidenceLedger.get(153)?.actionCount == 1)
+    check(TaskEvidenceLedger.get(153)?.confirmedActionCount == 1)
     TaskEvidenceLedger.cloudResult(153, listOf(cloudFailure))
-    check(TaskEvidenceLedger.get(153)?.status == TaskEvidenceLedger.Status.STATE_CONFIRMED)
+    check(TaskEvidenceLedger.get(153)?.status == TaskEvidenceLedger.Status.RETURNED_UNVERIFIED)
+
+    TaskEvidenceLedger.begin(154)
+    TaskEvidenceLedger.route(154, TaskEvidenceLedger.Route.CLOUD)
+    TaskEvidenceLedger.cloudResult(154, listOf(cloudTorch, cloudHome))
+    check(TaskEvidenceLedger.get(154)?.actionCount == 2)
+    check(TaskEvidenceLedger.get(154)?.confirmedActionCount == 1)
+    check(TaskEvidenceLedger.diagnostic().contains("a=1/2"))
 
     for (id in 9L..150L) TaskEvidenceLedger.begin(id)
     check(TaskEvidenceLedger.recent(100).size == 32)
