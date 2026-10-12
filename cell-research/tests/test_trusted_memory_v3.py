@@ -111,6 +111,10 @@ class MemoryV3Tests(unittest.TestCase):
         self.put(record(24,days=365,durable=True,epoch='android15'))
         self.assertFalse(self.recall().hints)
 
+    def test_fresh_incompatible_platform_epoch_is_rejected(self):
+        self.put(record(55,days=1,durable=True,epoch='android15'))
+        self.assertFalse(self.recall().hints)
+
     def test_verified_failures_retained_as_historical_lessons(self):
         self.put(record(25,outcome='failed',lesson='lesson-avoid-duplicate'))
         x=self.recall()
