@@ -9,8 +9,23 @@ object ActionSafetyPolicy {
      * observe a harmless button, then the active screen can change to a shutter.
      * Only a separately approved confirmation path can bypass this check.
      */
-    fun canDispatch(action: Action, currentTargetDescriptor: String, cameraCaptureConfirmed: Boolean = false): Boolean =
-        cameraCaptureConfirmed || !isCameraCaptureAction(action, currentTargetDescriptor)
+    fun canDispatch(
+        action: Action,
+        currentTargetDescriptor: String,
+        cameraCaptureConfirmed: Boolean = false,
+        approvedConfirmationText: String? = null
+    ): Boolean {
+        val cameraTarget = isCameraCaptureAction(action, currentTargetDescriptor)
+        if (cameraTarget && !cameraCaptureConfirmed) return false
+        // This check is intentionally limited to UI clicks/taps. Other typed
+        // actions retain their own confirmation and OwnerGate contracts.
+        if (action !is Action.Tap && action !is Action.ClickText && action !is Action.ClickViewId) return true
+        val livePrompt = confirmationText(action, currentTargetDescriptor) ?: return true
+        // Legacy camera-only call sites use the Boolean. In actual confirmed
+        // execution, the ticket also binds the exact text shown to the user.
+        if (cameraTarget && approvedConfirmationText == null) return cameraCaptureConfirmed
+        return approvedConfirmationText == livePrompt
+    }
 
     /**
      * Coordinate gestures must fail closed when Accessibility cannot identify
@@ -20,9 +35,10 @@ object ActionSafetyPolicy {
     fun canDispatchObservedTap(
         action: Action.Tap,
         currentTargetDescriptor: String,
-        cameraCaptureConfirmed: Boolean = false
+        cameraCaptureConfirmed: Boolean = false,
+        approvedConfirmationText: String? = null
     ): Boolean = currentTargetDescriptor.isNotBlank() &&
-        canDispatch(action, currentTargetDescriptor, cameraCaptureConfirmed)
+        canDispatch(action, currentTargetDescriptor, cameraCaptureConfirmed, approvedConfirmationText)
 
     fun confirmationText(
         action: Action,
