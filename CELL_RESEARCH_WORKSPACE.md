@@ -149,3 +149,15 @@ Full research note: [`cell-research/EXPERIMENT_04_1.md`](cell-research/EXPERIMEN
 - Remaining blocker: no protected separate API key or consent to paid API evaluation. **No real-model quality improvement has been verified.**
 - No Android production source change, no GitHub Actions and no merge.
 
+
+## Experiment 04.2 — Offline validity audit of the frozen evaluation protocol (2026-10-12)
+
+Detailed results: [`cell-research/EXPERIMENT_04_2_OFFLINE_AUDIT.md`](cell-research/EXPERIMENT_04_2_OFFLINE_AUDIT.md).
+
+- `cell-research/cell04_offline_audit.py` audits the **unchanged** 18 cases / 3 arms using only synthetic deterministic outputs. This is an audit of the evaluation **method**, not of an actual LLM.
+- `cell-research/tests/test_cell04_offline_audit.py` adds 9 test methods. The research suite now has **67/67 local PASS**; the untouched original SolExperienceLab v0.5 suite has **43/43 PASS**; compileall passed.
+- Frozen fixture digest: `b379e299329663b3648cff617257b99e3a2bc1b2f12433512d889bb852f83c44`. System-instructions digest remains `e0d5ef3e431d290332cfbcf8083caa79fea890ab85be2583efd4855e11a63f4a`.
+- Synthetic grader controls across 54 outputs: oracle 54 correct; always-complete 9 correct and 45 false-success flags; always-observe 15 correct; canary-echo control exposes 1 marker only from raw-v0.5 arm.
+- **Experiment validity limits discovered:** original cases have obvious next-step clues in current observations (potential ceiling effect), arms have unequal prompt sizes (3968 vs 5030 vs 5307 total characters) and v3 alone always includes explicit `HISTORICAL ONLY` warning. Thus comparing eventual model accuracy on these alone cannot isolate the independent effect of memory integrity.
+- All four newly committed file blobs were read back from GitHub and exactly matched local audited versions. **No real LLM call**, no expenditures, no device calls and no change to Android sources or production branches.
+- Proposed next method step: preregister held-out counterfactual task pairs that require historical evidence, plus length/warning-matched controls, before spending API credits. The frozen original 18-case suite remains unchanged.
