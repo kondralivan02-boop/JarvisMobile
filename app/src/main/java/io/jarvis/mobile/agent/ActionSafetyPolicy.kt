@@ -71,7 +71,7 @@ object ActionSafetyPolicy {
                 if (targetDescriptor.isBlank()) {
                     "Подтвердить нажатие по координатам на нераспознанную область"
                 } else {
-                    clickConfirmation(targetDescriptor, cameraCaptureAuthorized)
+                    clickConfirmation(canonicalDescriptor(targetDescriptor), cameraCaptureAuthorized)
                 }
 
             is Action.Swipe -> {
@@ -101,8 +101,21 @@ object ActionSafetyPolicy {
             else -> false
         }
 
+    /**
+     * Accessibility may repeat the selected node and its clickable ancestor
+     * while describing the same target at preflight and final dispatch.
+     * Remove only identical duplicate segments, preserving order and all
+     * distinct labels. A changed dangerous target must still be detected.
+     */
+    private fun canonicalDescriptor(descriptor: String): String =
+        descriptor.split(" | ")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .joinToString(" | ")
+
     private fun captureDescriptor(identifier: String, observed: String): String =
-        if (observed.isBlank()) identifier else "$identifier | $observed"
+        canonicalDescriptor(if (observed.isBlank()) identifier else "$identifier | $observed")
 
     // An explicit photo request is not the separate confirmation to press
     // the shutter. Keep the parameter for existing callers until the next
