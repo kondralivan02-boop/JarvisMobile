@@ -70,6 +70,9 @@ android {
             applicationIdSuffix = ".lab"
             versionNameSuffix = "-lab"
             matchingFallbacks += listOf("debug")
+            // This experimental Lab targets the ARM64 Galaxy A52. Other variants
+            // retain their ABI configuration; omit unused speech runtime binaries.
+            ndk { abiFilters += "arm64-v8a" }
             // Never inherit owner fingerprints from the stable installation.
             buildConfigField(
                 "String",
