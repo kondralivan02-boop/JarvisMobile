@@ -7,7 +7,8 @@ KOTLIN_SRC="$ROOT/app/src/main/java/io/jarvis/mobile"
 for f in \
   "$KOTLIN_SRC/agent/Action.kt" \
   "$KOTLIN_SRC/diagnostics/LocalActionEvidence.kt" \
-  "$KOTLIN_SRC/diagnostics/VoiceTaskTrace.kt"; do
+  "$KOTLIN_SRC/diagnostics/VoiceTaskTrace.kt" \
+  "$KOTLIN_SRC/agent/runtime/TaskEvidenceLedger.kt"; do
   if [[ ! -f "$f" ]]; then echo "BLOCKED: missing actual Jarvis source $f" >&2; exit 3; fi
 done
 if ! command -v kotlinc >/dev/null 2>&1; then
@@ -18,5 +19,9 @@ trap 'rm -rf "$TMP"' EXIT
 kotlinc "$LAB/src/ExperienceJournal.kt" "$LAB/src/JarvisReceiptMapper.kt" \
   "$KOTLIN_SRC/agent/Action.kt" "$KOTLIN_SRC/diagnostics/LocalActionEvidence.kt" \
   "$KOTLIN_SRC/diagnostics/VoiceTaskTrace.kt" \
-  "$LAB/tests/ExperienceJournalJvmTest.kt" -include-runtime -d "$TMP/experience-tests.jar"
+  "$KOTLIN_SRC/agent/runtime/TaskEvidenceLedger.kt" \
+  "$LAB/tests/ExperienceJournalJvmTest.kt" \
+  "$LAB/tests/LedgerAcceptanceJvmTest.kt" -include-runtime -d "$TMP/experience-tests.jar"
 java -cp "$TMP/experience-tests.jar" io.jarvis.mobile.cellresearch.ExperienceJournalJvmTest
+
+java -cp "$TMP/experience-tests.jar" io.jarvis.mobile.cellresearch.LedgerAcceptanceJvmTest
