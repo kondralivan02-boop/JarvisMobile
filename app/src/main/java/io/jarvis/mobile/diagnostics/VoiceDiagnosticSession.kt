@@ -84,14 +84,23 @@ object VoiceDiagnosticSession {
     }
 
     /**
-     * End recording and consume its volatile data. The caller may append the
-     * returned text to the user-requested clipboard export, not to files.
+     * Freeze the capture before exporting. Keep data in memory if the normal
+     * report generator or Android clipboard rejects the export attempt.
      */
     @Synchronized
-    fun finishAndConsume(): String {
+    fun stopForExport() {
+        expire()
+        if (!active) return
+        active = false
+        append("CAPTURE_STOPPED reason=manual_export")
+        discardAfterMs = now() + REVIEW_WINDOW_MS
+    }
+
+    /** Idempotent non-consuming snapshot. Never writes speech to persistent storage. */
+    @Synchronized
+    fun snapshotForExport(): String {
         expire()
         val snapshot = lines.toList()
-        cancel()
         return buildString {
             appendLine()
             appendLine("=== ВРЕМЕННАЯ ДИАГНОСТИКА РЕЧИ (ПО ЗАПРОСУ) ===")
@@ -100,6 +109,14 @@ object VoiceDiagnosticSession {
             if (snapshot.isEmpty()) appendLine("Записей нет; срок хранения завершился или запись отменена.")
             else snapshot.forEach { appendLine(it) }
         }
+    }
+
+    /** Legacy one-shot consume for the deterministic JVM contract tests. */
+    @Synchronized
+    fun finishAndConsume(): String {
+        val report = snapshotForExport()
+        cancel()
+        return report
     }
 
     private fun append(message: String) {

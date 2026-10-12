@@ -499,7 +499,10 @@ class MainActivity : Activity() {
             .setItems(choices) { _, option ->
                 if (hasCapture) {
                     when (option) {
-                        0 -> runSelfTest(VoiceDiagnosticSession.finishAndConsume())
+                        0 -> {
+                            VoiceDiagnosticSession.stopForExport()
+                            runSelfTest(includeSpeechTrace = true)
+                        }
                         1 -> runSelfTest()
                         2 -> {
                             VoiceDiagnosticSession.cancel()
@@ -521,20 +524,40 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun runSelfTest(privateSpeechTrace: String = "") {
+    private fun runSelfTest(includeSpeechTrace: Boolean = false) {
         Thread {
             runCatching { RuntimeDiagnostics(this).runDetailed() }
                 .onSuccess { report ->
                     runOnUiThread {
-                        val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-                        // Private speech samples are exported only to the clipboard, not the
-                        // persistent app-internal diagnostic report.
-                        clipboard.setPrimaryClip(ClipData.newPlainText("Диагностика Jarvis", report + privateSpeechTrace))
-                        append("ДИАГНОСТИКА: расширенный отчёт скопирован в буфер")
+                        // The raw transcript is read only after the passive report was
+                        // generated; failed export must not consume the private capture.
+                        val copySucceeded = runCatching {
+                            val speechTrace = if (includeSpeechTrace) {
+                                VoiceDiagnosticSession.snapshotForExport()
+                            } else ""
+                            val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                            clipboard.setPrimaryClip(
+                                ClipData.newPlainText("Диагностика Jarvis", report + speechTrace)
+                            )
+                        }.isSuccess
+                        if (copySucceeded) {
+                            if (includeSpeechTrace) VoiceDiagnosticSession.cancel()
+                            append("ДИАГНОСТИКА: расширенный отчёт скопирован в буфер")
+                        } else {
+                            append(
+                                if (includeSpeechTrace) {
+                                    "ДИАГНОСТИКА: копирование не удалось, запись временно сохранена"
+                                } else {
+                                    "ДИАГНОСТИКА: не удалось скопировать отчёт"
+                                }
+                            )
+                        }
                     }
                 }
                 .onFailure {
-                    runOnUiThread { append("ДИАГНОСТИКА: ошибка формирования отчёта") }
+                    runOnUiThread {
+                        append("ДИАГНОСТИКА: ошибка формирования отчёта, запись не удалена")
+                    }
                 }
         }.start()
     }

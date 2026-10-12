@@ -31,6 +31,24 @@ fun main() {
     check(!VoiceDiagnosticSession.hasReport())
     check(!VoiceDiagnosticSession.finishAndConsume().contains("Джарвис"))
 
+    // On failure to create/copy the passive report the private capture must
+    // remain available for a retry; only an acknowledged copy clears it.
+    VoiceDiagnosticSession.begin()
+    VoiceDiagnosticSession.recordSpeech(
+        VoiceDiagnosticSession.Source.FOREGROUND,
+        listOf("сохрани при ошибке экспорта"), null, false
+    )
+    VoiceDiagnosticSession.stopForExport()
+    check(!VoiceDiagnosticSession.isActive())
+    check(VoiceDiagnosticSession.hasReport())
+    val retryOne = VoiceDiagnosticSession.snapshotForExport()
+    val retryTwo = VoiceDiagnosticSession.snapshotForExport()
+    check(retryOne == retryTwo)
+    check(retryOne.contains("сохрани при ошибке экспорта"))
+    check(retryOne.contains("reason=manual_export"))
+    VoiceDiagnosticSession.cancel()
+    check(!VoiceDiagnosticSession.hasReport())
+
     VoiceDiagnosticSession.begin()
     VoiceDiagnosticSession.recordSpeech(
         VoiceDiagnosticSession.Source.FOREGROUND,

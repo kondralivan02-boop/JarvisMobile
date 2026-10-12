@@ -109,3 +109,21 @@ ordinary wake-required behavior after expiry. These are **authored test
 cases, not executed PASS results** until run in the approved cloud Codex
 environment. No speech recognizer, owner gate, permission, confirmation
 policy, or installed APK was changed.
+
+
+## Stage 5: diagnostic export reliability
+
+A pre-build review found two concrete problems:
+1. The Python runtime contract validator referenced `orchestrator` before
+   assigning it, which would raise `NameError`. The assignment now precedes
+   the `SetFlashlight` assertion.
+2. The diagnostic menu consumed a private speech capture **before**
+   `RuntimeDiagnostics.runDetailed()` and Android clipboard copy succeeded.
+   The menu now freezes the capture and preserves a bounded, in-memory snapshot
+   until a successful clipboard operation. Failure leaves it available for
+   retry (subject to the existing retention deadline). Only after clipboard
+   success is the sensitive trace discarded.
+
+No extra app, button, permission or persistent speech storage is introduced.
+The changes are code-reviewed and the regression test is authored; they are
+**not** claims of Android compilation, JVM test execution or device verification.

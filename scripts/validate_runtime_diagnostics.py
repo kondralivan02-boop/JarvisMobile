@@ -70,18 +70,18 @@ require("AgentRuntime.plan(" in voice and "AgentRuntime.executeLocal(" in voice 
 require('button("Диагностика") { showDiagnosticMenu() }' in main, "UI must expose Russian diagnostics control")
 require("VoiceDiagnosticSession.hasReport()" in main, "Completed bounded speech captures must be exportable after two minutes")
 require("diagnosticVoiceTaskId = traceId" in voice, "Voice planner diagnostics must carry their originating task ID")
+orchestrator = read("app/src/main/java/io/jarvis/mobile/agent/AgentOrchestrator.kt")
 require("SetFlashlight(enabled=" in voice and "SetFlashlight(enabled=" in orchestrator,
         "Both voice routes must distinguish flashlight ON from OFF in diagnostic evidence")
-orchestrator = read("app/src/main/java/io/jarvis/mobile/agent/AgentOrchestrator.kt")
 require("if (diagnosticVoiceTaskId != null) VoiceDiagnosticSession.recordStage(" in orchestrator,
         "Text-chat planner must not create misleading voice diagnostic entries")
 require('button("Self-test")' not in main and 'button("Полный отчёт")' not in main,
         "Diagnostic UI must not contain duplicate buttons")
-self_test = main.partition("private fun runSelfTest(privateSpeechTrace: String = \"\")")[2].partition("private fun newConversation()")[0]
+self_test = main.partition("private fun runSelfTest(includeSpeechTrace: Boolean = false)")[2].partition("private fun newConversation()")[0]
 require("Thread {" in self_test and "RuntimeDiagnostics(this).runDetailed()" in self_test,
         "Self-test must run outside the UI thread")
 require("runOnUiThread" in self_test and "clipboard.setPrimaryClip" in self_test
-        and 'ClipData.newPlainText("Диагностика Jarvis", report + privateSpeechTrace)' in self_test,
+        and 'ClipData.newPlainText("Диагностика Jarvis", report + speechTrace)' in self_test,
         "Self-test must copy the full report to Clipboard")
 require('append("ДИАГНОСТИКА: расширенный отчёт скопирован в буфер")' in self_test
         and "append(report)" not in self_test,
