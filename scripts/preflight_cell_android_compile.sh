@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Disposable worktree, compile-only CELL-05.8 Android candidate.
+# Disposable worktree, compile-only CELL-05.9 Android candidate.
 # Does not modify active checkout, action dispatch, OwnerGate, main or installed APK.
 set -euo pipefail
 
 JARVIS_BASE='3b6f51bc741634633671c57396d73cdcd5c52de2'
-CELL_SOURCE='3cb798acbe8bfa9f4424692a3a0b200f52ba4199'
+CELL_SOURCE='a0f809afad99e8a3098df7eda86985d0afedca03'
 
 fail() { printf 'BLOCKED: %s\n' "$*" >&2; exit 1; }
 for tool in git python3 java tar mktemp; do
@@ -31,14 +31,20 @@ git worktree add --detach --quiet "$worktree" "$JARVIS_BASE" || fail 'cannot cre
 git archive "$CELL_SOURCE" cell-research | tar -xf - -C "$worktree" || fail 'cannot stage pinned Cell research files'
 cd "$worktree"
 
-# CELL-05.8 is required for confirmed CLOUD follow-up receipt handling.
-# Fail closed if a caller accidentally stages the obsolete CELL-05.7 sources.
+# CELL-05.9 includes confirmed CLOUD follow-up and queue-barrier privacy erase.
+# Fail closed if a caller stages obsolete CELL-05.8 sources without erase barrier.
 grep -q 'fun recordConfirmedCloudLocalResult(' cell-research/android-memory/src/AcceptedReceiptBridge.kt ||
   fail 'pinned Cell tree lacks confirmed-cloud bridge method'
 grep -q 'fun recordConfirmedCloudLocalResult(' cell-research/android-memory/src/LabEvidenceReceiptPort.kt ||
   fail 'pinned Cell tree lacks confirmed-cloud receipt port'
 [[ -f cell-research/android-memory/tests/ConfirmedCloudFollowUpJvmTest.kt ]] ||
   fail 'pinned Cell tree lacks confirmed-cloud regression test'
+grep -q 'fun eraseHistoryAsync()' cell-research/android-memory/src/BoundedExperienceWriter.kt ||
+  fail 'pinned Cell tree lacks CELL-05.9 erase queue barrier'
+[[ -f cell-research/android-memory/tests/EraseQueueBarrierJvmTest.kt ]] ||
+  fail 'pinned Cell tree lacks CELL-05.9 erase queue regression'
+grep -q 'EraseQueueBarrierJvmTest' cell-research/android-memory/test_host.sh ||
+  fail 'pinned Cell host suite does not execute the CELL-05.9 barrier tests'
 
 printf 'JARVIS_BASE=%s\nCELL_SOURCE=%s\n' "$(git rev-parse HEAD)" "$CELL_SOURCE"
 python3 cell-research/android-memory/contract_guard.py --jarvis-root "$worktree" --snapshot cell05_3 || fail 'static contract drift; no auto-repin'
