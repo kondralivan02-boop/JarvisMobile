@@ -136,3 +136,16 @@ Full report: [`cell-research/EXPERIMENT_04.md`](cell-research/EXPERIMENT_04.md).
 - No Android app changes, no main/stable modification and no GitHub Actions/merge.
 
 **Research interpretation:** CELL-04 harness is implemented and regression-tested, but hypothesis that verified memory improves actual model choice is **still unverified**.
+
+## Experiment 04.1 — Correct live-result status and completion evidence (2026-10-12)
+
+Full research note: [`cell-research/EXPERIMENT_04_1.md`](cell-research/EXPERIMENT_04_1.md).
+
+- Fixed a confirmed evaluator reporting error: all failed API calls must not yield `LIVE_COMPLETE`; uses `LIVE_FAILED`, `LIVE_INCOMPLETE`, `LIVE_PARTIAL` and `LIVE_COMPLETE` according to actually collected schema-valid model outputs.
+- Added counters for successful vs invalid/failed outputs and completion-field inconsistencies; detects conservative explicit success statements in free text even when structured flag falsely says incomplete.
+- Original 18 scenarios, gold answers, three conditions, seed and prompt protocol were **not changed**.
+- **Local tests:** 58/58 research tests PASS; original v0.5 43/43 PASS; compileall PASS. Network behavior exercised only using mocked local `urlopen`; dry-run still shows 18 scenarios, 54 planned calls, **0 real calls**.
+- Tested local files `cell04_eval.py` and `tests/test_cell04_eval.py` matched GitHub blobs `30c3ef45b3c953b3aeb121e8696ecd50b084012a` and `5f7ee390bad25f9c9a2f94cfa4668ed47e137a65`.
+- Remaining blocker: no protected separate API key or consent to paid API evaluation. **No real-model quality improvement has been verified.**
+- No Android production source change, no GitHub Actions and no merge.
+
