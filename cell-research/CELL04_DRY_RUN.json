@@ -1,0 +1,13 @@
+{
+  "arm_counts": {
+    "none": 18,
+    "raw_v05": 18,
+    "trusted_v3": 18
+  },
+  "model_calls": 0,
+  "planned_trials": 54,
+  "protocol_hash": "e0d5ef3e431d290332cfbcf8083caa79fea890ab85be2583efd4855e11a63f4a",
+  "scenario_count": 18,
+  "seed": 20261012,
+  "status": "DRY_RUN_NO_MODEL_CALLS"
+}
