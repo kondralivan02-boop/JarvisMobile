@@ -43,6 +43,22 @@ fun main() {
         "shutter-specific confirmation can dispatch shutter",
         ActionSafetyPolicy.canDispatch(shutterTap, "Фото", shutterTicket.cameraCaptureAuthorized)
     )
+    val deletion = Action.ClickViewId("android:id/button1")
+    val deleteApproval = requireNotNull(ActionSafetyPolicy.confirmationText(deletion, "Удалить файл"))
+    val riskTicket = requireNotNull(
+        ConfirmationTicketGate.issue(deletion, AgentCommandCancellation.snapshot(), deleteApproval)
+    )
+    verify("ticket binds exact risky prompt", riskTicket.approvedConfirmationText == deleteApproval)
+    verify("generic deletion ticket has no camera permission", !riskTicket.cameraCaptureAuthorized)
+    verify("risk ticket is single-use", ConfirmationTicketGate.consume(riskTicket, deletion))
+    verify("same live delete allowed", ActionSafetyPolicy.canDispatch(deletion, "Удалить файл",
+        approvedConfirmationText = riskTicket.approvedConfirmationText))
+    verify("changed delete destination denied", !ActionSafetyPolicy.canDispatch(deletion, "Удалить аккаунт",
+        approvedConfirmationText = riskTicket.approvedConfirmationText))
+    verify("risk ticket cannot approve camera", !ActionSafetyPolicy.canDispatch(
+        deletion, "Фото", cameraCaptureConfirmed = riskTicket.cameraCaptureAuthorized,
+        approvedConfirmationText = riskTicket.approvedConfirmationText
+    ))
     val otherPrompt = requireNotNull(
         ConfirmationTicketGate.issue(
             Action.Home, AgentCommandCancellation.snapshot(),
