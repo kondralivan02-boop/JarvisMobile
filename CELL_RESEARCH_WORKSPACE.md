@@ -106,3 +106,19 @@ Reproducible study: [`cell-research/EXPERIMENT_02.md`](cell-research/EXPERIMENT_
 - No conclusions about improved OpenAI model decisions are warranted until a controlled live-model trial.
 
 **Separation preserved:** this is a GitHub **research** branch inside a private JarvisMobile repository; no new independent repository, no changes to the Jarvis app production source, no merging, no GitHub Actions.
+
+## Experiment 03 — Trusted Memory Retrieval (2026-10-12)
+
+Full report: [`cell-research/EXPERIMENT_03.md`](cell-research/EXPERIMENT_03.md).
+
+- Code: `cell-research/trusted_memory_v3.py` and `benchmark_trusted_v3.py`, tested by `tests/test_trusted_memory_v3.py`.
+- Provenance: HMAC-SHA256 protects complete episode fields after a trusted caller verifies run/call IDs, scope and outcome. Test issuance uses **synthetic evidence receipts**, not observed real Android tools; external key management and authenticated production ingestion are not implemented.
+- SQLite: exact scope/kind/status preselection before lexical ranking; no scope-token relevance shortcut; version-bound durable procedural hints for older records.
+- Observed 15-case synthetic replay: **10/10** eligible records recalled, **0** contaminant records, **0** false negatives, **1254** context characters.
+- Compared with experiment 02's filtered **8/9** eligible records, **2** contaminants and **2331** characters; the new gold set explicitly adds one 365-day verified procedural lesson, so the denominator changed for a documented reason.
+- Local research suite: **40/40 PASS**; original SolExperienceLab v0.5: **43/43 PASS**; Python compileall PASS.
+- The three code/test blobs were re-read from GitHub and matched to the tested local Git blob SHAs.
+- Unverified: live LLM outcome quality, durable trust storage, Android runtime/CPU/RAM, owner key isolation, revocation and rollback.
+- No Jarvis app source changed, no CI/Actions and no merge.
+
+Next stage: blind live-model comparison with independent success verifier, not a claim that retrieval improvements already make the model smarter.
