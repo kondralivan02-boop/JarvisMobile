@@ -24,12 +24,13 @@ object EraseQueueBarrierJvmTest {
         val blocked = CountDownLatch(1)
         val release = CountDownLatch(1)
         val hold = AtomicBoolean(false)
+        val on = AtomicBoolean(true)
         fun enabled(): Boolean {
             if (Thread.currentThread().name == "cell-experience-writer" && hold.get()) {
                 blocked.countDown()
                 check(release.await(5, TimeUnit.SECONDS)) { "worker was not released" }
             }
-            return true
+            return on.get()
         }
     }
     private fun await(predicate: () -> Boolean) {
@@ -149,6 +150,27 @@ object EraseQueueBarrierJvmTest {
                 check(journal.historicalSnapshot().isEmpty())
                 val counters=writer.counters()
                 check(counters.offered==4 && counters.dropped==3 && counters.saved==1)
+            } finally { gate.release.countDown(); writer.close() }
+        }
+        checkCase("ON -> queued -> OFF/erase -> ON never restores old receipts") {
+            val store=Store(); val gate=Gate()
+            val journal=ExperienceJournal(store,key,{gate.on.get()},{now})
+            val writer=BoundedExperienceWriter(SafeExperienceObserver(journal),gate::enabled,queueCapacity=2)
+            try {
+                check(writer.offer(event(40))); await { writer.counters().saved==1 }
+                gate.hold.set(true)
+                check(writer.offer(event(41)))
+                check(gate.blocked.await(2,TimeUnit.SECONDS))
+                check(writer.offer(event(42)))
+                gate.on.set(false) // OFF after enqueue, before explicit deletion
+                val completed=writer.eraseHistoryAsync()
+                gate.on.set(true) // user re-enabled before prior write resumes
+                gate.hold.set(false)
+                gate.release.countDown()
+                check(completed.get(4,TimeUnit.SECONDS))
+                check(writer.offer(event(43)))
+                writer.close(); check(writer.awaitTerminationForTest(3000))
+                check(journal.historicalSnapshot().map{it.eventId}==listOf(event(43).eventId))
             } finally { gate.release.countDown(); writer.close() }
         }
         checkCase("closed writer rejects deletion and never silently reports success") {
