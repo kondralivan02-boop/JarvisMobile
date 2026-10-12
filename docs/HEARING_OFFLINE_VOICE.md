@@ -4,7 +4,9 @@ Baseline: hearing-engine 2731cb8; this development branch also includes the
 separate SSE diagnostic fix 98ad772. Stable variants and OwnerGate unchanged.
 
 In Lab Settings, "Только локальные голосовые команды (без OpenAI)" defaults
-OFF. Restart the voice service after changing it. When enabled, the voice
+OFF. Restart the voice service after changing it. With the mode already enabled
+before app launch, MainActivity also skips its unsolicited OpenAI model catalog
+request. Explicit ChatGPT sign-in and typed cloud messages remain available. When enabled, the voice
 service skips automatic OpenAI model catalog lookup at creation and blocks
 unmatched spoken commands before session refresh or cloud action planning.
 A CLOUD_DISABLED/BLOCKED trace entry marks the rejected command. Exact local
@@ -16,7 +18,8 @@ local speech, enable local hearing and consider disabling system STT fallback.
 
 Exact offline routes added for general Settings, Internet, Bluetooth, Display
 and Sound settings using existing Action types. Generic Settings uses existing
-OpenApp("Настройки") and can fail if the Samsung launcher hides the app.
+OpenApp("Настройки") but ActionEngine dispatches the exact target with Android
+Settings.ACTION_SETTINGS, without relying on a launcher label.
 Launching settings is not proof that the expected screen is visible.
 
 The A52 sample "дади в настройки" is recognized incorrectly; that phrase is
