@@ -41,6 +41,26 @@ class LabEvidenceReceiptPort(
         publish(accepted)
     }
 
+    /**
+     * Use only at Jarvis's confirmed-action call site where a CLOUD task,
+     * already WAITING_CONFIRMATION, is finalized by native localResult().
+     * Never substitute recordActionResult(): it does not update task status.
+     */
+    fun recordConfirmedCloudLocalResult(taskId: Long, action: Action, result: Result<String>) {
+        if (!isEnabled()) {
+            TaskEvidenceLedger.localResult(taskId, action, result)
+            return
+        }
+        val now = try { nowMs() } catch (_: Exception) {
+            TaskEvidenceLedger.localResult(taskId, action, result)
+            return
+        }
+        val accepted = AcceptedReceiptBridge.recordConfirmedCloudLocalResult(
+            action, result, sessionId, taskId, buildRef, now
+        )
+        publish(accepted)
+    }
+
     fun recordCloudAction(taskId: Long, action: Action, result: Result<String>) {
         if (!isEnabled()) {
             TaskEvidenceLedger.recordActionResult(taskId, action, result)
