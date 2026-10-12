@@ -1,6 +1,11 @@
 # Agent UI for a phone — approved UX direction (2026-10-12)
 
 Status: **DESIGN SPEC APPROVED; ANDROID IMPLEMENTATION NOT STARTED IN THIS BRANCH**.
+
+Cross-agent integration coordination: [GitHub issue #19](https://github.com/kondralivan02-boop/JarvisMobile/issues/19).
+Read it before modifying Android app source or assigning memory-related UI work.
+The CELL-05.7 research branch is intentionally separate; memory is not in any Lab APK yet.
+
 This branch is deliberately based on `fix/hearing-offline-voice-20261012` at
 `f7651121b1893fc087b8db9558444113ca30362b`. Never silently merge
 uncompiled security patch `fix/confirmed-ui-target-gate-20261012` or the
