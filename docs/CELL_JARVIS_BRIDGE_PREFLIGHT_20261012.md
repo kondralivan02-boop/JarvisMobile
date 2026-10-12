@@ -202,3 +202,61 @@ already recorded evidence; Cell Android compile is still NOT RUN.
 alter OwnerGate, change hearing/voice classes, use Actions/Work, or expose
 owner secrets. The eventual owner-bound install/upgrade requires the same
 signing identity and separate verification, not merely `:compileLabKotlin`.
+
+
+## Addendum: CELL-05.9 queue-erasure gate, after verified CELL-05.8 SDK preflight
+
+**Previous gate now closed:** independent Codex SDK report
+`review/cell-05-8-sdk-20261012` @
+`7c7eac75bfb331b615e19bd0e7b131b3ce16591c`
+documents **66 host JVM PASS, 4 Android-stub PASS, 5 GCM-host PASS,
+4 journal-race PASS, 6 Python PASS, and Android `:app:compileLabKotlin`
+BUILD SUCCESSFUL** for CELL-05.8, on pinned Jarvis
+`3b6f51bc741634633671c57396d73cdcd5c52de2`.
+These results **do not automatically cover CELL-05.9**.
+
+**New research HEAD** `research/cell-05-9-erase-queue-barrier-20261012` @
+`a0f809afad99e8a3098df7eda86985d0afedca03`.
+GitHub compare against CELL-05.8 HEAD `9ec96a72...`: eight commits
+ahead, zero behind, **only six `cell-research/` files** modified/added.
+Relevant differences:
+- `BoundedExperienceWriter.eraseHistoryAsync(): CompletableFuture<Boolean>`
+  serializes submissions/deletion/close for one writer, invalidates pending
+  pre-erase writes by generation, removes queued events, and enqueues a
+  deletion barrier after the current in-flight write.
+- `SafeExperienceObserver.eraseByUserRequest()` isolates IO errors as false.
+- `test_host.sh` now includes `EraseQueueBarrierJvmTest.kt` (8 cases).
+- Cell reports standalone `test_erase_queue.sh` **8/8 PASS**, plus
+  three extra runs **24/24 PASS**, and observed
+  `PRE_ERASE_EVENT_RESURRECTED` with the unsafe direct-erase path.
+  Jarvis reviewed GitHub source and diff, **did not rerun these tests**.
+
+**Preflight script** `scripts/preflight_cell_android_compile.sh` repinned
+to the exact CELL-05.9 HEAD and extended with fail-closed checks for the
+new queue-barrier API and host test inclusion. `test_host.sh` already
+executes the 8 new test cases, so the default preflight does not waste a
+separate duplicated run of `test_erase_queue.sh`.
+The Android build remains **compile-only** in a disposable worktree.
+
+**Open limitations / HOLD:**
+- The erase guarantee covers **one writer / one journal / one process**.
+  Direct `ExperienceJournal.eraseByUserRequest()` or a second independent
+  writer bypasses the coordinator.
+- The currently unwired `LabExperienceRuntime.open()` returns a disabled
+  session without a writer when initial preference is OFF; no user-facing
+  erase mechanism exists in this state. Android lifecycle/erase semantics
+  need an explicit tested design before adding a UI button.
+- Real AndroidKeyStore, key invalidation, OFF/non-Lab instrumentation,
+  emulator/device, actual installation and new Android APK remain
+  **NOT RUN** for CELL-05.9.
+- TTL is **lazy on access**; OFF means no storage IO and may leave encrypted
+  historical bytes on disk. Physical secure erase of flash cannot be promised.
+
+**Next Codex action:** run **once** the updated isolated preflight against
+CELL-05.9 with actual Android SDK; stop/fix on the first concrete failure.
+Then, as a separate bounded gate in a disposable Android emulator, implement
+minimal Lab-only real AndroidKeyStore/OFF lifecycle instrumentation without
+installing over the preserved owner-bound A52 APK. Do not combine with
+UI, planner, OwnerGate, voice rewrites, CI/Actions, new user APK, or a broad
+historical matrix. Report real commands, counts, exact SHAs and whether
+an emulator/test package was built/installed. Keep memory **OFF** in Jarvis.
