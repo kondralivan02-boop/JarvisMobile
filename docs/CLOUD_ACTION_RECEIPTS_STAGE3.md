@@ -58,15 +58,18 @@ target package is actually present.
 
 Current aggregation is deliberately conservative:
 
-1. any cancellation -> `CANCELLED`;
-2. otherwise any security block -> `BLOCKED`;
-3. otherwise any failure -> `FAILED`;
-4. otherwise all attempted actions must be `STATE_CONFIRMED` for the task to
-   become `STATE_CONFIRMED`;
-5. empty receipts or any remaining unverified receipt ->
-   `RETURNED_UNVERIFIED`.
+1. any cancellation -> task `CANCELLED`;
+2. otherwise any security block -> task `BLOCKED`;
+3. otherwise any failure -> task `FAILED`;
+4. positive receipts are retained only as privacy-safe counts
+   (`confirmedActionCount/actionCount`);
+5. even when **all attempted Android actions are confirmed**, the cloud task
+   itself stays `RETURNED_UNVERIFIED` until a separate TaskContract /
+   CompletionVerifier proves that the original user intent is complete.
 
-Thus an answer like “Готово” cannot by itself promote a cloud voice task.
+This separation is intentional. “Every action I tried succeeded” is not the
+same proposition as “the whole user task is complete”. Thus neither model text
+nor a set of positive action receipts can manufacture task-level success.
 
 ## Voice integration
 
@@ -131,11 +134,12 @@ source inspection checked:
 - receipt list attached to `AgentOrchestrator.Outcome`;
 - receipt emission after actual execution;
 - OpenApp/OpenNotification observation promotion;
-- typed cloud aggregation;
+- typed cloud aggregation with task-level positive promotion forbidden;
 - voice wiring to `cloudResult`;
 - removal of the old voice `modelReturned(traceId)` terminal path;
 - receipt included by the JVM runner;
-- mixed confirmed/unverified regression coverage.
+- mixed confirmed/unverified regression coverage;
+- confirmed-action counts kept separate from cloud task completion.
 
 Those are **source-level checks**, not Android execution.
 
