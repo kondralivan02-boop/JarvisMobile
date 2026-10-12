@@ -20,7 +20,7 @@ class ReplayTests(unittest.TestCase):
             raise unittest.SkipTest('Set CELL_V05_SRC to the original SolExperienceLab v0.5 src directory')
         cls.result = run(V05)
         cls.s = cls.result['results']
-        cls.rows={(r['case'],r['arm']):r for r in cls.result['by_case']
+        cls.rows={(r['case'],r['arm']):r for r in cls.result['by_case']}
 
     def test_three_arms_and_same_cases(self):
         self.assertEqual(set(self.s),{'none','raw_v05','firewall'})
