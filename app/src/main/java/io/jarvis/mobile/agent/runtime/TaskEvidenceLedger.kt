@@ -25,7 +25,9 @@ object TaskEvidenceLedger {
         val updatedAtMs: Long,
         val startedAtMs: Long,
         val durationMs: Long? = null,
-        val hadConfirmation: Boolean = false
+        val hadConfirmation: Boolean = false,
+        val actionCount: Int = 0,
+        val confirmedActionCount: Int = 0
     )
 
     private const val MAX_TASKS = 32
@@ -81,10 +83,16 @@ object TaskEvidenceLedger {
         receipts: List<ActionReceipt>
     ): VoiceTaskTrace.Evidence {
         val evidence = classifyCloudReceipts(receipts)
+        val confirmedActions =
+            receipts.count {
+                it.evidence == VoiceTaskTrace.Evidence.STATE_CONFIRMED
+            }
         mutate(id) { current ->
             if (terminal(current.status)) current else current.copy(
                 status = statusFor(evidence),
-                evidence = evidence
+                evidence = evidence,
+                actionCount = receipts.size,
+                confirmedActionCount = confirmedActions
             )
         }
         return tasks[id]?.evidence ?: evidence
@@ -104,8 +112,9 @@ object TaskEvidenceLedger {
                 VoiceTaskTrace.Evidence.BLOCKED
             VoiceTaskTrace.Evidence.FAILED in evidence ->
                 VoiceTaskTrace.Evidence.FAILED
-            evidence.all { it == VoiceTaskTrace.Evidence.STATE_CONFIRMED } ->
-                VoiceTaskTrace.Evidence.STATE_CONFIRMED
+            // Positive action receipts prove only those Android actions. They do
+            // not prove that the original cloud task/intent is complete. A future
+            // TaskContract/CompletionVerifier must make that stronger decision.
             else ->
                 VoiceTaskTrace.Evidence.RETURNED_UNVERIFIED
         }
@@ -128,7 +137,13 @@ object TaskEvidenceLedger {
 
     @Synchronized
     fun diagnostic(): String = recent().joinToString("; ") {
-        "#${it.id}:${it.route.name}/${it.status.name}"
+        val actions =
+            if (it.route == Route.CLOUD && it.actionCount > 0) {
+                ":a=${it.confirmedActionCount}/${it.actionCount}"
+            } else {
+                ""
+            }
+        "#${it.id}:${it.route.name}/${it.status.name}$actions"
     }.ifBlank { "no task evidence in this process" }
 
     /**
