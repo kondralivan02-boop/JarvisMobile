@@ -236,6 +236,15 @@ class MainActivity : Activity() {
             addView(controls)
         }
         settingsPanel.addView(controlsScroll)
+        if (io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab")) {
+            settingsPanel.addView(android.widget.Switch(this).apply {
+                text = "Hearing prototype: 1 с PCM при старте, затем обычный STT"
+                isChecked = getSharedPreferences("hearing", MODE_PRIVATE).getBoolean("pcm_probe", false)
+                setOnCheckedChangeListener { _, enabled ->
+                    getSharedPreferences("hearing", MODE_PRIVATE).edit().putBoolean("pcm_probe", enabled).apply()
+                }
+            })
+        }
         runtimeInfo = TextView(this).apply {
             textSize = 12f
             setTextColor(Color.LTGRAY)

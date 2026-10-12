@@ -39,6 +39,15 @@ class RuntimeDiagnostics(private val context: Context) {
         val ownerGate = OwnerGate(context)
         val session = OpenAiAuthManager(context).existingSession()
         val results = mutableListOf<Result>()
+        val hearing=context.getSharedPreferences("hearing",Context.MODE_PRIVATE)
+        results += Result(Status.NOT_CONFIGURED,"Hearing offline ASR/wake", "No model/native backend bundled; SpeechRecognizer fallback")
+        results += Result(Status.PASS,"Hearing capture configuration",
+            "prototype_enabled="+hearing.getBoolean("pcm_probe",false)+
+            " samples="+hearing.getInt("last_samples",0)+
+            " ring_samples="+hearing.getInt("last_ring_samples",0)+
+            " source_error="+hearing.getBoolean("last_error",false)+
+            " energy_segments="+hearing.getInt("last_energy_segments",0)+
+            "; PCM memory-only; energy gate not a verified speech classifier; training_export=DISABLED")
         val speechAvailable = SpeechRecognizer.isRecognitionAvailable(context)
 
         // Passive Android-runtime smoke test: JVM regex compatibility alone cannot

@@ -85,6 +85,10 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     @Volatile
     private var activeUtteranceId: String? = null
     private var usingOnDeviceRecognizer = false
+    private val hearingCapture = io.jarvis.mobile.hearing.PcmCapture { io.jarvis.mobile.hearing.AndroidPcmSource(this) }
+    private var hearingProbePending = false
+    private var hearingDeferredSpeech: String? = null
+    private var hearingEpoch = 0L
     private var awaitingCommand = false
     private var commandDeadlineMs = 0L
 
@@ -140,6 +144,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             }
 
             ACTION_STOP -> {
+                hearingEpoch += 1
+                hearingDeferredSpeech = null
                 shuttingDown = true
                 cancelTrackedTasks()
                 AgentCommandCancellation.cancel()
@@ -165,6 +171,9 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                     return START_NOT_STICKY
                 }
 
+                if (running) return START_NOT_STICKY
+                hearingProbePending = io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab") &&
+                    getSharedPreferences("hearing", MODE_PRIVATE).getBoolean("pcm_probe", false)
                 running = true
                 serviceRunning = true
                 startAsForeground("Слушаю wake-phrase «Джарвис»")
@@ -178,6 +187,9 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        hearingEpoch += 1
+        hearingDeferredSpeech = null
+        hearingCapture.close()
         shuttingDown = true
         cancelTrackedTasks()
         commandGeneration.incrementAndGet()
@@ -593,6 +605,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     }
 
     private fun cancelCurrentCommand() {
+        hearingDeferredSpeech = null
+        hearingCapture.cancel()
         cancelTrackedTasks()
         VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.CANCELLED, VoiceTaskTrace.Evidence.CANCELLED)
         AgentCommandCancellation.cancel()
@@ -903,6 +917,33 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             return
         }
 
+        if (io.jarvis.mobile.hearing.PcmCapture.anyBusy()) { scheduleListen(100L); return }
+        hearingDeferredSpeech?.let {
+            hearingDeferredSpeech = null
+            speak(it)
+            return
+        }
+        if (hearingProbePending) {
+            hearingProbePending = false
+            val epoch = hearingEpoch
+            updateNotification("AudioRecord prototype: 1 с PCM, затем SpeechRecognizer")
+            val started = hearingCapture.start { summary ->
+                mainHandler.post {
+                    if (!running || shuttingDown || hearingEpoch != epoch) return@post
+                    getSharedPreferences("hearing", MODE_PRIVATE).edit()
+                        .putInt("last_samples", summary.samples)
+                        .putInt("last_ring_samples", summary.ringSamples)
+                        .putBoolean("last_error", summary.error)
+                        .putInt("last_energy_segments", summary.segments).apply()
+                    // Technical counts only; no PCM or transcripts leave memory.
+                    val deferred = hearingDeferredSpeech
+                    hearingDeferredSpeech = null
+                    if (deferred != null) speak(deferred) else scheduleListen(150L)
+                }
+            }
+            if (started) return
+            // Initialization failure/closed source uses the existing recognizer.
+        }
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(
                 RecognizerIntent.EXTRA_LANGUAGE_MODEL,
@@ -935,6 +976,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     }
 
     private fun stopListening() {
+        hearingProbePending = false
+        hearingCapture.cancel()
         recognitionActive = false
         mainHandler.removeCallbacks(listenRunnable)
         runCatching { recognizer.cancel() }
@@ -980,6 +1023,12 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             return
         }
 
+        if (io.jarvis.mobile.hearing.PcmCapture.anyBusy()) {
+            hearingDeferredSpeech = clean
+            hearingCapture.cancel()
+            scheduleListen(100L)
+            return
+        }
         stopListening()
         updateNotification(clean.take(80))
 
