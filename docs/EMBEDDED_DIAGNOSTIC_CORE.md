@@ -47,3 +47,31 @@ Run these tests in the project's approved Codex environment:
 Real phone checks after a signed owner-bound lab build: confirm
 `JarvisAccessibilityService` is enabled, open Settings -> `Диагностика`,
 inspect the copied output and verify that all original passive Self-Test checks remain included. Do not replace the verified `dc8d321` APK without those checks.
+
+## Stage 2: opt-in speech investigation (same button)
+
+The single `Диагностика` control opens a small Russian-language menu:
+- Copy the current full passive report (unchanged background self-test).
+- Explicitly start a **120-second** speech investigation.
+- Finish and copy the extended report with transcribed STT hypotheses, numeric
+  confidence scores when Android provides them, wake/window routing and
+  sanitized action-type evidence; or cancel and discard it.
+
+The temporary raw speech section is **never written** to the app's internal
+diagnostic files. It is appended only to the user-triggered clipboard export.
+Recordings of actual audio are not created. No transcript capture is active
+until the owner explicitly chooses it; bounded text remains only in the running
+process and is cleared when cancelled, exported or expired (checked on the next
+event/menu interaction). Avoid speaking passwords, payment details or other
+sensitive information during the opt-in test. Inspect exports before sharing.
+
+The planner trace includes round number, action *type*, and the existing typed
+`LocalActionEvidence` classification. It deliberately excludes model replies,
+action arguments, contact names, exception messages and screenshots.
+`RETURNED_UNVERIFIED` does not prove a phone action succeeded. The number
+of requested cycles is **not** yet independently checked.
+
+Targeted next checks in approved Codex/Work environment: Android compile,
+`scripts/validate_runtime_diagnostics.py`, JVM test for diagnostic session,
+existing voice/lifecycle validators, and then exactly one real-device capture
+without secrets. This commit alone is not a tested APK.

@@ -35,6 +35,7 @@ import io.jarvis.mobile.agent.AgentExecutionGate
 import io.jarvis.mobile.agent.AgentCommandCancellation
 import io.jarvis.mobile.agent.ConfirmationTicketGate
 import io.jarvis.mobile.diagnostics.RuntimeDiagnostics
+import io.jarvis.mobile.diagnostics.VoiceDiagnosticSession
 import io.jarvis.mobile.files.AttachmentReader
 import io.jarvis.mobile.openai.OpenAiAuthManager
 import io.jarvis.mobile.openai.OpenAiClient
@@ -221,7 +222,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         controls.addView(button("ChatGPT") { connectOpenAi() })
-        controls.addView(button("Диагностика") { runSelfTest() })
+        controls.addView(button("Диагностика") { showDiagnosticMenu() })
         controls.addView(button("Копировать ошибку") { copyLastError() })
         controls.addView(button("Accessibility") {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -465,13 +466,64 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun runSelfTest() {
+    private fun showDiagnosticMenu() {
+        val recording = VoiceDiagnosticSession.isActive()
+        val choices = if (recording) {
+            arrayOf(
+                "Завершить запись речи и скопировать отчёт",
+                "Скопировать отчёт без речевых фраз",
+                "Отменить запись и удалить фразы"
+            )
+        } else {
+            arrayOf(
+                "Скопировать полный отчёт",
+                "Начать запись распознанных фраз на 2 минуты"
+            )
+        }
+        val explanation = if (recording) {
+            "Диагностика речи включена. Для экспорта нажми первый пункт."
+        } else {
+            "Обычный отчёт не содержит личных фраз. Расширенную запись включай " +
+                "только для контролируемого теста: распознанные слова попадут " +
+                "в буфер обмена при завершении."
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Диагностика Жарвиса")
+            .setMessage(explanation)
+            .setItems(choices) { _, option ->
+                if (recording) {
+                    when (option) {
+                        0 -> runSelfTest(VoiceDiagnosticSession.finishAndConsume())
+                        1 -> runSelfTest()
+                        2 -> {
+                            VoiceDiagnosticSession.cancel()
+                            append("ДИАГНОСТИКА: запись речи удалена")
+                        }
+                    }
+                } else {
+                    when (option) {
+                        0 -> runSelfTest()
+                        1 -> {
+                            VoiceDiagnosticSession.begin()
+                            append("ДИАГНОСТИКА: запись распознанной речи включена на 2 минуты. " +
+                                "Повтори команду и открой «Диагностика» ещё раз.")
+                        }
+                    }
+                }
+            }
+            .setNegativeButton("Закрыть", null)
+            .show()
+    }
+
+    private fun runSelfTest(privateSpeechTrace: String = "") {
         Thread {
             runCatching { RuntimeDiagnostics(this).runDetailed() }
                 .onSuccess { report ->
                     runOnUiThread {
                         val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-                        clipboard.setPrimaryClip(ClipData.newPlainText("Диагностика Jarvis", report))
+                        // Private speech samples are exported only to the clipboard, not the
+                        // persistent app-internal diagnostic report.
+                        clipboard.setPrimaryClip(ClipData.newPlainText("Диагностика Jarvis", report + privateSpeechTrace))
                         append("ДИАГНОСТИКА: расширенный отчёт скопирован в буфер")
                     }
                 }

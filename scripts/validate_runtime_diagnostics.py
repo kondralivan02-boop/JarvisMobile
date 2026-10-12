@@ -67,14 +67,14 @@ require("AgentRuntime.plan(" in main and "AgentRuntime.executeLocal(" in main an
         "MainActivity must record per-command OpenAI request metrics")
 require("AgentRuntime.plan(" in voice and "AgentRuntime.executeLocal(" in voice and "OpenAiCommandMetrics.record" in runtime,
         "VoiceForegroundService must record per-command OpenAI request metrics")
-require('button("Диагностика") { runSelfTest() }' in main, "UI must expose Russian diagnostics control")
+require('button("Диагностика") { showDiagnosticMenu() }' in main, "UI must expose Russian diagnostics control")
 require('button("Self-test")' not in main and 'button("Полный отчёт")' not in main,
         "Diagnostic UI must not contain duplicate buttons")
-self_test = main.partition("private fun runSelfTest()")[2].partition("private fun newConversation()")[0]
+self_test = main.partition("private fun runSelfTest(privateSpeechTrace: String = \"\")")[2].partition("private fun newConversation()")[0]
 require("Thread {" in self_test and "RuntimeDiagnostics(this).runDetailed()" in self_test,
         "Self-test must run outside the UI thread")
 require("runOnUiThread" in self_test and "clipboard.setPrimaryClip" in self_test
-        and 'ClipData.newPlainText("Диагностика Jarvis", report)' in self_test,
+        and 'ClipData.newPlainText("Диагностика Jarvis", report + privateSpeechTrace)' in self_test,
         "Self-test must copy the full report to Clipboard")
 require('append("ДИАГНОСТИКА: расширенный отчёт скопирован в буфер")' in self_test
         and "append(report)" not in self_test,

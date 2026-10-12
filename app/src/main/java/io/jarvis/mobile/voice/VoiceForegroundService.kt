@@ -31,6 +31,7 @@ import io.jarvis.mobile.agent.AgentCommandCancellation
 import io.jarvis.mobile.agent.ConfirmationTicketGate
 import io.jarvis.mobile.diagnostics.RuntimeDiagnostics
 import io.jarvis.mobile.diagnostics.VoiceTaskTrace
+import io.jarvis.mobile.diagnostics.VoiceDiagnosticSession
 import io.jarvis.mobile.diagnostics.LocalActionEvidence
 import io.jarvis.mobile.openai.OpenAiAuthManager
 import io.jarvis.mobile.openai.OpenAiClient
@@ -349,11 +350,14 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         recognitionActive = false
         mainHandler.removeCallbacks(listenRunnable)
 
-        val text = results
-            ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-            ?.firstOrNull()
-            ?.trim()
-            .orEmpty()
+        val hypotheses = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+        VoiceDiagnosticSession.recordSpeech(
+            source = VoiceDiagnosticSession.Source.FOREGROUND,
+            hypotheses = hypotheses?.toList().orEmpty(),
+            scores = results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES),
+            onDevice = usingOnDeviceRecognizer
+        )
+        val text = hypotheses?.firstOrNull()?.trim().orEmpty()
 
         if (text.isBlank()) {
             VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.STT_EMPTY)
@@ -368,6 +372,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.STOP_PHRASE)
             cancelCurrentCommand()
         } else if (processing.get()) {
+            VoiceDiagnosticSession.recordStage(VoiceDiagnosticSession.Stage.BUSY_DROPPED)
             VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.BUSY, VoiceTaskTrace.Evidence.BLOCKED)
             scheduleListen(350L)
         } else {
@@ -389,6 +394,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             commandDeadlineMs = 0L
 
             if (stillValid && raw.isNotBlank()) {
+                VoiceDiagnosticSession.recordStage(VoiceDiagnosticSession.Stage.WAKE_WINDOW)
                 VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.WAKE_WINDOW)
                 executeCommand(raw.trim())
                 return
@@ -542,6 +548,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         }
 
         val command = VoiceWakePhrase.commandAfterWake(raw) ?: run {
+            VoiceDiagnosticSession.recordStage(VoiceDiagnosticSession.Stage.WAKE_MISSING)
             VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.WAKE_MISSING)
             scheduleListen(350L)
             return
@@ -557,6 +564,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             return
         }
 
+        VoiceDiagnosticSession.recordStage(VoiceDiagnosticSession.Stage.WAKE_FOUND)
         executeCommand(command)
     }
 
@@ -609,6 +617,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         // Local phone commands must remain responsive even when the session is
         // expired or the device is completely offline.
         val localMatch = AgentRuntime.matchLocal(command)
+        VoiceDiagnosticSession.recordRoute(traceId, command, localMatch != null)
         VoiceTaskTrace.note(
             traceId,
             if (localMatch == null) VoiceTaskTrace.Event.ROUTE_CLOUD else VoiceTaskTrace.Event.ROUTE_LOCAL

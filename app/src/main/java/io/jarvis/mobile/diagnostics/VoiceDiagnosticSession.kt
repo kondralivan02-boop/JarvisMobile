@@ -1,0 +1,110 @@
+package io.jarvis.mobile.diagnostics
+
+import java.util.ArrayDeque
+
+/**
+ * Explicit, short-lived voice investigation. No audio recording and no disk
+ * persistence. User must activate this from the existing Diagnostics menu.
+ * Never auto-enable on service start or after a process restart.
+ */
+object VoiceDiagnosticSession {
+    enum class Source { FOREGROUND, ONE_SHOT }
+    enum class Stage {
+        WAKE_WINDOW, WAKE_FOUND, WAKE_MISSING, BUSY_DROPPED,
+        ROUTE_LOCAL, ROUTE_CLOUD, PLANNER_ROUND, PLANNER_FINISHED,
+        ACTION_DISPATCH, ACTION_RESULT
+    }
+
+    private const val MAX_LINES = 48
+    private const val MAX_TEXT_CHARS = 140
+    private const val TIMEOUT_MS = 120_000L
+    private val lines = ArrayDeque<String>(MAX_LINES)
+    private var active = false
+    private var deadlineMs = 0L
+    private var sequence = 0
+    private var startedMs = 0L
+
+    @Synchronized
+    fun begin() {
+        lines.clear()
+        active = true
+        sequence = 0
+        startedMs = now()
+        deadlineMs = startedMs + TIMEOUT_MS
+        append("START ttl_ms=$TIMEOUT_MS privacy=explicit_opt_in")
+    }
+
+    @Synchronized
+    fun isActive(): Boolean {
+        expire()
+        return active
+    }
+
+    @Synchronized
+    fun cancel() {
+        active = false
+        deadlineMs = 0L
+        lines.clear()
+    }
+
+    @Synchronized
+    fun recordSpeech(source: Source, hypotheses: List<String>, scores: FloatArray?, onDevice: Boolean?) {
+        if (!isActive()) return
+        val engine = when (onDevice) { true -> "on_device"; false -> "system"; null -> "not_reported" }
+        append("STT source=${source.name} engine=$engine candidates=${hypotheses.size}")
+        hypotheses.take(3).forEachIndexed { index, text ->
+            val score = scores?.getOrNull(index)
+            val confidence = if (score != null && score.isFinite() && score >= 0f) score.toString() else "unavailable"
+            append("STT_CANDIDATE rank=${index + 1} confidence=$confidence text=${clean(text)}")
+        }
+    }
+
+    @Synchronized
+    fun recordStage(stage: Stage, detail: String = "") {
+        if (!isActive()) return
+        // Only call with fixed, non-sensitive diagnostic metadata; never model/Android output.
+        append("STAGE ${stage.name} ${clean(detail)}")
+    }
+
+    @Synchronized
+    fun recordRoute(taskId: Long, command: String, local: Boolean) {
+        if (!isActive()) return
+        append("COMMAND task=$taskId route=${if (local) "LOCAL" else "CLOUD"} text=${clean(command)}")
+    }
+
+    /**
+     * End recording and consume its volatile data. The caller may append the
+     * returned text to the user-requested clipboard export, not to files.
+     */
+    @Synchronized
+    fun finishAndConsume(): String {
+        expire()
+        val snapshot = lines.toList()
+        cancel()
+        return buildString {
+            appendLine()
+            appendLine("=== ВРЕМЕННАЯ ДИАГНОСТИКА РЕЧИ (ПО ЗАПРОСУ) ===")
+            appendLine("Источник: только память процесса; аудио не сохранялось.")
+            appendLine("ВНИМАНИЕ: далее могут быть личные произнесённые слова; не публикуйте отчёт без проверки.")
+            if (snapshot.isEmpty()) appendLine("Записей нет или двухминутное окно завершилось.")
+            else snapshot.forEach { appendLine(it) }
+        }
+    }
+
+    private fun append(message: String) {
+        if (lines.size == MAX_LINES) lines.removeFirst()
+        sequence += 1
+        val offset = (now() - startedMs).coerceAtLeast(0L)
+        lines.addLast("n=$sequence t+${offset}ms $message")
+    }
+
+    private fun expire() {
+        if (active && now() >= deadlineMs) cancel()
+    }
+
+    private fun clean(value: String): String =
+        value.replace(Regex("[\\r\\n\\t\\p{Cntrl}]+"), " ")
+            .trim().take(MAX_TEXT_CHARS)
+
+    private fun now(): Long = System.nanoTime() / 1_000_000L
+}

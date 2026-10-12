@@ -1,6 +1,8 @@
 package io.jarvis.mobile.agent
 
 import io.jarvis.mobile.openai.OpenAiClient
+import io.jarvis.mobile.diagnostics.VoiceDiagnosticSession
+import io.jarvis.mobile.diagnostics.LocalActionEvidence
 import io.jarvis.mobile.agent.intent.IntentClassifier
 import io.jarvis.mobile.agent.intent.IntentActionGuard
 import io.jarvis.mobile.openai.OpenAiHttpException
@@ -69,6 +71,10 @@ class AgentOrchestrator(
         }
 
         for (round in 0 until MAX_PLANNER_ROUNDS) {
+            VoiceDiagnosticSession.recordStage(
+                VoiceDiagnosticSession.Stage.PLANNER_ROUND,
+                "round=${round + 1} action_count=$executedActions"
+            )
             if (!shouldContinue()) {
                 results += "CANCELLED: command lifecycle ended"
                 return Outcome(
@@ -208,6 +214,10 @@ class AgentOrchestrator(
             val actions = root.optJSONArray("actions")
 
             if (actions == null || actions.length() == 0) {
+                VoiceDiagnosticSession.recordStage(
+                    VoiceDiagnosticSession.Stage.PLANNER_FINISHED,
+                    "action_count=$executedActions verification=not_inferred"
+                )
                 val previousFailed =
                     previousResult
                         ?.startsWith("ERROR:") ==
@@ -553,7 +563,15 @@ class AgentOrchestrator(
                 )
             }
 
+            VoiceDiagnosticSession.recordStage(
+                VoiceDiagnosticSession.Stage.ACTION_DISPATCH,
+                "action=${action.javaClass.simpleName} number=${executedActions + 1}"
+            )
             val execution = executeConfirmed(action, allowAndroidActions = allowAndroidActions)
+            VoiceDiagnosticSession.recordStage(
+                VoiceDiagnosticSession.Stage.ACTION_RESULT,
+                "action=${action.javaClass.simpleName} evidence=${LocalActionEvidence.classify(action, execution).name}"
+            )
             val resultText = execution.fold(
                 onSuccess = { it },
                 onFailure = { "ERROR: " + (it.message ?: "unknown Android action failure") }

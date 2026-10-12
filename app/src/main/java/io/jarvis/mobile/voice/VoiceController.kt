@@ -10,6 +10,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import io.jarvis.mobile.diagnostics.RuntimeDiagnostics
+import io.jarvis.mobile.diagnostics.VoiceDiagnosticSession
 import java.util.Locale
 
 class VoiceController(
@@ -139,8 +140,14 @@ class VoiceController(
         if (!recognitionActive || destroyed) return
         recognitionActive = false
         mainHandler.removeCallbacks(retryListening)
-        val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-            ?.firstOrNull()?.trim().orEmpty()
+        val hypotheses = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+        VoiceDiagnosticSession.recordSpeech(
+            source = VoiceDiagnosticSession.Source.ONE_SHOT,
+            hypotheses = hypotheses?.toList().orEmpty(),
+            scores = results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES),
+            onDevice = null
+        )
+        val text = hypotheses?.firstOrNull()?.trim().orEmpty()
         if (text.isBlank()) return
         consecutiveNoMatch = 0
         diagnostics.recordVoiceSuccess()
