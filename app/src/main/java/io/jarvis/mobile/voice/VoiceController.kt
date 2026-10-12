@@ -42,6 +42,10 @@ class VoiceController(
 
     private fun startRecognition() {
         if (recognitionActive || destroyed) return
+        if (io.jarvis.mobile.hearing.PcmCapture.anyBusy()) {
+            onStatus("Микрофон ещё освобождается; повторите запуск")
+            return
+        }
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
@@ -62,6 +66,8 @@ class VoiceController(
         recognitionActive = false
         consecutiveNoMatch = 0
         runCatching { recognizer.cancel() }
+        pendingSpeech = null
+        runCatching { tts.stop() }
     }
 
     fun speak(text: String) {
@@ -72,6 +78,21 @@ class VoiceController(
             return
         }
         if (destroyed) return
+        if (VoiceForegroundService.serviceRunning) {
+            // Keep one TTS/capture coordinator while voice mode owns the microphone.
+            runCatching {
+                context.startService(Intent(context, VoiceForegroundService::class.java)
+                    .setAction(VoiceForegroundService.ACTION_SPEAK)
+                    .putExtra("speech", clean.take(8000))
+                    .putExtra("cancellation_epoch", io.jarvis.mobile.agent.AgentCommandCancellation.snapshot()))
+            }.onFailure { onStatus("Не удалось передать озвучивание голосовому режиму") }
+            return
+        }
+        if (io.jarvis.mobile.hearing.PcmCapture.anyBusy()) {
+            onStatus("Ответ показан в чате; озвучивание пропущено, микрофон освобождается")
+            // The reply remains visible in chat; never play it into an active capture.
+            return
+        }
         if (!ttsReady) {
             pendingSpeech = clean
             return

@@ -93,3 +93,14 @@ android {
         }
     }
 }
+
+// Local speech runtime and licensed model assets belong exclusively to Lab.
+val prepareHearingModels by tasks.registering(Exec::class) {
+    workingDir(rootProject.projectDir)
+    commandLine("python3", "scripts/prepare_hearing_models.py")
+}
+android.sourceSets.getByName("lab").assets.srcDir(rootProject.file(".local/hearing/assets"))
+dependencies {
+    add("labImplementation", files(rootProject.file(".local/hearing/sherpa.aar")).builtBy(prepareHearingModels))
+}
+tasks.matching { it.name == "preLabBuild" }.configureEach { dependsOn(prepareHearingModels) }

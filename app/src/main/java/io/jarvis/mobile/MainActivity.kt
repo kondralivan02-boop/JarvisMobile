@@ -238,10 +238,19 @@ class MainActivity : Activity() {
         settingsPanel.addView(controlsScroll)
         if (io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab")) {
             settingsPanel.addView(android.widget.Switch(this).apply {
-                text = "Hearing prototype: 1 с PCM при старте, затем обычный STT"
-                isChecked = getSharedPreferences("hearing", MODE_PRIVATE).getBoolean("pcm_probe", false)
+                text = "Локальный русский слух (экспериментальный)"
+                isChecked = getSharedPreferences("hearing", MODE_PRIVATE).getBoolean("local_enabled", false)
                 setOnCheckedChangeListener { _, enabled ->
-                    getSharedPreferences("hearing", MODE_PRIVATE).edit().putBoolean("pcm_probe", enabled).apply()
+                    getSharedPreferences("hearing", MODE_PRIVATE).edit().putBoolean("local_enabled", enabled).apply()
+                }
+            })
+        }
+        if (io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab")) {
+            settingsPanel.addView(android.widget.Switch(this).apply {
+                text = "Резервный системный STT при ошибке локального слуха"
+                isChecked = getSharedPreferences("hearing", MODE_PRIVATE).getBoolean("system_fallback", true)
+                setOnCheckedChangeListener { _, enabled ->
+                    getSharedPreferences("hearing", MODE_PRIVATE).edit().putBoolean("system_fallback", enabled).apply()
                 }
             })
         }

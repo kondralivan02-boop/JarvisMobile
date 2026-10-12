@@ -85,9 +85,15 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     @Volatile
     private var activeUtteranceId: String? = null
     private var usingOnDeviceRecognizer = false
-    private val hearingCapture = io.jarvis.mobile.hearing.PcmCapture { io.jarvis.mobile.hearing.AndroidPcmSource(this) }
-    private var hearingProbePending = false
+    private val hearingCapture = io.jarvis.mobile.hearing.HearingEngine(
+        { io.jarvis.mobile.hearing.AndroidPcmSource(this) },
+        { Class.forName("io.jarvis.mobile.hearing.LabHearingBackend")
+            .getConstructor(android.content.Context::class.java).newInstance(this)
+            as io.jarvis.mobile.hearing.HearingBackend })
+    private var hearingFailed = false
+    private var deliveringLocalHearing = false
     private var hearingDeferredSpeech: String? = null
+    private var hearingDeferredEpoch = 0L
     private var hearingEpoch = 0L
     private var awaitingCommand = false
     private var commandDeadlineMs = 0L
@@ -138,6 +144,13 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action ?: ACTION_START) {
+            ACTION_SPEAK -> {
+                val epoch=intent?.getLongExtra("cancellation_epoch", -1L) ?: -1L
+                if (running && !shuttingDown && AgentCommandCancellation.isActive(epoch)) {
+                    speak(intent?.getStringExtra("speech").orEmpty())
+                } else if (!running) stopSelf()
+                return START_NOT_STICKY
+            }
             ACTION_CANCEL_COMMAND -> {
                 cancelCurrentCommand()
                 return START_NOT_STICKY
@@ -172,8 +185,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 }
 
                 if (running) return START_NOT_STICKY
-                hearingProbePending = io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab") &&
-                    getSharedPreferences("hearing", MODE_PRIVATE).getBoolean("pcm_probe", false)
+                hearingFailed = false
                 running = true
                 serviceRunning = true
                 startAsForeground("Слушаю wake-phrase «Джарвис»")
@@ -367,7 +379,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             source = VoiceDiagnosticSession.Source.FOREGROUND,
             hypotheses = hypotheses?.toList().orEmpty(),
             scores = results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES),
-            onDevice = usingOnDeviceRecognizer
+            onDevice = deliveringLocalHearing || usingOnDeviceRecognizer
         )
         val text = hypotheses?.firstOrNull()?.trim().orEmpty()
 
@@ -605,6 +617,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     }
 
     private fun cancelCurrentCommand() {
+        hearingEpoch += 1
         hearingDeferredSpeech = null
         hearingCapture.cancel()
         cancelTrackedTasks()
@@ -912,37 +925,68 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         ) {
             return
         }
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            updateNotification("Распознавание речи недоступно")
-            return
+        if (io.jarvis.mobile.hearing.PcmCapture.anyBusy() || hearingCapture.isBusy()) {
+            scheduleListen(100L); return
         }
-
-        if (io.jarvis.mobile.hearing.PcmCapture.anyBusy()) { scheduleListen(100L); return }
         hearingDeferredSpeech?.let {
             hearingDeferredSpeech = null
-            speak(it)
+            if (AgentCommandCancellation.isActive(hearingDeferredEpoch)) speak(it) else scheduleListen(100L)
             return
         }
-        if (hearingProbePending) {
-            hearingProbePending = false
+        val hearingPrefs = getSharedPreferences("hearing", MODE_PRIVATE)
+        val localEnabled = io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab") &&
+            hearingPrefs.getBoolean("local_enabled", false)
+        if (localEnabled && !hearingFailed) {
             val epoch = hearingEpoch
-            updateNotification("AudioRecord prototype: 1 с PCM, затем SpeechRecognizer")
-            val started = hearingCapture.start { summary ->
+            val commandEpoch = AgentCommandCancellation.snapshot()
+            updateNotification("Локальный слух: русский, «Джарвис»")
+            val started = hearingCapture.start { result ->
                 mainHandler.post {
                     if (!running || shuttingDown || hearingEpoch != epoch) return@post
-                    getSharedPreferences("hearing", MODE_PRIVATE).edit()
-                        .putInt("last_samples", summary.samples)
-                        .putInt("last_ring_samples", summary.ringSamples)
-                        .putBoolean("last_error", summary.error)
-                        .putInt("last_energy_segments", summary.segments).apply()
-                    // Technical counts only; no PCM or transcripts leave memory.
+                    if (!AgentCommandCancellation.isActive(commandEpoch)) {
+                        hearingDeferredSpeech = null
+                        scheduleListen(100L)
+                        return@post
+                    }
+                    hearingPrefs.edit()
+                        .putInt("last_samples", result.samples)
+                        .putLong("last_load_ms", result.loadMs)
+                        .putLong("last_decode_ms", result.decodeMs)
+                        .putBoolean("last_error", result.error)
+                        .putInt("turns", hearingPrefs.getInt("turns", 0) + 1)
+                        .putInt("errors", hearingPrefs.getInt("errors", 0) + if(result.error) 1 else 0)
+                        .putLong("java_heap_bytes", Runtime.getRuntime().totalMemory()-Runtime.getRuntime().freeMemory())
+                        .putLong("native_heap_bytes", android.os.Debug.getNativeHeapAllocatedSize()).apply()
+                    if (result.error) hearingFailed = true
                     val deferred = hearingDeferredSpeech
                     hearingDeferredSpeech = null
-                    if (deferred != null) speak(deferred) else scheduleListen(150L)
+                    when {
+                        deferred != null && AgentCommandCancellation.isActive(hearingDeferredEpoch) -> speak(deferred)
+                        !result.cancelled && !result.error && result.text.isNotBlank() -> {
+                            // Same final-result route: STOP, wake, confirmations, OwnerGate and router.
+                            recognitionActive = true
+                            deliveringLocalHearing = true
+                            try {
+                                onResults(android.os.Bundle().apply {
+                                    putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf(result.text))
+                                })
+                            } finally { deliveringLocalHearing = false }
+                        }
+                        else -> scheduleListen(if(result.error) 750L else 100L)
+                    }
                 }
             }
             if (started) return
-            // Initialization failure/closed source uses the existing recognizer.
+            scheduleListen(100L)
+            return
+        }
+        if (localEnabled && hearingFailed && !hearingPrefs.getBoolean("system_fallback", true)) {
+            updateNotification("Локальный слух недоступен; резервный STT отключён. Перезапустите голосовой режим")
+            return
+        }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            updateNotification("Распознавание речи недоступно")
+            return
         }
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(
@@ -976,7 +1020,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     }
 
     private fun stopListening() {
-        hearingProbePending = false
+        hearingEpoch += 1
         hearingCapture.cancel()
         recognitionActive = false
         mainHandler.removeCallbacks(listenRunnable)
@@ -1025,6 +1069,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
 
         if (io.jarvis.mobile.hearing.PcmCapture.anyBusy()) {
             hearingDeferredSpeech = clean
+            hearingDeferredEpoch = AgentCommandCancellation.snapshot()
             hearingCapture.cancel()
             scheduleListen(100L)
             return
@@ -1137,6 +1182,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         var serviceRunning = false
             private set
 
+        const val ACTION_SPEAK = "io.jarvis.mobile.voice.SPEAK"
         const val ACTION_START = "io.jarvis.mobile.voice.START"
         const val ACTION_STOP = "io.jarvis.mobile.voice.STOP"
         const val ACTION_CANCEL_COMMAND = "io.jarvis.mobile.voice.CANCEL_COMMAND"

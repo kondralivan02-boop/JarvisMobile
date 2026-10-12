@@ -15,6 +15,8 @@ class PcmCapture(private val factory: () -> PcmSource) : AutoCloseable {
     companion object {
         private val microphoneOwner=AtomicBoolean(false)
         fun anyBusy(): Boolean = microphoneOwner.get()
+        internal fun acquireMicrophone() = microphoneOwner.compareAndSet(false,true)
+        internal fun releaseMicrophone() { microphoneOwner.set(false) }
     }
     data class Summary(val samples: Int, val ringSamples: Int, val error: Boolean, val cancelled: Boolean, val segments: Int, val maxRms: Double)
     private val worker = Executors.newSingleThreadExecutor { Thread(it,"jarvis-pcm").apply { isDaemon=true } }

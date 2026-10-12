@@ -40,14 +40,14 @@ class RuntimeDiagnostics(private val context: Context) {
         val session = OpenAiAuthManager(context).existingSession()
         val results = mutableListOf<Result>()
         val hearing=context.getSharedPreferences("hearing",Context.MODE_PRIVATE)
-        results += Result(Status.NOT_CONFIGURED,"Hearing offline ASR/wake", "No model/native backend bundled; SpeechRecognizer fallback")
-        results += Result(Status.PASS,"Hearing capture configuration",
-            "prototype_enabled="+hearing.getBoolean("pcm_probe",false)+
+        results += Result(Status.PASS,"Hearing configuration",
+            "local_enabled="+hearing.getBoolean("local_enabled",false)+
+            " system_fallback="+hearing.getBoolean("system_fallback",true)+
+            " turns="+hearing.getInt("turns",0)+" errors="+hearing.getInt("errors",0)+
             " samples="+hearing.getInt("last_samples",0)+
-            " ring_samples="+hearing.getInt("last_ring_samples",0)+
-            " source_error="+hearing.getBoolean("last_error",false)+
-            " energy_segments="+hearing.getInt("last_energy_segments",0)+
-            "; PCM memory-only; energy gate not a verified speech classifier; training_export=DISABLED")
+            " load_ms="+hearing.getLong("last_load_ms",0)+" decode_ms="+hearing.getLong("last_decode_ms",0)+
+            " java_heap_bytes="+hearing.getLong("java_heap_bytes",0)+" native_heap_bytes="+hearing.getLong("native_heap_bytes",0)+
+            "; Lab backend=Silero v5.1 / Vosk Zipformer small INT8 ru; PCM memory-only; training_export=DISABLED; false-wake rate requires labelled device trials")
         val speechAvailable = SpeechRecognizer.isRecognitionAvailable(context)
 
         // Passive Android-runtime smoke test: JVM regex compatibility alone cannot

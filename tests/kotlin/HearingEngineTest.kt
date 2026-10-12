@@ -1,0 +1,114 @@
+import io.jarvis.mobile.hearing.*
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+fun main() {
+ var passed=0
+ fun test(name:String, block:()->Unit){block();passed++;println("PASS $name")}
+ fun await(l:CountDownLatch){check(l.await(3,TimeUnit.SECONDS))}
+ class Backend: HearingBackend {
+  var input:ShortArray?=null;var closed=false
+  override fun begin(){}
+  override fun accept(frame:ShortArray):ShortArray?=frame.copyOf().also { input=it }
+  override fun decode(segment:ShortArray)="Джарвис выключи фонарик"
+  override fun reset(){}
+  override fun close(){closed=true}
+ }
+ test("bounded neural segmentation, silence and max utterance discard") {
+  val gate=NeuralSpeechSegments();val frame=ShortArray(512){2000}
+  repeat(20){check(gate.accept(frame,0f)==null)}
+  repeat(3){check(gate.accept(frame,0.9f)==null)}
+  var segment:ShortArray?=null
+  repeat(40){segment=gate.accept(frame,0f)?:segment}
+  check(segment!=null && segment!!.size<=160000)
+  gate.reset();repeat(400){check(gate.accept(frame,1f)==null)}
+  check(gate.truncated==1)
+  repeat(40){check(gate.accept(frame,0f)==null)}
+  check(gate.accept(frame,Float.NaN)==null)
+ }
+ test("source release precedes inference and callback; segment zeroized") {
+  var released=false;val done=CountDownLatch(1);val backend=Backend()
+  val engine=HearingEngine({object:PcmSource{
+   override fun start(){}
+   override fun read(buffer:ShortArray):Int{buffer.fill(7);return buffer.size}
+   override fun stop(){}
+   override fun close(){released=true}
+  }},{object:HearingBackend by backend{
+   override fun decode(segment:ShortArray):String{check(released && !PcmCapture.anyBusy());return backend.decode(segment)}
+  }})
+  check(engine.start {check(released && it.text.endsWith("выключи фонарик"));check(backend.input!!.all{it==0.toShort()});done.countDown()})
+  await(done);engine.close()
+ }
+ test("cancel blocked read, no stale result, global microphone exclusion") {
+  val reading=CountDownLatch(1);val stop=CountDownLatch(1);val done=CountDownLatch(1);var released=false
+  val engine=HearingEngine({object:PcmSource{
+   override fun start(){}
+   override fun read(buffer:ShortArray):Int{reading.countDown();stop.await();return -1}
+   override fun stop(){stop.countDown()}
+   override fun close(){released=true}
+  }},{Backend()})
+  engine.start{check(it.cancelled && it.text.isEmpty() && released);done.countDown()};await(reading)
+  val competitor=PcmCapture{error("must not acquire")};check(!competitor.start{})
+  engine.cancel();await(done);engine.close();competitor.close()
+ }
+ test("timeout unblocks source without fabricated transcript") {
+  val stop=CountDownLatch(1);val done=CountDownLatch(1)
+  val engine=HearingEngine({object:PcmSource{
+   override fun start(){}
+   override fun read(buffer:ShortArray):Int{stop.await();return -1}
+   override fun stop(){stop.countDown()}
+   override fun close(){}
+  }},{Backend()})
+  engine.start(30){check(it.cancelled && !it.error && it.text.isEmpty());done.countDown()};await(done);engine.close()
+ }
+ test("missing model releases lease and reports actual failure") {
+  val done=CountDownLatch(1)
+  val engine=HearingEngine({error("must not open microphone")},{throw java.io.FileNotFoundException("model")})
+  engine.start{check(it.error && it.text.isEmpty() && !PcmCapture.anyBusy());done.countDown()};await(done);engine.close()
+ }
+ test("close during model load suppresses callback, releases backend") {
+  val loading=CountDownLatch(1);val resume=CountDownLatch(1);val released=CountDownLatch(1)
+  val engine=HearingEngine({error("cancelled before capture")},{
+   loading.countDown();resume.await();object:HearingBackend by Backend(){override fun close(){released.countDown()}}
+  })
+  engine.start{error("stale callback")};await(loading);engine.close();resume.countDown();await(released)
+  check(!engine.start{})
+ }
+ test("cancel during inference suppresses late command and wipes samples") {
+  val decoding=CountDownLatch(1);val resume=CountDownLatch(1);val done=CountDownLatch(1);val b=Backend()
+  val engine=HearingEngine({object:PcmSource{
+   override fun start(){}
+   override fun read(buffer:ShortArray):Int{buffer.fill(1);return buffer.size}
+   override fun stop(){}
+   override fun close(){}
+  }},{object:HearingBackend by b{override fun decode(segment:ShortArray):String{decoding.countDown();resume.await();return "опасная команда"}}})
+  engine.start{check(it.cancelled && it.text.isEmpty());check(b.input!!.all{it==0.toShort()});done.countDown()}
+  await(decoding);engine.cancel();resume.countDown();await(done);engine.close()
+ }
+ test("missing or corrupt actual model asset fails before native initialization") {
+  check(runCatching { HearingModelIntegrity.verify { throw java.io.FileNotFoundException("missing") } }.isFailure)
+  check(runCatching { HearingModelIntegrity.verify { java.io.ByteArrayInputStream(byteArrayOf(1,2,3)) } }.isFailure)
+ }
+ test("close blocked read releases source and backend without callback") {
+  val reading=CountDownLatch(1);val stop=CountDownLatch(1);val closed=CountDownLatch(1);var released=false
+  val engine=HearingEngine({object:PcmSource{
+   override fun start(){}
+   override fun read(buffer:ShortArray):Int{reading.countDown();stop.await();return -1}
+   override fun stop(){stop.countDown()}
+   override fun close(){released=true}
+  }},{object:HearingBackend by Backend(){override fun close(){check(released);closed.countDown()}}})
+  engine.start{error("closed callback")};await(reading);engine.close();await(closed)
+ }
+ test("repeated turns reuse one backend and release every source") {
+  var models=0;var releases=0
+  val engine=HearingEngine({object:PcmSource{
+   override fun start(){}
+   override fun read(buffer:ShortArray):Int{buffer.fill(9);return buffer.size}
+   override fun stop(){}
+   override fun close(){releases++}
+  }},{models++;Backend()})
+  repeat(3){val done=CountDownLatch(1);check(engine.start{check(!it.error);done.countDown()});await(done)}
+  check(models==1 && releases==3);engine.close()
+ }
+ println("Hearing engine JVM: $passed scenarios PASS; fake source/backend, not ASR accuracy")
+}
