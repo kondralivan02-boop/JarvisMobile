@@ -35,3 +35,23 @@ Initial local verification before GitHub upload used minimal interface-compatibl
 ## Planned device A/B, only after Lab-only integration and full build
 
 A: memory switch off, Jarvis behavior unchanged. B: switch on, collect only finalized typed flashlight/volume outcomes from accepted tasks. Stop/restart app and inspect event IDs and evidence; nothing is re-executed from memory. Check RAM, file growth, battery impact, no new cloud requests, Accessibility re-enabled as required by Jarvis rules. Rollback by turning switch off; never change OwnerGate, confirmation tickets, wake handling or Android executor.
+
+## CELL-05.2: post-ledger accepted receipt, bounded async writer, Android Keystore candidate
+
+See [../EXPERIMENT_05_2.md](../EXPERIMENT_05_2.md) for executed test results and limitations.
+
+Research-only new files:
+- `src/AcceptedReceiptBridge.kt`: intended **replacement** for the existing call to `TaskEvidenceLedger.localResult()` or `recordActionResult()`, never a duplicate call. Uses the real singleton ledger's Java monitor to serialize read-before, one ledger write, read-after, then conditionally creates a historical event **only if the ledger accepted one typed action receipt**. Invalid route, cancelled, terminal, missing ID or unsupported action never emits experience. When routes mismatch, native ledger accounting is preserved but no experience is emitted. No Android action dispatch or permissions.
+- `src/BoundedExperienceWriter.kt`: single daemon worker with fixed 1..256 pending-task queue, nonblocking `offer`, error isolation, counters, feature-off by default, best-effort shutdown. Queue-full and sudden process death can lose events. No exactly-once delivery guarantee.
+- `android/LabExperienceFactory.kt`: **not part of any Android source set**. Lab-only Android Keystore AES-256-GCM bootstrap candidate, private app `filesDir` storage, private preference `cell_history_enabled` default OFF, fails closed for the memory feature. This Android-specific file has **not** been built with a real Android SDK.
+- `tests/AcceptedBridgeJvmTest.kt`: host boundary tests including 80 concurrent cancel-vs-accept races, cloud/local cases, disabled mode, queue saturation, failures and feature toggle.
+
+Run host checks from a checkout that includes the current pinned Jarvis `Action.kt`, `TaskEvidenceLedger.kt`, `LocalActionEvidence.kt` and `VoiceTaskTrace.kt`:
+
+```bash
+bash cell-research/android-memory/test_host.sh
+```
+
+**Integration constraints:** not wired to Android runtime, voice service, OwnerGate, safety policies, or UI. To integrate safely in the future, change one task-ledger call site to invoke the bridge **instead of** the old call (never both), enqueue its returned candidate outside the ledger monitor, and verify cancellation semantics at the real call site. The bridge's monitor serializes existing synchronized ledger methods in one process; it does not create persistent Android operation IDs or undo past actions. A stored experience remains an untrusted historical hint, never authorization or current-state proof. The Android factory's default-off preference does not expose any UI enabling path.
+
+**Evidence boundary:** direct instantiation of `VerifiedActionEvent` or direct access to `ExperienceJournal` can still forge events if a caller has application privileges; the bridge and AES-GCM do not authenticate physical Android action receipts against a compromised app runtime or ciphertext rollback. Tests with stub Android APIs are syntax checks only, not Android Keystore integration proof.
