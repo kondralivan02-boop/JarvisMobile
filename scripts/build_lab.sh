@@ -20,6 +20,7 @@ python3 scripts/validate_build_doctor.py
 python3 scripts/validate_security_contract.py
 python3 scripts/validate_action_contract.py
 python3 scripts/validate_voice_lifecycle.py
+python3 scripts/validate_voice_notification_privacy.py
 
 # Cancellation integration checks are mandatory even on hosts without kotlinc.
 # Their optional JVM scenario set reports SKIP explicitly if kotlinc is missing.
