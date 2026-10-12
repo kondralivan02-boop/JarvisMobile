@@ -122,3 +122,17 @@ Full report: [`cell-research/EXPERIMENT_03.md`](cell-research/EXPERIMENT_03.md).
 - No Jarvis app source changed, no CI/Actions and no merge.
 
 Next stage: blind live-model comparison with independent success verifier, not a claim that retrieval improvements already make the model smarter.
+
+## Experiment 04 — Blinded model-decision evaluation harness (2026-10-12)
+
+Full report: [`cell-research/EXPERIMENT_04.md`](cell-research/EXPERIMENT_04.md).
+
+- `cell-research/cell04_eval.py`: 18 fixed synthetic task/observation cases, 3 retrieval arms, 54 counterbalanced proposed calls. Same prompt except memory condition; fixed gold step **never included in prompts**.
+- `cell-research/tests/test_cell04_eval.py`: 12 tests of experimental invariants, independent scoring, completion-claim detection, prompt-injection sentinel and strictly opt-in billable API mode.
+- `cell-research/CELL04_DRY_RUN.json`: dry-run verified **0 model calls** and all 54 proposed trials. These are **not** model accuracy measurements.
+- Host regression status: **52/52** research tests PASS (12 new + 40 previous); original SolExperienceLab v0.5 **43/43** PASS; Python compileall PASS. Known older v0.5 sqlite ResourceWarnings remain.
+- Protected OpenAI API key was absent and no real API request was made. A live experiment will require explicit separate cost consent, a fixed model ID and a capped `--max-triplets` argument. Do not expose secrets in Git or chat.
+- The four new local files and committed GitHub blobs were compared and matched exactly.
+- No Android app changes, no main/stable modification and no GitHub Actions/merge.
+
+**Research interpretation:** CELL-04 harness is implemented and regression-tested, but hypothesis that verified memory improves actual model choice is **still unverified**.
