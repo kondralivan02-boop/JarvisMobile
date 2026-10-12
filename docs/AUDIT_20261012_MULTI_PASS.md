@@ -49,6 +49,21 @@ variants or model hashes were changed by this audit.
   checked against the actual repository tree and exist.
 - Exact `scripts/build_lab.sh` blob (55c92608) restored and passed
   `bash -n` with no execution of the build.
+- A separate targeted confirmation-safety JVM harness ran **21/21 PASS**
+  using the exact repository classes Action, ActionSafetyPolicy,
+  AgentCommandCancellation, ConfirmationTicketGate (all Git blob IDs matched).
+  Covered single-use approval, wrong action, cancellation epochs, 120-second
+  expiry, shutter privileges and 12-thread concurrent consumption.
+- A separate targeted task-evidence JVM harness ran **25/25 PASS**
+  using exact Git blob-matched Action, VoiceTaskTrace, LocalActionEvidence,
+  TaskEvidenceLedger and CompletionVerifier. Covered typed receipts,
+  false-success suppression, cancelled/terminal immutability, bounded task
+  history, privacy of failure content, and concurrent writers.
+- Newly modified VoiceDiagnosticSession (Git blob 1e05b1f6) compiled on JVM
+  and passed a separate **7/7** check of CLOUD_DISABLED recording, no false
+  cloud command, generation guards and explicit retention/cancel behavior.
+  These three are audit-authored focused harnesses, not the repository's
+  complete original test scripts.
 - Confirmed isolated audit branch is ahead of base with no behind commits.
 
 ## Confirmed remaining defects and limitations
