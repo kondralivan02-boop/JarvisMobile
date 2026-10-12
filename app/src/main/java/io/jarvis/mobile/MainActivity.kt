@@ -482,20 +482,14 @@ class MainActivity : Activity() {
                 "Начать запись распознанных фраз на 2 минуты"
             )
         }
-        val explanation = if (hasCapture) {
-            if (recording) {
-                "Запись речи идёт. Можно завершить её и скопировать отчёт."
-            } else {
-                "Двухминутная запись остановлена. Отчёт доступен ограниченное время: скопируй его сейчас."
-            }
-        } else {
+        val speechNotice =
             "Обычный отчёт не содержит личных фраз. Расширенную запись включай " +
                 "только для контролируемого теста: распознанные слова попадут " +
                 "в буфер обмена при завершении."
-        }
+        // AlertDialog does not show setItems choices when setMessage is also used.
+        // Keep this primary dialog list-only; explain privacy before opt-in.
         AlertDialog.Builder(this)
             .setTitle("Диагностика Жарвиса")
-            .setMessage(explanation)
             .setItems(choices) { _, option ->
                 if (hasCapture) {
                     when (option) {
@@ -513,9 +507,16 @@ class MainActivity : Activity() {
                     when (option) {
                         0 -> runSelfTest()
                         1 -> {
-                            VoiceDiagnosticSession.begin()
-                            append("ДИАГНОСТИКА: запись распознанной речи включена на 2 минуты. " +
-                                "Повтори команду и открой «Диагностика» ещё раз.")
+                            AlertDialog.Builder(this)
+                                .setTitle("Запись речи на 2 минуты")
+                                .setMessage(speechNotice)
+                                .setNegativeButton("Отмена", null)
+                                .setPositiveButton("Начать") { _, _ ->
+                                    VoiceDiagnosticSession.begin()
+                                    append("ДИАГНОСТИКА: запись распознанной речи включена на 2 минуты. " +
+                                        "Повтори команду и открой «Диагностика» ещё раз.")
+                                }
+                                .show()
                         }
                     }
                 }

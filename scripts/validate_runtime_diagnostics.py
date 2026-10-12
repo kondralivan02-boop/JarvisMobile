@@ -69,6 +69,16 @@ require("AgentRuntime.plan(" in voice and "AgentRuntime.executeLocal(" in voice 
         "VoiceForegroundService must record per-command OpenAI request metrics")
 require('button("Диагностика") { showDiagnosticMenu() }' in main, "UI must expose Russian diagnostics control")
 require("VoiceDiagnosticSession.hasReport()" in main, "Completed bounded speech captures must be exportable after two minutes")
+diagnostic_menu = main.partition("private fun showDiagnosticMenu()")[2].partition("private fun runSelfTest(")[0]
+choice_builder = diagnostic_menu.partition("AlertDialog.Builder(this)")[2].partition(".setItems(choices)")[0]
+require(".setMessage(" not in choice_builder and ".setItems(choices)" in diagnostic_menu,
+        "Diagnostic choice dialog must not combine setMessage and setItems: Samsung hides list choices")
+require(".setMessage(speechNotice)" in diagnostic_menu
+        and '.setPositiveButton("Начать")' in diagnostic_menu
+        and '.setNegativeButton("Отмена", null)' in diagnostic_menu,
+        "Opt-in speech recording must explain private transcription and require confirmation")
+require(diagnostic_menu.index('.setPositiveButton("Начать")') < diagnostic_menu.index("VoiceDiagnosticSession.begin()"),
+        "Voice diagnostic recording must start only after explicit confirmation")
 require("diagnosticVoiceTaskId = traceId" in voice, "Voice planner diagnostics must carry their originating task ID")
 orchestrator = read("app/src/main/java/io/jarvis/mobile/agent/AgentOrchestrator.kt")
 require("SetFlashlight(enabled=" in voice and "SetFlashlight(enabled=" in orchestrator,

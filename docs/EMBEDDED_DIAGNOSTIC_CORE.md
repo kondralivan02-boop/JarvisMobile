@@ -224,3 +224,27 @@ policy, signing configuration or APK is changed.
 source, not executed by this GitHub-only editing session. A new APK has
 not been built. The earlier reported `17cb4de` APK (if available) is
 from a prior commit and does not contain this instrumentation.
+
+
+## Samsung A52 runtime UI defect: diagnostic menu hidden (2026-10-12)
+
+A screenshot from the owner-bound `2bc7f31` Lab build shows the existing
+`Диагностика Жарвиса` dialog displaying its explanatory message and only
+`Закрыть`. The primary `AlertDialog.Builder` used both
+`.setMessage(explanation)` and `.setItems(choices)`: Android chooses its
+message content over the selectable list, making diagnosis/export unreachable.
+
+Fix: the **primary** dialog presents its `.setItems(choices)` menu without
+`.setMessage`. Starting the optional private speech capture now opens a
+**separate consent dialog** with the existing privacy notice and explicit
+`Начать` / `Отмена` actions. The 2-minute capture/3-minute retention,
+normal passive report, copy, OwnerGate, Android actions and assistant voice
+execution are unchanged.
+
+A source-level validator checks both dialogs remain separate and that
+`VoiceDiagnosticSession.begin()` is only reached after consent.
+
+Status: source fix only. Reproduced UI symptom is from the provided device
+screenshot; the corrected menu has **not** been compiled, built or
+device-verified in this session. The APK displaying the bug remains
+`2bc7f31`; building and installing the fixed commit is required for proof.
