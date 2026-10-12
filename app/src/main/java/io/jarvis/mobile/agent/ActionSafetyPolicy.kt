@@ -55,6 +55,23 @@ object ActionSafetyPolicy {
         return riskyParts(actualTargetDescriptor).all { it in approvedRiskParts }
     }
 
+    /** Bind a consent to the full target, not the 180-char preview shown in its warning. */
+    fun bindsObservedTarget(action: Action): Boolean =
+        action is Action.Tap || action is Action.ClickText || action is Action.ClickViewId
+
+    fun targetDigest(descriptor: String): String =
+        java.security.MessageDigest.getInstance("SHA-256")
+            .digest(descriptor.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
+    fun approvedTargetMatches(
+        action: Action,
+        currentTargetDescriptor: String,
+        approvedConfirmationText: String?,
+        approvedTargetDigest: String?
+    ): Boolean = approvedConfirmationText == null || !bindsObservedTarget(action) ||
+        (approvedTargetDigest != null && targetDigest(currentTargetDescriptor) == approvedTargetDigest)
+
     private fun riskyParts(descriptor: String): Set<String> =
         descriptor.split(" | ").map { it.lowercase(Locale.ROOT).replace('ё', 'е').trim() }
             .filter { part -> RISKY_TERMS.any { part.contains(it) } }.toSet()
