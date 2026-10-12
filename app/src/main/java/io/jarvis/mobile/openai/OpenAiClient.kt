@@ -373,11 +373,11 @@ class OpenAiClient(private val auth: OpenAiAuthManager) {
                         return@useLines
                     }
                     "response.failed" ->
-                        error("OpenAI response.failed")
+                        throw OpenAiStreamException(OpenAiStreamFailureKind.RESPONSE_FAILED)
                     "response.incomplete" ->
-                        error("OpenAI response.incomplete")
+                        throw OpenAiStreamException(OpenAiStreamFailureKind.RESPONSE_INCOMPLETE)
                     "error" ->
-                        error("OpenAI stream error")
+                        throw OpenAiStreamException(OpenAiStreamFailureKind.ERROR_EVENT)
                 }
             }
         }

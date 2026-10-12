@@ -244,6 +244,7 @@ class RuntimeDiagnostics(private val context: Context) {
 
     /** Store only exception types and an app-code call site; never retain
      * messages, stack traces, tokens, commands, prompts, or screen contents.
+     * For stream errors, store only a fixed non-sensitive failure category.
      */
     fun recordAgentFailure(stage: AgentFailureStage, error: Throwable, taskId: Long? = null) {
         val types = generateSequence(error) { it.cause }
@@ -256,7 +257,8 @@ class RuntimeDiagnostics(private val context: Context) {
             it.className.substringAfterLast('.') + "#" + it.methodName
         } ?: "external"
         val taskMarker = taskId?.takeIf { it > 0L }?.let { "#$it" }.orEmpty()
-        val detail = "${stage.name}$taskMarker: $types @ $site".take(256)
+        val detail = ("${stage.name}$taskMarker: $types @ $site" +
+            io.jarvis.mobile.openai.OpenAiStreamFailureDiagnostic.safeMarker(error)).take(256)
         prefs.edit().putString(KEY_LAST_AGENT_FAILURE, detail).apply()
     }
 
