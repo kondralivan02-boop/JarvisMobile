@@ -199,3 +199,28 @@ of diagnostic acceptance.
   rather than disabling Jarvis features.
 - This documentation-only checkpoint does not modify APK code and
   does **not** invalidate the previously built `17cb4de` artifact.
+
+
+## Stage 6: per-action evidence from fully functional voice commands
+
+The bounded passive task ledger now counts typed Android action receipts,
+separately for each voice task: `actions_total`,
+`actions_state_confirmed`, `actions_unverified`,
+`actions_blocked`, `actions_failed` and `actions_cancelled`.
+
+LOCAL calls count their existing actual action result. The CLOUD voice
+orchestrator records each actual typed Android action result, but only with
+a non-null voice task ID; text-chat actions are not misattributed to voice.
+A final model answer **does not** prove successful completion of an entire
+multi-step command, even when two individual receipts have state evidence.
+
+Counters include no speech, action arguments, contacts, tokens or result
+messages. The ledger remains a process-local ring of up to 32 tasks, not
+a historical all-time statistics database. No Android action execution
+logic, OwnerGate rule, approval gate, action budget, authentication
+policy, signing configuration or APK is changed.
+
+**Verification pending:** JVM test cases and Python validator updated in
+source, not executed by this GitHub-only editing session. A new APK has
+not been built. The earlier reported `17cb4de` APK (if available) is
+from a prior commit and does not contain this instrumentation.

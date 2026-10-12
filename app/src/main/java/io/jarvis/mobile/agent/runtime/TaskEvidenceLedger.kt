@@ -17,6 +17,33 @@ object TaskEvidenceLedger {
         BLOCKED, FAILED, CANCELLED
     }
 
+    /**
+     * Per-action outcomes captured independently of the task's final model reply.
+     * No action arguments, speech or Android result strings are retained.
+     */
+    data class ActionReceipts(
+        val total: Int = 0,
+        val stateConfirmed: Int = 0,
+        val returnedUnverified: Int = 0,
+        val blocked: Int = 0,
+        val failed: Int = 0,
+        val cancelled: Int = 0
+    ) {
+        fun add(evidence: VoiceTaskTrace.Evidence): ActionReceipts = when (evidence) {
+            VoiceTaskTrace.Evidence.NONE -> this
+            VoiceTaskTrace.Evidence.STATE_CONFIRMED ->
+                copy(total = total + 1, stateConfirmed = stateConfirmed + 1)
+            VoiceTaskTrace.Evidence.RETURNED_UNVERIFIED ->
+                copy(total = total + 1, returnedUnverified = returnedUnverified + 1)
+            VoiceTaskTrace.Evidence.BLOCKED ->
+                copy(total = total + 1, blocked = blocked + 1)
+            VoiceTaskTrace.Evidence.FAILED ->
+                copy(total = total + 1, failed = failed + 1)
+            VoiceTaskTrace.Evidence.CANCELLED ->
+                copy(total = total + 1, cancelled = cancelled + 1)
+        }
+    }
+
     data class Snapshot(
         val id: Long,
         val route: Route,
@@ -25,7 +52,8 @@ object TaskEvidenceLedger {
         val updatedAtMs: Long,
         val startedAtMs: Long,
         val durationMs: Long? = null,
-        val hadConfirmation: Boolean = false
+        val hadConfirmation: Boolean = false,
+        val actionReceipts: ActionReceipts = ActionReceipts()
     )
 
     private const val MAX_TASKS = 32
@@ -57,8 +85,24 @@ object TaskEvidenceLedger {
     fun localResult(id: Long, action: Action, result: Result<String>) = mutate(id) { current ->
         if (terminal(current.status)) current else {
             val evidence = LocalActionEvidence.classify(action, result)
-            current.copy(status = statusFor(evidence), evidence = evidence)
+            current.copy(
+                status = statusFor(evidence),
+                evidence = evidence,
+                actionReceipts = current.actionReceipts.add(evidence)
+            )
         }
+    }
+
+    /**
+     * Record the actual typed result of a voice-cloud Android action. Never
+     * promote the whole multi-step task to STATE_CONFIRMED from one action.
+     * Ignore absent/terminal tasks and late receipts from cancelled workers.
+     */
+    @Synchronized
+    fun recordActionResult(id: Long, action: Action, result: Result<String>) = mutate(id) { current ->
+        if (terminal(current.status)) current else current.copy(
+            actionReceipts = current.actionReceipts.add(LocalActionEvidence.classify(action, result))
+        )
     }
 
     /** Cloud text is never promoted to STATE_CONFIRMED without typed action receipts. */
@@ -103,6 +147,12 @@ object TaskEvidenceLedger {
             append(" evidence=").append(entry.evidence.name)
             append(" duration_ms=").append(entry.durationMs?.toString() ?: "pending")
             append(" confirmation=").append(entry.hadConfirmation)
+            append(" actions_total=").append(entry.actionReceipts.total)
+            append(" actions_state_confirmed=").append(entry.actionReceipts.stateConfirmed)
+            append(" actions_unverified=").append(entry.actionReceipts.returnedUnverified)
+            append(" actions_blocked=").append(entry.actionReceipts.blocked)
+            append(" actions_failed=").append(entry.actionReceipts.failed)
+            append(" actions_cancelled=").append(entry.actionReceipts.cancelled)
             append(" elapsed_since_start_ms=")
                 .append((entry.updatedAtMs - entry.startedAtMs).coerceAtLeast(0L))
         }

@@ -3,6 +3,7 @@ package io.jarvis.mobile.agent
 import io.jarvis.mobile.openai.OpenAiClient
 import io.jarvis.mobile.diagnostics.VoiceDiagnosticSession
 import io.jarvis.mobile.diagnostics.LocalActionEvidence
+import io.jarvis.mobile.agent.runtime.TaskEvidenceLedger
 import io.jarvis.mobile.agent.intent.IntentClassifier
 import io.jarvis.mobile.agent.intent.IntentActionGuard
 import io.jarvis.mobile.openai.OpenAiHttpException
@@ -576,6 +577,9 @@ class AgentOrchestrator(
                 "task=$diagnosticVoiceTaskId action=$diagnosticActionType number=${executedActions + 1}"
             )
             val execution = executeConfirmed(action, allowAndroidActions = allowAndroidActions)
+            if (diagnosticVoiceTaskId != null) {
+                TaskEvidenceLedger.recordActionResult(diagnosticVoiceTaskId, action, execution)
+            }
             if (diagnosticVoiceTaskId != null) VoiceDiagnosticSession.recordStage(
                 VoiceDiagnosticSession.Stage.ACTION_RESULT,
                 "task=$diagnosticVoiceTaskId action=$diagnosticActionType evidence=${LocalActionEvidence.classify(action, execution).name}"
