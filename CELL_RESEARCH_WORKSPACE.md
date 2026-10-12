@@ -90,3 +90,19 @@ Verified in a local isolated Python 3.13.5 sandbox using the original archived S
 - `memory_firewall.py`, its tests and comparison script were independently matched to committed GitHub blobs before final reporting.
 
 This is a retrieval safety experiment, **not proof of an intelligent or self-learning Jarvis**, nor of a measurable improvement to model decisions. The research branch remains independent from current JarvisMobile development. Since initial snapshot, the source `feature/embedded-blackbox-diagnostics-20261012` advanced to `f28bd6f6c159d98a51f8754fc4de45f1615a29e1`; do not silently merge its updates.
+
+## Experiment 02 — Three-arm memory retrieval replay (2026-10-12)
+
+Reproducible study: [`cell-research/EXPERIMENT_02.md`](cell-research/EXPERIMENT_02.md).
+
+- Historical baseline: actual SolExperienceLab v0.5 SQLite `ExperienceStore`.
+- Conditions: no memory, raw v0.5 top-6, same top-6 followed by Cell Memory Firewall.
+- 15 synthetic cases / 45 outputs; **no live LLM, no Android device**.
+- Recall of 9 eligible episode records: raw `8`, filtered `8`; unwanted exposures: raw `14`, filtered `2`.
+- **Negative results:** forged `run:` source field is accepted, scope-token fallback creates false relevance, a valid episode is lost before filtering because of global top-6 starvation, 30-day TTL loses old helpful lessons, filtered prompt is longer (2331 vs 965 chars).
+- The independent SQL `scope = ?` preselection diagnostic recovered the displaced relevant candidate in the synthetic case. Not integrated into Android.
+- **Actual local verification:** 21/21 research unittest PASS, 43/43 historical v0.5 tests PASS, `compileall` PASS. Tested research Python files were matched byte-for-byte by Git blob SHA against the committed GitHub version.
+- `cell-research/benchmark_memory_replay.py` and `cell-research/tests/test_memory_replay.py` are runnable with the separately archived v0.5 source (`CELL_V05_SRC`).
+- No conclusions about improved OpenAI model decisions are warranted until a controlled live-model trial.
+
+**Separation preserved:** this is a GitHub **research** branch inside a private JarvisMobile repository; no new independent repository, no changes to the Jarvis app production source, no merging, no GitHub Actions.
