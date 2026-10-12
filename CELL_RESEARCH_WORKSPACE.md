@@ -1,0 +1,75 @@
+# CELL research workspace: isolated JarvisMobile source snapshot
+
+Created: 2026-10-12
+Purpose: give the research project «Клетка» a reproducible **source reference**, without taking over JarvisMobile's parallel Android development.
+
+## Provenance
+
+- Source repository: `kondralivan02-boop/JarvisMobile` (private).
+- Source branch: `feature/embedded-blackbox-diagnostics-20261012`.
+- Exact source commit: `2258d206be8c2c315d0b966e3cd2517dc427c80b`.
+- Snapshot branch: `research/cell-jarvis-snapshot-20261012`.
+- Snapshot represents the tracked tree **of one exact source commit**. It is not a merge of every experimental PR.
+- Original source snapshot held 141 tracked blobs (186 Git-tree entries including directories).
+- This document is the only intentionally added research metadata at initialization.
+
+## What the source already contained
+
+Read the current code rather than rely on these bullet points.
+
+- `AgentOrchestrator`, `ActionEngine`, safety policy and OwnerGate.
+- Shared `AgentRuntime`, typed Intent classifier/guard, basic `CompletionVerifier`, `TaskEvidenceLedger`.
+- Android Accessibility, voice recognizer/TTS, screen-vision bridge, notification integration and local commands.
+- On-demand passive `Диагностика`, backed by `RuntimeDiagnostics`, `VoiceTaskTrace` and `TaskEvidenceLedger`.
+- Bounded diagnostic history: 48 voice events and 32 task snapshots; no voice transcripts or model replies in this recorder.
+- Local build matrix and pure-policy fixed-seed stress runner.
+
+This is **source inspection**, not confirmation of Android runtime behavior on a physical device.
+
+## Active work that is NOT automatically combined into this snapshot
+
+These branches remain independent experiments. Explicitly review them before implementing a proposal already solved elsewhere:
+
+- `fix/camera-dispatch-last-check-20261011`: Draft PR #16, last checked HEAD `c9c36a40566e89a681c0ab1434b1734cd3c2d6db`.
+- `feature/action-trust-policy-v2-20261011`: Draft PR #17, HEAD `5ffc64e531071f2baa86222c7f3d0a6b6741823b`. Policy is advisory and not wired into Android dispatch in the source notes.
+- `feature/cloud-action-receipts-20261012`: Draft PR #18, HEAD `12ba14bcbe00bb95c65130eed48b7fc392eb189e`. Experimental typed cloud receipts, still unbuilt and not device-verified in the research session.
+- `feature/vision-bridge-design-20261011`: Draft PR #14, synthetic MVP, not a proven full device integration.
+- `fix/voice-wake-boundaries-20261010`: Draft PR #10, the voice baseline for several branches.
+
+Do **not** merge these into this snapshot just to make a synthetic “everything integrated” state. Their behavior, compatibility and security gates require independent tests.
+
+## Research boundaries
+
+1. This branch is an **experiment**, not the JarvisMobile release branch. Never merge it into `main`, `stabilize/first-apk` or the active Jarvis integration line without explicit coordination.
+2. No GitHub Actions. Validate/test/build only in an authorized local or Codex environment.
+3. Read `AGENTS.md`, `DEVELOPMENT_RULES.md`, `PROJECT_STATE.json` and `CODEX_HANDOFF.md` before engineering work. Those files refer to JarvisMobile stabilization; this research branch has a distinct purpose. Current source and actual runtime evidence override older handoffs.
+4. Keep `OwnerGate`, Android permissions, confirmations, cancellation and camera fail-closed protections intact. No bypasses for experiments.
+5. Prefer additions under an isolated research namespace/module or pure JVM harness over directly changing production Android behavior.
+6. Track: hypothesis, baseline SHA, intervention, test script, exact result, regression/negative result, status (`INSPECTED`, `TESTED`, `BUILT`, `DEVICE_VERIFIED`) and limits.
+7. Never describe model prose as tool execution evidence, nor successful dispatch as verified completion.
+8. Store no tokens, signing material, owner fingerprints, personal identifiers or private user data in Git.
+9. If later creating an **independent repository**, make it private, verify destination permissions and carefully audit tracked files/history. Do not push repository history or builds/artefacts automatically. A new Git branch is not a new repository.
+10. This source snapshot does not include untracked files, secure environment variables or installed device state.
+
+## Project separation
+
+`JarvisMobile` = product Android agent; parallel development continues on its own branches.
+
+`Клетка` = research of agent memory, executive continuity, evidence-grounding, self-model, reliable completion, topic-dependent activation hypotheses and controlled experiments.
+
+Experimental ideas can be evaluated against this source snapshot. Any eventual transfer back to JarvisMobile must be **small, reviewable, evidence-based, and coordinated with its actual current HEAD**.
+
+## Initial verification
+
+- GitHub branch/source SHA checked.
+- Source repository visibility checked: private.
+- The source branch's two GitHub workflows were inspected: one only runs on `v*` tag pushes/manual dispatch; the other is manual-only. Creating a normal research branch is not intended to trigger CI.
+- No code compiled, no JVM tests run, no Gradle build, no APK created, no device tests performed by this operation.
+
+## Next research step
+
+First compare the source snapshot with the actual latest active Jarvis branches. Select **one measurable, unresolved behavior**, formulate an experiment independent of Android owner permissions where feasible, then execute a bounded pure-JVM test. Don't transplant unfinished Jarvis PR #18 into JarvisMobile by default.
+
+### Separate-repository status
+
+Not created in this operation. The connected GitHub tool set supports reading and branch/file edits but exposes no repository-creation or private-fork action. The existing private source tree is therefore isolated by a named research branch as a first step, without claiming a separate GitHub repository exists.
