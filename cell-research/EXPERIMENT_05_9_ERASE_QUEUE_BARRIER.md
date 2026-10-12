@@ -23,21 +23,21 @@
 
 Команда: `bash cell-research/android-memory/test_erase_queue.sh` (Java 21, kotlinc 1.9.0), затем три повторных запуска скомпилированного адресного JAR.
 
-**7/7 PASS** в базовом запуске, **трижды 7/7 PASS** при повторных запусках (21/21 повторно). Покрыты:
+**8/8 PASS** в базовом запуске, **трижды 8/8 PASS** при повторных запусках (24/24 повторно). Покрыты:
 1. Полная очередь + in-flight запись до удаления; ненужные old jobs сброшены, после successful future история пуста.
 2. Новое событие после запроса удаления может сохраняться, старое нет.
 3. Повторные удаления сохраняют завершение обоих futures.
 4. Возможность erase уже открытого writer при выключенном сборе событий.
 5. Ошибка удаления возвращает `false`, а не ложный успех.
 6. Полная очередь из нескольких ожидающих событий корректно очищается; счётчики `saved/dropped/offered` согласованы.
-7. Закрытый writer не подтверждает неисполненное удаление.
+7. ON → enqueue → OFF/erase → ON: старые receipts не возвращаются, событие после барьера сохраняется.\n8. Закрытый writer не подтверждает неисполненное удаление.
 
 `bash -n` нового host runner — PASS. В отличие от старого сценария, не запускались `test_host.sh` на настоящих Jarvis `Action/TaskEvidenceLedger` и Android-stub suite, Android Gradle компиляция или устройство. Код изменён только внутри `cell-research/`. Данные предыдущей реальной CELL-05.8 compile-only проверки Codex относятся к **предыдущему** исходному коду, не доказывают Android сборку CELL-05.9.
 
 Git blob SHA опубликованных и локально проверенных исходников:
 - `src/BoundedExperienceWriter.kt`: `60785ca9dd395158774862dc66a7a06416ace76e`;
 - `src/ExperienceJournal.kt`: `95f6f80c0ff6f944871cf1b4546062dcd715b12a`;
-- `tests/EraseQueueBarrierJvmTest.kt`: `a1b508f8816ca032e971e77cb1fb509f1c105ddd`;
+- `tests/EraseQueueBarrierJvmTest.kt`: `591269df32d76a90ba789aab7a6ac0171cd0f8a2`;
 - `test_erase_queue.sh`: `54565ffef482f713ca052059cc3267237bd2d69e`.
 
 ## Ограничения и будущая Android интеграция
