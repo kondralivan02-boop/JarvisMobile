@@ -222,7 +222,7 @@ class MainActivity : Activity() {
         }
         controls.addView(button("ChatGPT") { connectOpenAi() })
         controls.addView(button("Self-test") { runSelfTest() })
-        controls.addView(button("Полный отчёт") { runSelfTest(detailed = true) })
+        controls.addView(button("Полный отчёт") { runDetailedSelfTest() })
         controls.addView(button("Копировать ошибку") { copyLastError() })
         controls.addView(button("Accessibility") {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -466,25 +466,34 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun runSelfTest(detailed: Boolean = false) {
+    private fun runSelfTest() {
         Thread {
-            runCatching {
-                val diagnostics = RuntimeDiagnostics(this)
-                if (detailed) diagnostics.runDetailed() else diagnostics.run()
-            }
+            runCatching { RuntimeDiagnostics(this).run() }
                 .onSuccess { report ->
                     runOnUiThread {
                         val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-                        val label = if (detailed) "Jarvis Extended Diagnostic" else "Jarvis Self-test"
-                        clipboard.setPrimaryClip(ClipData.newPlainText(label, report))
-                        append(
-                            if (detailed) "ДИАГНОСТИКА: полный журнал скопирован в буфер"
-                            else "SELF-TEST: готово, лог скопирован в буфер"
-                        )
+                        clipboard.setPrimaryClip(ClipData.newPlainText("Jarvis Self-test", report))
+                        append("SELF-TEST: готово, лог скопирован в буфер")
                     }
                 }
                 .onFailure {
                     runOnUiThread { append("SELF-TEST: ошибка диагностики") }
+                }
+        }.start()
+    }
+
+    private fun runDetailedSelfTest() {
+        Thread {
+            runCatching { RuntimeDiagnostics(this).runDetailed() }
+                .onSuccess { report ->
+                    runOnUiThread {
+                        val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("Jarvis Extended Diagnostic", report))
+                        append("ДИАГНОСТИКА: полный журнал скопирован в буфер")
+                    }
+                }
+                .onFailure {
+                    runOnUiThread { append("ДИАГНОСТИКА: ошибка формирования отчёта") }
                 }
         }.start()
     }
