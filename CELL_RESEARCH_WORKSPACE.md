@@ -73,3 +73,20 @@ First compare the source snapshot with the actual latest active Jarvis branches.
 ### Separate-repository status
 
 Not created in this operation. The connected GitHub tool set supports reading and branch/file edits but exposes no repository-creation or private-fork action. The existing private source tree is therefore isolated by a named research branch as a first step, without claiming a separate GitHub repository exists.
+
+## Experiment 01 — Historical Memory Firewall (2026-10-12)
+
+Research-only files added under `cell-research/`:
+- `memory_firewall.py`: bounded exact-scope, provenance- and freshness-aware historical retrieval filter;
+- `tests/test_memory_firewall.py`: deterministic privacy, boundedness, freshness, failure-retention and prompt-injection cases;
+- `compare_with_v05.py`: direct comparison against the original SolExperienceLab v0.5 SQLite ExperienceStore from the separately archived historical project;
+- `README.md`: rationale, reproducibility commands, observed results and limits.
+
+Verified in a local isolated Python 3.13.5 sandbox using the original archived SolExperienceLab v0.5:
+- original v0.5 full suite: **43 PASS**;
+- research firewall: **14 PASS**, including 2,000 deterministic test iterations;
+- synthetic v0.5 SQLite comparison: baseline **4/4 retrieved**, firewall **2/4 accepted**; one wrong-scope and one stale record filtered;
+- original v0.5 source SHA and reference files inspected; no live OpenAI call or device access;
+- `memory_firewall.py`, its tests and comparison script were independently matched to committed GitHub blobs before final reporting.
+
+This is a retrieval safety experiment, **not proof of an intelligent or self-learning Jarvis**, nor of a measurable improvement to model decisions. The research branch remains independent from current JarvisMobile development. Since initial snapshot, the source `feature/embedded-blackbox-diagnostics-20261012` advanced to `f28bd6f6c159d98a51f8754fc4de45f1615a29e1`; do not silently merge its updates.
