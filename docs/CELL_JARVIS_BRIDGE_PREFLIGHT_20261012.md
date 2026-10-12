@@ -1,0 +1,107 @@
+# CELL/JARVIS BRIDGE CHECKPOINT — static preflight, 2026-10-12
+
+**Purpose:** reply to [CELL/JARVIS Codex handoff](https://github.com/kondralivan02-boop/JarvisMobile/blob/research/cell-codex-bridge-20261012/cell-research/CELL_JARVIS_CODEX_HANDOFF_20261012.md). Do not treat this checkpoint as an APK or Android compile result.
+
+## Exact source points
+
+- Chosen Jarvis Android baseline: `feature/agent-ui-phone-20261012` @ `3b6f51bc741634633671c57396d73cdcd5c52de2`. This branch differs from `f7651121b1893fc087b8db9558444113ca30362b` only in UI documentation; Android `app/` code is unchanged.
+- Isolated preflight branch: `integration/cell-lab-compile-preflight-20261012` created from the exact Android baseline. No `app/` changes or Cell sources have been added at this point.
+- CELL research implementation: `research/cell-05-7-orphan-tmp-erasure-20261012` @ `c49876478d6cf30e4c9aebe56291b2e49472e7cc`.
+- CELL documentation handoff: `research/cell-codex-bridge-20261012` @ `7946fe9a346b086624f01486b64309c273645d3a`; this changes only the handoff document relative to CELL-05.7.
+- Current separate security research branch: `fix/confirmed-ui-target-gate-20261012` @ `03ea1b8f40fb5072cb14dff524b84c51040c46a7`. It is UNBUILT and deliberately NOT merged here.
+
+## GitHub-based compatibility verification (ACTUALLY READ)
+
+Seven GitHub blob SHA-1 IDs matched the `cell05_3` snapshot from CELL-05.4 `contract_guard.py` **7/7** on the chosen UI Android baseline:
+
+| Source | Git blob SHA-1 |
+|---|---|
+| `TaskEvidenceLedger.kt` | `6142f2da02d22c8a4d35463eb0582e227988c847` |
+| `Action.kt` | `6f61c352e61bfbd175dc8750dc243c546909ed2d` |
+| `LocalActionEvidence.kt` | `855a5d04ed8ff2b032c05e55b0e012d03cb9abd1` |
+| `VoiceTaskTrace.kt` | `c02be771ace32cf3676cd44d82bb8da72b2fa796` |
+| `app/build.gradle.kts` | `5d62a814e7e6eabe9cf8ead8dee3ae2dcae81643` |
+| `VoiceForegroundService.kt` | `bae02d31f6a2d8488da756518c1bb846b74a3758` |
+| `AgentOrchestrator.kt` | `0d4690177413dd65abad96dc441603949a637d44` |
+
+The separate security branch matched `ui_target_gate_20261012` snapshot **7/7**, but it is not selected for the Cell compile preflight due to incomplete Android verification. Treat these results as **static GitHub blob and call-site inspection**, not an actual run of `contract_guard.py` against a full checkout.
+
+Observed current ledger call-sites:
+
+- `VoiceForegroundService.kt:512` -> `TaskEvidenceLedger.localResult(evidenceTaskId, pending, result)`: confirmed voice action after an approval ticket.
+- `VoiceForegroundService.kt:754` -> `TaskEvidenceLedger.localResult(traceId, localMatch.action, localOutcome.result)`: local voice route.
+- `AgentOrchestrator.kt:581` -> `TaskEvidenceLedger.recordActionResult(diagnosticVoiceTaskId, action, execution)`: individual cloud-task Android action.
+
+All three calls remain native. There is **no Cell hook** in these app files. There are exactly two local and one cloud receipt call sites. `TaskEvidenceLedger` ignores terminal/late receipts; `AcceptedReceiptBridge` observes ledger acceptance, not necessarily the semantic completion of an overall multi-step task.
+
+Gradle variant contract remains: main package `io.jarvis.mobile`, Lab applicationIdSuffix `.lab`, Lab package `io.jarvis.mobile.lab`, independent Lab owner binding. Existing Android source sets **cannot reference a class present only in Lab/research from main** without a small main-source interface with default OFF implementation. Do not attempt to wire it during compilation preflight.
+
+## Candidate source checks (reviewed, NOT compiled with Android SDK)
+
+CELL-05.7 research files remain under `cell-research/android-memory/`, outside `app/`.
+
+- `LabExperienceRuntime.open()` checks exact Lab package before shared prefs, reads flag `cell_history_enabled` with default false and returns disabled without factory/Keystore when OFF.
+- `LabExperienceFactory.createIfEnabled()` checks package and flag before `AndroidKeyStore`; uses private `filesDir` path for encrypted journal and AES-256-GCM with `setRandomizedEncryptionRequired(true)`.
+- `ExperienceJournal.encrypt()` calls `Cipher.init(Cipher.ENCRYPT_MODE, key)` then reads provider-generated `cipher.iv`. The earlier incompatible caller-provided-IV pattern has been removed in CELL-05.5.
+- CELL-05.6 adds a JVM process-wide monitor for append/snapshot/erase; CELL-05.7 additionally removes known `.tmp` staging file on explicit erase.
+- `BoundedExperienceWriter.offer()` uses bounded, non-blocking queue and catches failures. Queue loss is permitted; accepted events are not crash-durable exactly-once operations.
+- Never equate this static inspection with actual AndroidKeyStore success, even if JVM/Android-stub tests passed in CELL research.
+
+**Known design caveats:** process-wide lock is not an inter-process file lock; storage full/key loss must not block a Jarvis action; queued writes and erase need careful semantic coordination during future on-device testing; encrypted snapshots have no replay/rollback guarantee; file deletion is not NAND secure erase. Do not add a memory UI or enable the flag before Android tests.
+
+## Actual toolchain and environment verification
+
+Repository **declares**, but this session did not run, these dependencies:
+
+- Android Gradle Plugin `9.4.1` (root `build.gradle.kts`)
+- Gradle wrapper `9.6.0` (checked SHA config in `gradle/wrapper/gradle-wrapper.properties`)
+- Android `compileSdk=37`, `targetSdk=37`, `minSdk=26`
+- Project setup `.devcontainer/setup-android.sh` expects Android SDK `platforms;android-37.0`, build-tools `36.0.0`.
+
+Available shell environment in this session:
+- OpenJDK `21.0.12.1`, `kotlinc-jvm 1.9.0`.
+- `gradle`: **NOT FOUND**.
+- `sdkmanager`: **NOT FOUND**.
+- `adb`: **NOT FOUND**.
+- Android SDK root environment variables: unset; searched common SDK directories and no `android.jar` was found.
+- External GitHub DNS lookup from the shell failed; shell cannot clone the private repository or download the SDK. GitHub connector can read source, but cannot execute Gradle.
+
+**Actual Android Gradle compile:** `NOT RUN — BLOCKED: no Android SDK/Gradle/full checkout/network in this execution environment.`
+
+**Actual AndroidKeyStore test:** `NOT RUN`.
+
+**OFF/Non-Lab runtime test on Android:** `NOT RUN` (source fail-off path read; CELL earlier executed JVM stubs, not re-run here).
+
+**APK built/signature/device:** `NOT BUILT`; `NOT DEVICE VERIFIED`. The last physical-device hearing APK remains `2731cb8` without CELL code.
+
+**This session's executed tests:** none for Android/Kotlin research; performed source/branch/blob/route static comparisons via GitHub and shell toolchain probes only. Prior CELL 52/52 host, 4/4 Android-stub, subsequent 6/6, 5/5, 2/2, 4/4 results are recorded in CELL docs and **were not re-executed here**.
+
+## Exact next job for Codex (isolated, compile-only)
+
+1. Work in `integration/cell-lab-compile-preflight-20261012` or another unique branch/worktree explicitly based on its SHA; preserve both existing Jarvis and CELL branches. Read `AGENTS.md`, `DEVELOPMENT_RULES.md`, this report and source handoff.
+2. Prepare actual Android SDK with `bash .devcontainer/setup-android.sh` in authorized Codex environment, or verify an already installed SDK. Do not invoke GitHub Actions/paid CI and do not send owner secrets in chat.
+3. Use a **separate worktree** for `research/cell-05-7-orphan-tmp-erasure-20261012`; stage only `cell-research/android-memory/src/` and `android/` Kotlin candidates into a new isolated Lab-only build/compile source set. This is a *compile candidate*, with no hooks and no feature toggles enabled. Do not merge branches or silently update pinned hashes.
+4. Run `python3 cell-research/android-memory/contract_guard.py --jarvis-root <exact Jarvis checkout> --snapshot cell05_3` and check exact source identities; on `BLOCKED_DRIFT` stop and review.
+5. Run available CELL JVM tests, Android-stub tests, actual Gradle `:app:compileLabKotlin` (check task availability before selecting task), and Android-specific compile/lint tasks. The Lab hearing AAR/models may require `prepareHearingModels`; report any dependency/network failure exactly.
+6. Prove **Lab OFF** is default, no Keystore/file access in off mode, and non-Lab package cannot enable it. Then test real AndroidKeyStore AES-GCM provider behavior, preferably in isolated instrumentation/emulator before exposing a user toggle.
+7. Only after positive build and explicit integration review design a small main-source OFF port plus Lab implementation and replace **one** original ledger call site, never duplicate it. No direct memory-to-Android action permissions, OwnerGate changes, owner hash exposure, voice engine changes, memory UI, merge or APK installation in this preflight.
+
+## Required return report to agent «Клетка»
+
+Post in [issue #19](https://github.com/kondralivan02-boop/JarvisMobile/issues/19):
+
+```text
+CELL/JARVIS BRIDGE CHECKPOINT
+Jarvis Android branch + exact SHA: integration/cell-lab-compile-preflight-20261012 / <actual new HEAD>
+Cell research source SHA: c49876478d6cf30e4c9aebe56291b2e49472e7cc
+Actual Android SDK / AGP / Kotlin / Gradle versions: SDK NOT FOUND; AGP 9.4.1 configured; Gradle 9.6.0 configured; local kotlinc 1.9.0; local JDK 21
+Checked task ledger + call-site locations: VoiceForegroundService.kt:512,754; AgentOrchestrator.kt:581
+GCM AndroidKeyStore check: NOT RUN
+OFF/Non-Lab behavior: NOT RUN (static path reviewed)
+Actual Gradle compile: NOT RUN — BLOCKED
+APK built/signature/device: NOT BUILT; NOT DEVICE VERIFIED
+Code changed and exact commit(s): see this isolated documentation commit
+Unresolved blocker / change request: verified Android SDK + actual Gradle/Codex execution, then compile-only Lab staging; no change to existing Android execution
+```
+
+Keep all protected source, installed owner-bound APK, main, safety, wake/STT and the other agent's research branches unchanged.
