@@ -267,6 +267,19 @@ require('if (!running) return' in notify
         and notify.find('if (!running) return') < notify.find('manager.notify('),
         'STOP must block all late notification posts')
 
+# Cancel from an obsolete notification may start the service when voice mode is OFF.
+# Such a request must not leave behind an unstarted microphone/TTS service.
+cancel_start = service.find('ACTION_CANCEL_COMMAND -> {')
+cancel_end = service.find('ACTION_STOP -> {', cancel_start)
+cancel_action = service[cancel_start:cancel_end]
+require(
+    cancel_start >= 0 and cancel_end > cancel_start
+    and 'if (!running) {' in cancel_action
+    and 'stopSelf()' in cancel_action
+    and cancel_action.index('stopSelf()') < cancel_action.index('cancelCurrentCommand()'),
+    'A stale cancel PendingIntent must stop an inactive voice service',
+)
+
 if errors:
     print('VOICE LIFECYCLE CONTRACT: FAIL\n' + '\n'.join(errors))
     sys.exit(1)
