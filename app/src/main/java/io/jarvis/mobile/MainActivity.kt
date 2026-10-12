@@ -102,7 +102,11 @@ class MainActivity : Activity() {
         setContentView(buildUi())
         requestRuntimePermissions()
         updateRuntimeInfo()
-        session?.takeIf { it.subject.isNotBlank() }?.let {
+        // Lab local-only voice should not make unsolicited catalog requests on UI startup.
+        // Explicit ChatGPT sign-in and text requests retain their usual behavior.
+        val labLocalOnly = BuildConfig.APPLICATION_ID.endsWith(".lab") &&
+            getSharedPreferences("hearing", MODE_PRIVATE).getBoolean("local_only", false)
+        session?.takeIf { it.subject.isNotBlank() && !labLocalOnly }?.let {
             loadModels(it)
         }
         restoreConversationPreview()
