@@ -153,6 +153,12 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 return START_NOT_STICKY
             }
             ACTION_CANCEL_COMMAND -> {
+                // A stale notification PendingIntent can start an otherwise stopped service.
+                // Do not leave an idle microphone/TTS service alive without a foreground session.
+                if (!running) {
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
                 cancelCurrentCommand()
                 return START_NOT_STICKY
             }
