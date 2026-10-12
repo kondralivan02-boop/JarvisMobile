@@ -18,6 +18,7 @@ python3 scripts/validate_runtime_diagnostics.py
 python3 scripts/validate_camera_flow.py
 python3 scripts/validate_build_doctor.py
 python3 scripts/validate_security_contract.py
+python3 scripts/validate_live_ui_approval.py
 python3 scripts/validate_action_contract.py
 python3 scripts/validate_voice_lifecycle.py
 python3 scripts/validate_voice_notification_privacy.py
@@ -36,6 +37,7 @@ if command -v kotlinc >/dev/null 2>&1 && command -v java >/dev/null 2>&1; then
     bash scripts/test_intent_layer_jvm.sh
     bash scripts/test_task_evidence_ledger.sh
     bash scripts/test_confirmation_ticket_gate.sh
+    bash scripts/test_camera_observed_tap_gate.sh
     bash scripts/test_voice_wake_phrase.sh
     bash scripts/test_voice_local_only.sh
     bash scripts/test_openai_stream_failure.sh
