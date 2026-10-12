@@ -15,6 +15,7 @@ python3 scripts/validate_confirmation_lifecycle.py
 python3 scripts/validate_lab_integration.py
 python3 scripts/validate_intent_layer.py
 python3 scripts/validate_runtime_diagnostics.py
+python3 scripts/validate_cloud_action_receipts.py
 python3 scripts/validate_camera_flow.py
 python3 scripts/validate_build_doctor.py
 python3 scripts/validate_security_contract.py
