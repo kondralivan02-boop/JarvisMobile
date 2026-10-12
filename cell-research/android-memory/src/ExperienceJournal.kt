@@ -83,7 +83,13 @@ class AtomicPrivateFileJournal(private val file: Path) : JournalBytes {
             Files.deleteIfExists(tmp)
         }
     }
-    override fun erase() { Files.deleteIfExists(file) }
+    override fun erase() {
+        // A sudden process death may leave the encrypted staging snapshot.
+        // An explicit privacy erase must remove that copy as well. Always
+        // attempt both removals even when deleting the main file fails.
+        try { Files.deleteIfExists(file) }
+        finally { Files.deleteIfExists(file.resolveSibling(file.fileName.toString() + ".tmp")) }
+    }
 
     companion object { private const val MAX_ENCRYPTED_FILE_BYTES = 1_048_576 }
 }
