@@ -24,6 +24,7 @@ object AcceptedReceiptBridge {
         buildRef: String,
         nowMs: Long,
         eventId: UUID,
+        confirmedCloudFollowUp: Boolean = false,
         record: () -> Unit
     ): VerifiedActionEvent? = synchronized(TaskEvidenceLedger) {
         val before = TaskEvidenceLedger.get(taskId) ?: return@synchronized null
@@ -37,6 +38,8 @@ object AcceptedReceiptBridge {
         record()
         val after = TaskEvidenceLedger.get(taskId) ?: return@synchronized null
         if (before.route != expectedRoute ||
+            (confirmedCloudFollowUp &&
+                (before.status != TaskEvidenceLedger.Status.WAITING_CONFIRMATION || !before.hadConfirmation)) ||
             after.actionReceipts.total != before.actionReceipts.total + 1
         ) return@synchronized null
         // Record acceptance is already committed: bad experimental metadata
@@ -58,6 +61,26 @@ object AcceptedReceiptBridge {
         eventId: UUID = UUID.randomUUID()
     ): VerifiedActionEvent? = accepted(
         action, result, RouteKind.LOCAL, sessionId, taskId, buildRef, nowMs, eventId
+    ) { TaskEvidenceLedger.localResult(taskId, action, result) }
+
+    /**
+     * CELL-05.8: a cloud-routed task may be resumed by an explicitly confirmed
+     * Android action, recorded by Jarvis via localResult (NOT recordActionResult).
+     * Retain that exact native call and its terminal status semantics, but emit
+     * the historical action event with route CLOUD only if this task was already
+     * WAITING_CONFIRMATION. Ticket validity / permission remains Jarvis's job.
+     */
+    fun recordConfirmedCloudLocalResult(
+        action: Action,
+        result: Result<String>,
+        sessionId: UUID,
+        taskId: Long,
+        buildRef: String,
+        nowMs: Long,
+        eventId: UUID = UUID.randomUUID()
+    ): VerifiedActionEvent? = accepted(
+        action, result, RouteKind.CLOUD, sessionId, taskId, buildRef, nowMs,
+        eventId, confirmedCloudFollowUp = true
     ) { TaskEvidenceLedger.localResult(taskId, action, result) }
 
     fun recordCloudAction(
