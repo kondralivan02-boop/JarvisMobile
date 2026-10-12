@@ -708,7 +708,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         activeTaskId = traceId
         processing.set(true)
         stopListening()
-        updateNotification("Выполняю: " + command.take(60))
+        // Keep spoken commands out of persistent Android notifications and lock screens.
+        updateNotification("Выполняю команду…")
         val generation = commandGeneration.incrementAndGet()
         val cancellationEpoch = AgentCommandCancellation.snapshot()
         val commandIsActive = {
@@ -1090,7 +1091,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             return
         }
         stopListening()
-        updateNotification(clean.take(80))
+        // TTS may contain private replies: the notification must stay content-neutral.
+        updateNotification("Озвучиваю ответ…")
 
         if (!ttsReady) {
             pendingSpeech = clean
