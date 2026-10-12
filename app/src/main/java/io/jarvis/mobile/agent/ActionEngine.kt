@@ -280,6 +280,12 @@ class ActionEngine(private val context: Context) {
             ?: error("Accessibility service is not enabled")
 
     private fun openApp(name: String): String {
+        // System Settings is not guaranteed to be discoverable via LAUNCHER labels.
+        // Route only this exact, benign app target through Android's public settings intent.
+        if (name.trim().equals("Настройки", ignoreCase = true)) {
+            context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            return "Open request sent for Settings"
+        }
         val pm = context.packageManager
         val apps = pm.queryIntentActivities(
             Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),
