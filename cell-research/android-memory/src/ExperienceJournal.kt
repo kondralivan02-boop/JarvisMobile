@@ -104,28 +104,29 @@ class ExperienceJournal(
 ) {
     init { require(key.algorithm.equals("AES", ignoreCase = true)) }
 
-    @Synchronized
-    fun append(event: VerifiedActionEvent): Boolean {
-        if (!enabled()) return false // feature-off: absolutely no IO
+    // One process-wide monitor coordinates read-modify-write, TTL cleanup and
+    // explicit erase across *all* ExperienceJournal instances, not just `this`.
+    // This does not protect against another Android process writing the file;
+    // production must keep the Lab journal single-process / single-writer.
+    fun append(event: VerifiedActionEvent): Boolean = synchronized(PROCESS_JOURNAL_LOCK) {
+        if (!enabled()) return@synchronized false // feature-off: absolutely no IO
         val now = nowMs()
-        if (event.createdAtMs > now + MAX_CLOCK_SKEW_MS || event.createdAtMs < now - policy.maxAgeMs) return false
+        if (event.createdAtMs > now + MAX_CLOCK_SKEW_MS || event.createdAtMs < now - policy.maxAgeMs)
+            return@synchronized false
         val old = readValidated(now)
-        if (old.any { it.eventId == event.eventId }) return false // idempotent per event ID
+        if (old.any { it.eventId == event.eventId }) return@synchronized false
         val current = (old + event).takeLast(policy.maxEntries)
         bytes.replace(encrypt(encode(current)))
-        return true
+        true
     }
 
     /** Diagnostic-only: immutable historical observations, never current-state truth. */
-    @Synchronized
-    fun historicalSnapshot(): List<VerifiedActionEvent> {
-        if (!enabled()) return emptyList() // feature-off: no disk read
-        return readValidated(nowMs()).toList()
+    fun historicalSnapshot(): List<VerifiedActionEvent> = synchronized(PROCESS_JOURNAL_LOCK) {
+        if (!enabled()) emptyList() else readValidated(nowMs()).toList()
     }
 
-    /** Explicit privacy action. A disabled module cannot silently delete history. */
-    @Synchronized
-    fun eraseByUserRequest() { bytes.erase() }
+    /** Explicit privacy action. Cannot race an in-process journal append. */
+    fun eraseByUserRequest() = synchronized(PROCESS_JOURNAL_LOCK) { bytes.erase() }
 
     private fun readValidated(now: Long): List<VerifiedActionEvent> {
         val raw = bytes.read() ?: return emptyList()
@@ -222,6 +223,7 @@ class ExperienceJournal(
     }
 
     companion object {
+        private val PROCESS_JOURNAL_LOCK = Any()
         private const val VERSION = 1
         private const val IV_BYTES = 12
         private const val MAX_CLOCK_SKEW_MS = 60_000L
