@@ -44,5 +44,11 @@ fun main() {
         verify(orchestrator.lastCameraCaptureConfirmed == cameraAllowed,
             "runtime forwards only the ticket's camera privilege")
     }
+    AgentRuntime.plan(orchestrator,store,io.jarvis.mobile.openai.OpenAiSession(),"model","voice",true,
+        diagnosticVoiceTaskId=71L,shouldContinue={true})
+    verify(orchestrator.lastDiagnosticVoiceTaskId==71L,"voice task correlation forwarded")
+    AgentRuntime.plan(orchestrator,store,io.jarvis.mobile.openai.OpenAiSession(),"model","text",true,
+        shouldContinue={true})
+    verify(orchestrator.lastDiagnosticVoiceTaskId==null,"text planning does not reuse voice task id")
     println("AgentRuntimeCancellation: $checks/$checks PASS")
 }

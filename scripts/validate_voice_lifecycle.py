@@ -219,7 +219,7 @@ window_sets = re.findall(
     service,
 )
 require(
-    len(window_checks) == 3 and len(window_sets) == 2
+    len(window_checks) == 3 and len(window_sets) == 3
     and 'System.currentTimeMillis()' not in service,
     'All wake follow-up deadline reads and writes must use monotonic elapsedRealtime',
 )

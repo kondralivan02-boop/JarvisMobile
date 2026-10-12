@@ -12,6 +12,7 @@ package io.jarvis.mobile.agent
 import io.jarvis.mobile.openai.OpenAiSession
 class AgentOrchestrator {
     var calls = 0
+    var lastDiagnosticVoiceTaskId: Long? = null
     var lastCameraCaptureConfirmed = false
     data class Outcome(val reply: String = "", val results: List<String> = emptyList(), val openAiRequestCount: Int = 0)
     fun executeConfirmed(action: Action, allowAndroidActions: Boolean, cameraCaptureConfirmed: Boolean = false): Result<String> {
@@ -27,7 +28,11 @@ class AgentOrchestrator {
     fun run(session: OpenAiSession, model: String, userText: String,
             conversation: List<Pair<String, String>>, allowAndroidActions: Boolean,
             attachmentName: String?, attachmentText: String?, attachmentImageDataUrls: List<String>,
-            shouldContinue: () -> Boolean): Outcome = Outcome()
+            diagnosticVoiceTaskId: Long? = null,
+            shouldContinue: () -> Boolean): Outcome {
+        lastDiagnosticVoiceTaskId = diagnosticVoiceTaskId
+        return Outcome()
+    }
 }
 KOTLIN
 cat > "$tmp/MetricsStub.kt" <<'KOTLIN'
