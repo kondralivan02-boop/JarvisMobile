@@ -95,9 +95,18 @@ for marker in (
     "VoiceTaskTrace.Evidence.CANCELLED in evidence",
     "VoiceTaskTrace.Evidence.BLOCKED in evidence",
     "VoiceTaskTrace.Evidence.FAILED in evidence",
-    "evidence.all { it == VoiceTaskTrace.Evidence.STATE_CONFIRMED }",
 ):
     require(marker in ledger, f"Missing cloud evidence aggregation rule: {marker}")
+require(
+    "actionCount: Int = 0" in ledger
+    and "confirmedActionCount: Int = 0" in ledger,
+    "Ledger must retain privacy-safe action proof counts separately from task status",
+)
+require(
+    "TaskContract/CompletionVerifier" in ledger
+    and "evidence.all { it == VoiceTaskTrace.Evidence.STATE_CONFIRMED }" not in ledger,
+    "Confirmed actions must not promote a cloud task without an independent completion contract",
+)
 
 require(
     "outcome.actionReceipts" in voice
@@ -117,6 +126,7 @@ for marker in (
     "classifyCloudReceipts(listOf(cloudTorch))",
     "classifyCloudReceipts(listOf(cloudTorch, cloudHome))",
     "cloudResult(153, listOf(cloudTorch))",
+    "confirmedActionCount == 1",
 ):
     require(marker in test, f"Missing typed cloud receipt regression test: {marker}")
 
