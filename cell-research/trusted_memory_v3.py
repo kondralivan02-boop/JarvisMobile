@@ -8,6 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from collections import Counter
+from contextlib import closing
 import hashlib
 import hmac
 import json
@@ -114,7 +115,7 @@ def retrieve_verified(
     q = _tokens(query) - _tokens(policy.scope)
     denied: Counter[str] = Counter()
     from sol_experience_lab.experience_store import ExperienceStore
-    with sqlite3.connect(str(db_path)) as con:
+    with closing(sqlite3.connect(str(db_path))) as con:
         con.row_factory = sqlite3.Row
         rows = con.execute(
             'SELECT * FROM experiences WHERE scope=? AND kind=? AND status=? '
@@ -155,6 +156,10 @@ def retrieve_verified(
             denied['time'] += 1
             continue
         age = (now - created).days
+        epoch_tags = {tag for tag in tags if tag.startswith('platform-epoch:')}
+        if epoch_tags and epoch_tags != {f'platform-epoch:{policy.platform_epoch}'}:
+            denied['epoch_mismatch'] += 1
+            continue
         lessons = tuple(sorted(_LESSONS[tag] for tag in tags if tag in _LESSONS))
         durable = ('durable-lesson' in tags and f'platform-epoch:{policy.platform_epoch}' in tags
                    and bool(lessons))
