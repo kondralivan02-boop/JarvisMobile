@@ -78,8 +78,8 @@ object AgentRuntime {
         attachmentName: String? = null,
         attachmentText: String? = null,
         attachmentImageDataUrls: List<String> = emptyList(),
-        shouldContinue: () -> Boolean,
-        diagnosticVoiceTaskId: Long? = null
+        diagnosticVoiceTaskId: Long? = null,
+        shouldContinue: () -> Boolean
     ): AgentOrchestrator.Outcome {
         val outcome = orchestrator.run(
             session = session,

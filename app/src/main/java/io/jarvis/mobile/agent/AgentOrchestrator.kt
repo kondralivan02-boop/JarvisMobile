@@ -45,8 +45,8 @@ class AgentOrchestrator(
         attachmentName: String? = null,
         attachmentText: String? = null,
         attachmentImageDataUrls: List<String> = emptyList(),
-        shouldContinue: () -> Boolean = { true },
-        diagnosticVoiceTaskId: Long? = null
+        diagnosticVoiceTaskId: Long? = null,
+        shouldContinue: () -> Boolean = { true }
     ): Outcome {
         val commandIntent = IntentClassifier.classify(userText)
         if (commandIntent.ambiguousCapture) {
