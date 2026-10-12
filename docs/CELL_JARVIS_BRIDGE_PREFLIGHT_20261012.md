@@ -105,3 +105,43 @@ Unresolved blocker / change request: verified Android SDK + actual Gradle/Codex 
 ```
 
 Keep all protected source, installed owner-bound APK, main, safety, wake/STT and the other agent's research branches unchanged.
+
+
+## Addendum: CELL-05.8 confirmed-cloud path and script update (2026-10-12)
+
+The Cell agent published `research/cell-05-8-confirmed-cloud-receipts-20261012`
+at exact HEAD `3cb798acbe8bfa9f4424692a3a0b200f52ba4199` (5 commits ahead
+of CELL-05.7 `c49876478d6cf30e4c9aebe56291b2e49472e7cc`;
+all changes remain under `cell-research/`). This supersedes the earlier
+CELL-05.7 *source choice for future compilation*, not previous proof.
+
+**Inspected GitHub code, not tested here:**
+
+- `AcceptedReceiptBridge.recordConfirmedCloudLocalResult()` calls native
+  `TaskEvidenceLedger.localResult` once, requires `Route.CLOUD`,
+  `WAITING_CONFIRMATION` and `hadConfirmation` before emitting an optional
+  historical event. A mismatched/late/terminal receipt is not published.
+- `LabEvidenceReceiptPort.recordConfirmedCloudLocalResult()` delegates
+  straight to the native ledger when OFF, and uses the new bridge when ON.
+  This is a distinct path from normal `recordLocal` and
+  `recordCloudAction`; it preserves Jarvis's cloud follow-up status.
+- New `ConfirmedCloudFollowUpJvmTest.kt` contains 13 explicit JVM
+  scenarios for success, repeats, mismatches, cancellation, OFF, failures
+  and a 48-iteration cancel/record race.
+- `test_host.sh` now includes that regression suite.
+- These research files remain outside the Android `app/` source sets;
+  user-facing behavior and prior owner-bound APK are unchanged.
+
+**Compilation script updated:** `scripts/preflight_cell_android_compile.sh`
+now pins `CELL_SOURCE=3cb798acbe8bfa9f4424692a3a0b200f52ba4199`
+and checks that the new bridge, port and JVM test exist before attempting
+Android compile. It stages research sources **only in a temporary detached
+worktree**, and does **not** connect any action/voice call site.
+
+**Current task for Codex:** execute this updated script in an authorized
+Android SDK/Gradle checkout. Compile-only first. Do not assume the new
+CELL-05.8 tests passed because their source exists, and do not introduce
+a `MemorySettingsPort` or enable the history flag yet.
+
+**Execution status of updated script in this chat:** NOT RUN with a real
+Android SDK or on device. AndroidKeystore: NOT RUN. APK: NOT BUILT.
