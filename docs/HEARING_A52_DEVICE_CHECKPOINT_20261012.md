@@ -38,9 +38,12 @@ contact OpenAI; system STT fallback can independently use network.
 
 ## Verification and limitations
 
-- Independent Kotlin host execution: 30 route/wake assertions PASS using
-  locally reconstructed source definitions matching the examined routing
-  logic. This is not a full repository checkout or Android build.
+- Independent Kotlin host execution: 30/30 route/wake assertions PASS.
+  All four compiled source/test files were restored from GitHub and their
+  exact Git blob SHA-1 IDs checked against the branch before executing kotlinc.
+  This is not a full repository checkout or Android build.
+- Five OpenAI stream failure JVM cases PASS with two source/test files whose
+  Git blob IDs also match the repository.
 - GitHub static wiring review: 13/13 required source checks PASS.
 - Prior Work-claimed APK build/tests apply ONLY to 2731cb8, not this branch.
 - This branch has NOT been built into an APK, signed, installed or tested on
