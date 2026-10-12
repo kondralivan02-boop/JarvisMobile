@@ -127,3 +127,75 @@ A pre-build review found two concrete problems:
 No extra app, button, permission or persistent speech storage is introduced.
 The changes are code-reviewed and the regression test is authored; they are
 **not** claims of Android compilation, JVM test execution or device verification.
+
+
+## Field acceptance: fully functional owner-bound JarvisLab (2026-10-12)
+
+The previously built, owner-bound diagnostic APK corresponds to code commit
+`17cb4de5a8d0222a04354c9ce8a3e75575864f6d` (`io.jarvis.mobile.lab`).
+The separate build agent reported an actual Gradle `BUILD SUCCESSFUL`,
+targeted JVM/validator PASS, `lintLab` 0 errors / 9 warnings, one verified
+v2 signing identity consistent with the previously installed lab, and this
+APK checksum:
+
+`f7648afa5dfe73b3230ca21e13e03023035438a8b866372793797ae36e9f49df`
+
+APK name in that agent's cloud workspace:
+`JarvisLab-embedded-owner-17cb4de.apk`. The workspace path is not a
+public URL or evidence that the file is currently available here.
+**No Samsung runtime test of this exact APK has been reported.**
+
+**Core acceptance invariant:** the assistant stays fully functional. Never
+substitute an enrollment-only/bootstrap diagnostic shell for the owner's
+regular Jarvis, and do not disable command processing merely to simplify
+testing. Keep existing OwnerGate and local confirmation policy, secrets,
+application ID and signing identity. No key rotation or re-enrollment as part
+of diagnostic acceptance.
+
+**One short real-device test (not an automated restriction):**
+
+1. Obtain the existing owner-bound APK artifact from its originating cloud
+   task and verify its SHA-256 before installing. Preserve the verified
+   `dc8d321` version for recovery; never silently overwrite the stable branch.
+2. On the Samsung A52 after any APK update, re-enable
+   `JarvisAccessibilityService`. Verify the new app reports
+   `security=LOCKED` and `OwnerGate=AUTHORIZED`; `LOCKED` means
+   owner-bound mode, **not** a disabled assistant.
+3. Test the *ordinary assistant first*, before any opt-in speech capture:
+   say "Джарвис, включи фонарик", then "Джарвис, выключи фонарик";
+   observe the actual torch state for both. Check a simple normal assistant
+   reply and compare a local voice command to the corresponding text command.
+4. Open the existing single `Диагностика` control, start the 120-second
+   optional recording, and repeat a **controlled** flashlight sequence such
+   as "Джарвис, два раза включи и выключи фонарик". Observe each real state
+   transition; do not infer repetitions from model text. Finish/copy the report
+   while the 180-second review window is valid.
+5. Check the correlated `taskId`, STT alternatives, LOCAL/CLOUD route,
+   planner round, flashlight on/off dispatch, typed action evidence, and
+   any `BUSY`, `AUTH_MISSING`, `OWNER_DENIED` or `ERROR_NO_MATCH(7)`
+   events. Remove personal phrases and identifiers before sharing a report.
+
+**Interpretation and unresolved design limitation:**
+
+- `VoiceTaskTrace` keeps only the last 48 process-local events and
+  `TaskEvidenceLedger` only the last 32 task snapshots; those are bounded
+  excerpts, not cumulative proof of all completed actions. The separate
+  speech success/error counters are persistent. A cloud
+  `MODEL_RETURNED/RETURNED_UNVERIFIED` task is **not** confirmed Android
+  execution, even when the explicit temporary trace shows individual typed
+  action outcomes.
+- Source inspection of `VoiceForegroundService.executeCommand` at
+  `17cb4de` confirms the local fast-path is matched before OpenAI session
+  retrieval **but still requires a saved OpenAI session and OwnerGate
+  authorization before dispatch**. Thus a missing session can prevent even a
+  local flashlight command; the diagnostic records `AUTH_MISSING`. This is
+  an existing execution-policy dependency, not a new diagnostic restriction.
+  It should be evaluated from device evidence before proposing an offline
+  owner-authorization design. Never solve it by bypassing OwnerGate or
+  embedding secret values.
+- A real phone test must verify that opt-in diagnostics do not interrupt
+  normal voice execution. If a failure is observed, keep the working
+  `dc8d321` installation recoverable and debug the observed event chain,
+  rather than disabling Jarvis features.
+- This documentation-only checkpoint does not modify APK code and
+  does **not** invalidate the previously built `17cb4de` artifact.
