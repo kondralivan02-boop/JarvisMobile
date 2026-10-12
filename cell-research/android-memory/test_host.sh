@@ -17,11 +17,15 @@ fi
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 kotlinc "$LAB/src/ExperienceJournal.kt" "$LAB/src/JarvisReceiptMapper.kt" \
+  "$LAB/src/AcceptedReceiptBridge.kt" "$LAB/src/BoundedExperienceWriter.kt" \
   "$KOTLIN_SRC/agent/Action.kt" "$KOTLIN_SRC/diagnostics/LocalActionEvidence.kt" \
   "$KOTLIN_SRC/diagnostics/VoiceTaskTrace.kt" \
   "$KOTLIN_SRC/agent/runtime/TaskEvidenceLedger.kt" \
   "$LAB/tests/ExperienceJournalJvmTest.kt" \
-  "$LAB/tests/LedgerAcceptanceJvmTest.kt" -include-runtime -d "$TMP/experience-tests.jar"
+  "$LAB/tests/LedgerAcceptanceJvmTest.kt" \
+  "$LAB/tests/AcceptedBridgeJvmTest.kt" -include-runtime -d "$TMP/experience-tests.jar"
 java -cp "$TMP/experience-tests.jar" io.jarvis.mobile.cellresearch.ExperienceJournalJvmTest
 
 java -cp "$TMP/experience-tests.jar" io.jarvis.mobile.cellresearch.LedgerAcceptanceJvmTest
+
+java -cp "$TMP/experience-tests.jar" io.jarvis.mobile.cellresearch.AcceptedBridgeJvmTest
