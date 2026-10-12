@@ -21,4 +21,9 @@ assert "VoiceTaskTrace.Event.CLOUD_DISABLED" in runtime
 assert "CLOUD_DISABLED" in trace
 assert 'putBoolean("local_only", enabled)' in main
 assert "Только локальные голосовые команды" in main
+assert "val labLocalOnly = BuildConfig.APPLICATION_ID.endsWith(\".lab\")" in main
+assert 'getBoolean("local_only", false)' in main
+on_create = main.split("override fun onCreate(", 1)[1].split("private fun offerConversationAfterUpdate", 1)[0]
+assert "it.subject.isNotBlank() && !labLocalOnly" in on_create
+assert "loadModels(it)" in on_create
 print("VOICE LOCAL-ONLY WIRING: PASS")
