@@ -47,6 +47,8 @@ variants or model hashes were changed by this audit.
   entire repository validator suite.
 - All 22 Python/Bash script paths invoked by `scripts/build_lab.sh` were
   checked against the actual repository tree and exist.
+- Exact `scripts/build_lab.sh` blob (55c92608) restored and passed
+  `bash -n` with no execution of the build.
 - Confirmed isolated audit branch is ahead of base with no behind commits.
 
 ## Confirmed remaining defects and limitations
