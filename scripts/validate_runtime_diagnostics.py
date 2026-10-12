@@ -67,14 +67,16 @@ require("AgentRuntime.plan(" in main and "AgentRuntime.executeLocal(" in main an
         "MainActivity must record per-command OpenAI request metrics")
 require("AgentRuntime.plan(" in voice and "AgentRuntime.executeLocal(" in voice and "OpenAiCommandMetrics.record" in runtime,
         "VoiceForegroundService must record per-command OpenAI request metrics")
-require("Self-test" in main or "SELF-TEST" in main, "UI must expose a Self-test control")
+require('button("Диагностика") { runSelfTest() }' in main, "UI must expose Russian diagnostics control")
+require('button("Self-test")' not in main and 'button("Полный отчёт")' not in main,
+        "Diagnostic UI must not contain duplicate buttons")
 self_test = main.partition("private fun runSelfTest()")[2].partition("private fun newConversation()")[0]
-require("Thread {" in self_test and "RuntimeDiagnostics(this).run()" in self_test,
+require("Thread {" in self_test and "RuntimeDiagnostics(this).runDetailed()" in self_test,
         "Self-test must run outside the UI thread")
 require("runOnUiThread" in self_test and "clipboard.setPrimaryClip" in self_test
-        and 'ClipData.newPlainText("Jarvis Self-test", report)' in self_test,
+        and 'ClipData.newPlainText("Диагностика Jarvis", report)' in self_test,
         "Self-test must copy the full report to Clipboard")
-require('append("SELF-TEST: готово, лог скопирован в буфер")' in self_test
+require('append("ДИАГНОСТИКА: расширенный отчёт скопирован в буфер")' in self_test
         and "append(report)" not in self_test,
         "Self-test UI must show only the completion message")
 

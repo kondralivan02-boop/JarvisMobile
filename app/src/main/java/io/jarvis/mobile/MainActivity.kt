@@ -221,8 +221,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         controls.addView(button("ChatGPT") { connectOpenAi() })
-        controls.addView(button("Self-test") { runSelfTest() })
-        controls.addView(button("Полный отчёт") { runDetailedSelfTest() })
+        controls.addView(button("Диагностика") { runSelfTest() })
         controls.addView(button("Копировать ошибку") { copyLastError() })
         controls.addView(button("Accessibility") {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -468,28 +467,12 @@ class MainActivity : Activity() {
 
     private fun runSelfTest() {
         Thread {
-            runCatching { RuntimeDiagnostics(this).run() }
-                .onSuccess { report ->
-                    runOnUiThread {
-                        val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-                        clipboard.setPrimaryClip(ClipData.newPlainText("Jarvis Self-test", report))
-                        append("SELF-TEST: готово, лог скопирован в буфер")
-                    }
-                }
-                .onFailure {
-                    runOnUiThread { append("SELF-TEST: ошибка диагностики") }
-                }
-        }.start()
-    }
-
-    private fun runDetailedSelfTest() {
-        Thread {
             runCatching { RuntimeDiagnostics(this).runDetailed() }
                 .onSuccess { report ->
                     runOnUiThread {
                         val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-                        clipboard.setPrimaryClip(ClipData.newPlainText("Jarvis Extended Diagnostic", report))
-                        append("ДИАГНОСТИКА: полный журнал скопирован в буфер")
+                        clipboard.setPrimaryClip(ClipData.newPlainText("Диагностика Jarvis", report))
+                        append("ДИАГНОСТИКА: расширенный отчёт скопирован в буфер")
                     }
                 }
                 .onFailure {

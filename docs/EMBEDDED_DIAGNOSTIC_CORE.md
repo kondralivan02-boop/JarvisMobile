@@ -5,7 +5,7 @@ Branch: `feature/embedded-blackbox-diagnostics-20261012`.
 
 ## Scope
 
-This change adds an **on-demand**, passive `Полный отчёт` control to the
+This change adds an **on-demand**, passive `Диагностика` control replacing the existing Self-Test button (not adding another button) to the
 existing JarvisMobile settings panel. It uses the same `RuntimeDiagnostics`,
 `VoiceTaskTrace`, and `TaskEvidenceLedger` as Self-Test.
 
@@ -45,6 +45,5 @@ Run these tests in the project's approved Codex environment:
 - Applicable Gradle compilation/lint before claiming an APK is buildable.
 
 Real phone checks after a signed owner-bound lab build: confirm
-`JarvisAccessibilityService` is enabled, open Settings -> `Полный отчёт`,
-inspect the copied output and verify that the original Self-Test works
-unchanged. Do not replace the verified `dc8d321` APK without those checks.
+`JarvisAccessibilityService` is enabled, open Settings -> `Диагностика`,
+inspect the copied output and verify that all original passive Self-Test checks remain included. Do not replace the verified `dc8d321` APK without those checks.
