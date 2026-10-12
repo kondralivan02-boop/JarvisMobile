@@ -74,7 +74,7 @@ require(
     "Automatic typing by view ID must reject password fields",
 )
 require(
-    "engine.confirmationText(" in orchestrator
+    "engine.confirmationRequest(" in orchestrator
     and "action = action" in orchestrator,
     "AgentOrchestrator must use engine-level confirmation policy",
 )
@@ -84,7 +84,7 @@ require(
     "Photo intent must be interpreted from the original user request",
 )
 require(
-    'if (isCameraCaptureTarget(label)) {\n            return "Подтвердить съёмку фотографии"' in policy
+    'if (isCameraCaptureTarget(label)) {\n            return PHOTO_CONFIRMATION_TEXT' in policy
     and "return if (cameraCaptureAuthorized)" not in policy,
     "Original photo intent cannot replace separate user shutter confirmation",
 )
