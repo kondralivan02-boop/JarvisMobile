@@ -68,6 +68,11 @@ require("AgentRuntime.plan(" in main and "AgentRuntime.executeLocal(" in main an
 require("AgentRuntime.plan(" in voice and "AgentRuntime.executeLocal(" in voice and "OpenAiCommandMetrics.record" in runtime,
         "VoiceForegroundService must record per-command OpenAI request metrics")
 require('button("Диагностика") { showDiagnosticMenu() }' in main, "UI must expose Russian diagnostics control")
+require("VoiceDiagnosticSession.hasReport()" in main, "Completed bounded speech captures must be exportable after two minutes")
+require("diagnosticVoiceTaskId = traceId" in voice, "Voice planner diagnostics must carry their originating task ID")
+orchestrator = read("app/src/main/java/io/jarvis/mobile/agent/AgentOrchestrator.kt")
+require("if (diagnosticVoiceTaskId != null) VoiceDiagnosticSession.recordStage(" in orchestrator,
+        "Text-chat planner must not create misleading voice diagnostic entries")
 require('button("Self-test")' not in main and 'button("Полный отчёт")' not in main,
         "Diagnostic UI must not contain duplicate buttons")
 self_test = main.partition("private fun runSelfTest(privateSpeechTrace: String = \"\")")[2].partition("private fun newConversation()")[0]

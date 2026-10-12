@@ -18,9 +18,11 @@ object VoiceDiagnosticSession {
     private const val MAX_LINES = 48
     private const val MAX_TEXT_CHARS = 140
     private const val TIMEOUT_MS = 120_000L
+    private const val REVIEW_WINDOW_MS = 180_000L
     private val lines = ArrayDeque<String>(MAX_LINES)
     private var active = false
     private var deadlineMs = 0L
+    private var discardAfterMs = 0L
     private var sequence = 0
     private var startedMs = 0L
 
@@ -31,6 +33,7 @@ object VoiceDiagnosticSession {
         sequence = 0
         startedMs = now()
         deadlineMs = startedMs + TIMEOUT_MS
+        discardAfterMs = deadlineMs + REVIEW_WINDOW_MS
         append("START ttl_ms=$TIMEOUT_MS privacy=explicit_opt_in")
     }
 
@@ -40,10 +43,18 @@ object VoiceDiagnosticSession {
         return active
     }
 
+    /** True after recording stops, until collected/cancelled or short retention expires. */
+    @Synchronized
+    fun hasReport(): Boolean {
+        expire()
+        return lines.isNotEmpty()
+    }
+
     @Synchronized
     fun cancel() {
         active = false
         deadlineMs = 0L
+        discardAfterMs = 0L
         lines.clear()
     }
 
@@ -86,7 +97,7 @@ object VoiceDiagnosticSession {
             appendLine("=== ВРЕМЕННАЯ ДИАГНОСТИКА РЕЧИ (ПО ЗАПРОСУ) ===")
             appendLine("Источник: только память процесса; аудио не сохранялось.")
             appendLine("ВНИМАНИЕ: далее могут быть личные произнесённые слова; не публикуйте отчёт без проверки.")
-            if (snapshot.isEmpty()) appendLine("Записей нет или двухминутное окно завершилось.")
+            if (snapshot.isEmpty()) appendLine("Записей нет; срок хранения завершился или запись отменена.")
             else snapshot.forEach { appendLine(it) }
         }
     }
@@ -99,7 +110,25 @@ object VoiceDiagnosticSession {
     }
 
     private fun expire() {
-        if (active && now() >= deadlineMs) cancel()
+        val instant = now()
+        if (discardAfterMs > 0L && instant >= discardAfterMs) {
+            cancel()
+        } else if (active && instant >= deadlineMs) {
+            active = false
+            append("CAPTURE_STOPPED reason=two_minute_limit; report_available_for_ms=$REVIEW_WINDOW_MS")
+        }
+    }
+
+    /** Test-only deterministic clock transition; no production caller. */
+    @Synchronized
+    internal fun expireCaptureForTest() {
+        if (active) deadlineMs = now() - 1L
+    }
+
+    /** Test-only end of report retention. */
+    @Synchronized
+    internal fun expireReportForTest() {
+        if (discardAfterMs > 0L) discardAfterMs = now() - 1L
     }
 
     private fun clean(value: String): String =

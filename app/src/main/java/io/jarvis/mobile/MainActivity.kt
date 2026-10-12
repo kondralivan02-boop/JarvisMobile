@@ -468,9 +468,11 @@ class MainActivity : Activity() {
 
     private fun showDiagnosticMenu() {
         val recording = VoiceDiagnosticSession.isActive()
-        val choices = if (recording) {
+        val hasCapture = VoiceDiagnosticSession.hasReport()
+        val choices = if (hasCapture) {
             arrayOf(
-                "Завершить запись речи и скопировать отчёт",
+                if (recording) "Завершить запись речи и скопировать отчёт"
+                else "Скопировать завершённую запись и отчёт",
                 "Скопировать отчёт без речевых фраз",
                 "Отменить запись и удалить фразы"
             )
@@ -480,8 +482,12 @@ class MainActivity : Activity() {
                 "Начать запись распознанных фраз на 2 минуты"
             )
         }
-        val explanation = if (recording) {
-            "Диагностика речи включена. Для экспорта нажми первый пункт."
+        val explanation = if (hasCapture) {
+            if (recording) {
+                "Запись речи идёт. Можно завершить её и скопировать отчёт."
+            } else {
+                "Двухминутная запись остановлена. Отчёт доступен ограниченное время: скопируй его сейчас."
+            }
         } else {
             "Обычный отчёт не содержит личных фраз. Расширенную запись включай " +
                 "только для контролируемого теста: распознанные слова попадут " +
@@ -491,7 +497,7 @@ class MainActivity : Activity() {
             .setTitle("Диагностика Жарвиса")
             .setMessage(explanation)
             .setItems(choices) { _, option ->
-                if (recording) {
+                if (hasCapture) {
                     when (option) {
                         0 -> runSelfTest(VoiceDiagnosticSession.finishAndConsume())
                         1 -> runSelfTest()

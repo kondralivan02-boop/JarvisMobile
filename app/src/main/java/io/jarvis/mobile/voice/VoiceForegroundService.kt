@@ -710,7 +710,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                     model = model,
                     command = command,
                     allowAndroidActions = ownerGate.canExecuteAndroidActions(fresh),
-                    shouldContinue = commandIsActive
+                    shouldContinue = commandIsActive,
+                    diagnosticVoiceTaskId = traceId
                 )
 
                 if (!commandIsActive()) {

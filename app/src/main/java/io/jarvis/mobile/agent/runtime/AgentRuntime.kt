@@ -78,7 +78,8 @@ object AgentRuntime {
         attachmentName: String? = null,
         attachmentText: String? = null,
         attachmentImageDataUrls: List<String> = emptyList(),
-        shouldContinue: () -> Boolean
+        shouldContinue: () -> Boolean,
+        diagnosticVoiceTaskId: Long? = null
     ): AgentOrchestrator.Outcome {
         val outcome = orchestrator.run(
             session = session,
@@ -89,7 +90,8 @@ object AgentRuntime {
             attachmentName = attachmentName,
             attachmentText = attachmentText,
             attachmentImageDataUrls = attachmentImageDataUrls,
-            shouldContinue = shouldContinue
+            shouldContinue = shouldContinue,
+            diagnosticVoiceTaskId = diagnosticVoiceTaskId
         )
         if (shouldContinue()) {
             OpenAiCommandMetrics.record(

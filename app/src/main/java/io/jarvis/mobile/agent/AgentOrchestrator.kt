@@ -45,7 +45,8 @@ class AgentOrchestrator(
         attachmentName: String? = null,
         attachmentText: String? = null,
         attachmentImageDataUrls: List<String> = emptyList(),
-        shouldContinue: () -> Boolean = { true }
+        shouldContinue: () -> Boolean = { true },
+        diagnosticVoiceTaskId: Long? = null
     ): Outcome {
         val commandIntent = IntentClassifier.classify(userText)
         if (commandIntent.ambiguousCapture) {
@@ -71,9 +72,9 @@ class AgentOrchestrator(
         }
 
         for (round in 0 until MAX_PLANNER_ROUNDS) {
-            VoiceDiagnosticSession.recordStage(
+            if (diagnosticVoiceTaskId != null) VoiceDiagnosticSession.recordStage(
                 VoiceDiagnosticSession.Stage.PLANNER_ROUND,
-                "round=${round + 1} action_count=$executedActions"
+                "task=$diagnosticVoiceTaskId round=${round + 1} action_count=$executedActions"
             )
             if (!shouldContinue()) {
                 results += "CANCELLED: command lifecycle ended"
@@ -214,9 +215,9 @@ class AgentOrchestrator(
             val actions = root.optJSONArray("actions")
 
             if (actions == null || actions.length() == 0) {
-                VoiceDiagnosticSession.recordStage(
+                if (diagnosticVoiceTaskId != null) VoiceDiagnosticSession.recordStage(
                     VoiceDiagnosticSession.Stage.PLANNER_FINISHED,
-                    "action_count=$executedActions verification=not_inferred"
+                    "task=$diagnosticVoiceTaskId action_count=$executedActions verification=not_inferred"
                 )
                 val previousFailed =
                     previousResult
@@ -563,14 +564,14 @@ class AgentOrchestrator(
                 )
             }
 
-            VoiceDiagnosticSession.recordStage(
+            if (diagnosticVoiceTaskId != null) VoiceDiagnosticSession.recordStage(
                 VoiceDiagnosticSession.Stage.ACTION_DISPATCH,
-                "action=${action.javaClass.simpleName} number=${executedActions + 1}"
+                "task=$diagnosticVoiceTaskId action=${action.javaClass.simpleName} number=${executedActions + 1}"
             )
             val execution = executeConfirmed(action, allowAndroidActions = allowAndroidActions)
-            VoiceDiagnosticSession.recordStage(
+            if (diagnosticVoiceTaskId != null) VoiceDiagnosticSession.recordStage(
                 VoiceDiagnosticSession.Stage.ACTION_RESULT,
-                "action=${action.javaClass.simpleName} evidence=${LocalActionEvidence.classify(action, execution).name}"
+                "task=$diagnosticVoiceTaskId action=${action.javaClass.simpleName} evidence=${LocalActionEvidence.classify(action, execution).name}"
             )
             val resultText = execution.fold(
                 onSuccess = { it },

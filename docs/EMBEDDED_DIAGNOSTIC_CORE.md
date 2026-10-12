@@ -61,10 +61,14 @@ The temporary raw speech section is **never written** to the app's internal
 diagnostic files. It is appended only to the user-triggered clipboard export.
 Recordings of actual audio are not created. No transcript capture is active
 until the owner explicitly chooses it; bounded text remains only in the running
-process and is cleared when cancelled, exported or expired (checked on the next
-event/menu interaction). Avoid speaking passwords, payment details or other
+process; capture stops after two minutes, and the bounded report can be
+collected for another three minutes. Both windows are checked on the next
+event/menu interaction, without timers or background services. Cancelling,
+exporting, report-expiry or process death clears the report. Avoid speaking passwords, payment details or other
 sensitive information during the opt-in test. Inspect exports before sharing.
 
+Planner events are limited to the **voice** command identified by task ID.
+Text-chat planning events are not mixed into the voice journal.
 The planner trace includes round number, action *type*, and the existing typed
 `LocalActionEvidence` classification. It deliberately excludes model replies,
 action arguments, contact names, exception messages and screenshots.

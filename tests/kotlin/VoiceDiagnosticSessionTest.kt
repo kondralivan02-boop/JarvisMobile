@@ -28,7 +28,28 @@ fun main() {
     check(report.contains("route=LOCAL"))
     check(report.contains("STATE_CONFIRMED"))
     check(!VoiceDiagnosticSession.isActive())
+    check(!VoiceDiagnosticSession.hasReport())
     check(!VoiceDiagnosticSession.finishAndConsume().contains("Джарвис"))
+
+    VoiceDiagnosticSession.begin()
+    VoiceDiagnosticSession.recordSpeech(
+        VoiceDiagnosticSession.Source.FOREGROUND,
+        listOf("проверка после двух минут"), null, false
+    )
+    VoiceDiagnosticSession.expireCaptureForTest()
+    check(!VoiceDiagnosticSession.isActive())
+    check(VoiceDiagnosticSession.hasReport())
+    val lateReport = VoiceDiagnosticSession.finishAndConsume()
+    check(lateReport.contains("проверка после двух минут"))
+    check(lateReport.contains("CAPTURE_STOPPED"))
+    VoiceDiagnosticSession.begin()
+    VoiceDiagnosticSession.recordSpeech(
+        VoiceDiagnosticSession.Source.FOREGROUND,
+        listOf("не должно оставаться после срока"), null, false
+    )
+    VoiceDiagnosticSession.expireReportForTest()
+    check(!VoiceDiagnosticSession.hasReport())
+    check(!VoiceDiagnosticSession.finishAndConsume().contains("не должно оставаться после срока"))
 
     VoiceDiagnosticSession.begin()
     repeat(100) {
@@ -45,5 +66,5 @@ fun main() {
     )
     VoiceDiagnosticSession.cancel()
     check(!VoiceDiagnosticSession.finishAndConsume().contains("PRIVATE EXAMPLE"))
-    println("VoiceDiagnosticSessionTest PASS: explicit opt-in, text alternatives, metadata, bounds, consume, cancel")
+    println("VoiceDiagnosticSessionTest PASS: opt-in, alternatives, bounds, capture expiry, retention expiry, consume, cancel")
 }
