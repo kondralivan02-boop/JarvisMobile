@@ -9,6 +9,9 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 kotlinc "$LAB/src/ExperienceJournal.kt" \
         "$LAB/tests/JournalMultiInstanceRaceJvmTest.kt" \
+        "$LAB/tests/OrphanTmpEraseJvmTest.kt" \
         -include-runtime -d "$TMP/cell-journal-race.jar"
 java -cp "$TMP/cell-journal-race.jar" \
      io.jarvis.mobile.cellresearch.JournalMultiInstanceRaceJvmTest
+java -cp "$TMP/cell-journal-race.jar" \
+     io.jarvis.mobile.cellresearch.OrphanTmpEraseJvmTest
