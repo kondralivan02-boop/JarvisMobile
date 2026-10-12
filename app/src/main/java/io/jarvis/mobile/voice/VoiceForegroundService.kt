@@ -708,7 +708,19 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                     return@Thread
                 }
 
-                VoiceTaskTrace.note(traceId, VoiceTaskTrace.Event.MODEL_RETURNED, VoiceTaskTrace.Evidence.RETURNED_UNVERIFIED)
+                val cloudEvidence =
+                    if (outcome.pendingConfirmation != null) {
+                        VoiceTaskTrace.Evidence.RETURNED_UNVERIFIED
+                    } else {
+                        TaskEvidenceLedger.classifyCloudReceipts(
+                            outcome.actionReceipts
+                        )
+                    }
+                VoiceTaskTrace.note(
+                    traceId,
+                    VoiceTaskTrace.Event.MODEL_RETURNED,
+                    cloudEvidence
+                )
                 ConfirmationTicketGate.discard(pendingConfirmationTicket)
                 pendingConfirmationTicket = outcome.pendingConfirmation
                     ?.let { ConfirmationTicketGate.issue(it, cancellationEpoch, outcome.confirmationText) }
@@ -722,7 +734,10 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                     pendingTaskId = traceId
                     VoiceTaskTrace.note(traceId, VoiceTaskTrace.Event.CONFIRMATION_REQUIRED)
                 } else {
-                    TaskEvidenceLedger.modelReturned(traceId)
+                    TaskEvidenceLedger.cloudResult(
+                        traceId,
+                        outcome.actionReceipts
+                    )
                 }
 
                 val confirmation = outcome.confirmationText
