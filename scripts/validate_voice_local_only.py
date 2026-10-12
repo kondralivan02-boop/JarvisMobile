@@ -15,8 +15,17 @@ startup = voice.split("override fun onCreate()", 1)[1].split("override fun onSta
 assert "if (!isVoiceLocalOnly()) loadModelIfPossible()" in startup
 assert 'BuildConfig.APPLICATION_ID.endsWith(".lab")' in voice
 assert 'getBoolean("local_only", false)' in voice
-assert runtime.index("if (localMatch == null && isVoiceLocalOnly())") < runtime.index("auth.existingSession()")
-assert runtime.index("if (localMatch == null && isVoiceLocalOnly())") < runtime.index("AgentRuntime.plan(")
+assert "val cloudDisabled = localMatch == null && isVoiceLocalOnly()" in runtime
+blocked = 'if (cloudDisabled) {\n            VoiceTaskTrace.note(traceId, VoiceTaskTrace.Event.CLOUD_DISABLED'
+assert blocked in runtime
+assert runtime.index(blocked) < runtime.index("auth.existingSession()")
+assert runtime.index(blocked) < runtime.index("AgentRuntime.plan(")
+routing = runtime.split("val cloudDisabled =", 1)[1].split("// Reject unknown phrases", 1)[0]
+assert "VoiceDiagnosticSession.Stage.CLOUD_DISABLED" in routing
+assert "VoiceDiagnosticSession.recordRoute(traceId, command, localMatch != null)" in routing
+assert routing.index("} else {") < routing.index("VoiceTaskTrace.Event.ROUTE_CLOUD")
+assert "TaskEvidenceLedger.Route.CLOUD" in routing
+assert "CLOUD_DISABLED" in read("app/src/main/java/io/jarvis/mobile/diagnostics/VoiceDiagnosticSession.kt")
 assert "TaskEvidenceLedger.blocked(traceId)" in runtime
 assert "VoiceTaskTrace.Event.CLOUD_DISABLED" in runtime
 assert "CLOUD_DISABLED" in trace
