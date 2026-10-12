@@ -89,3 +89,23 @@ Other Android action parameters remain excluded. The evidence is still
 recognizes the Android torch confirmation string. The report must not
 claim that a requested number of cycles was completed merely because
 the model returned text.
+
+
+## Stage 4: repeated wake address during the open command window
+
+Confirmed baseline bug: in the 10-second follow-up window the foreground
+service previously sent the whole `raw.trim()` to the exact local router.
+Consequently `Джарвис, выключи фонарик` was routed to CLOUD instead of
+matching the local torch-off command. The new pure helper
+`VoiceWakePhrase.commandWithinWakeWindow` strips a *valid leading wake*
+only in this window. A wake-only repetition refreshes the same 10-second
+window without executing an empty command; a phrase without wake is still
+accepted only while the window is valid. After expiry the normal wake
+requirement is unchanged.
+
+The existing `VoiceWakePhraseTest.kt` now covers the three flashlight
+utterances, the repeated wake-only case, follow-up without a wake, and
+ordinary wake-required behavior after expiry. These are **authored test
+cases, not executed PASS results** until run in the approved cloud Codex
+environment. No speech recognizer, owner gate, permission, confirmation
+policy, or installed APK was changed.

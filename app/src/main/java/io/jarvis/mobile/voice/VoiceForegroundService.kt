@@ -396,7 +396,16 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             if (stillValid && raw.isNotBlank()) {
                 VoiceDiagnosticSession.recordStage(VoiceDiagnosticSession.Stage.WAKE_WINDOW)
                 VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.WAKE_WINDOW)
-                executeCommand(raw.trim())
+                val followUp = VoiceWakePhrase.commandWithinWakeWindow(raw)
+                if (followUp.isBlank()) {
+                    // Repeated "Джарвис" must never become an empty cloud task.
+                    VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.WAKE_ONLY)
+                    awaitingCommand = true
+                    commandDeadlineMs = SystemClock.elapsedRealtime() + COMMAND_WINDOW_MS
+                    speak("Слушаю")
+                    return
+                }
+                executeCommand(followUp)
                 return
             }
         }

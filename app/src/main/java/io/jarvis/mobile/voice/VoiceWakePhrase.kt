@@ -14,6 +14,14 @@ object VoiceWakePhrase {
         RegexOption.IGNORE_CASE
     )
 
+    /**
+     * The wake word is optional only while a previously opened follow-up window
+     * is still valid. Repeated direct address must be removed before exact local
+     * routing; a second wake-only utterance returns an empty command.
+     */
+    fun commandWithinWakeWindow(raw: String): String =
+        commandAfterWake(raw) ?: raw.trim()
+
     fun commandAfterWake(raw: String): String? {
         val text = raw.trim()
         val prefix = invocation.find(text) ?: return null

@@ -46,7 +46,25 @@ fun main() {
             "Invalid wake incorrectly accepted: $utterance"
         }
     }
-    println("VOICE WAKE JVM: PASS; valid=${accepted.size}; invalid=${rejected.size}")
+    // Regression for the real foreground awaitingCommand branch.
+    val followUpWindow = mapOf(
+        "Джарвис, выключи фонарик" to "выключи фонарик",
+        "Джарвис, погаси фонарик" to "погаси фонарик",
+        "Джарвис, два раза включи и выключи фонарик" to "два раза включи и выключи фонарик",
+        "Джарвис" to "",
+        "Эй, Джарвис!" to "",
+        "выключи фонарик" to "выключи фонарик",
+        "погаси фонарик" to "погаси фонарик",
+        "вернись на главный экран" to "вернись на главный экран"
+    )
+    followUpWindow.forEach { (utterance, expected) ->
+        check(VoiceWakePhrase.commandWithinWakeWindow(utterance) == expected) {
+            "Wake window must strip only valid direct address: $utterance"
+        }
+    }
+    // After expiry VoiceForegroundService must instead require a fresh wake.
+    check(VoiceWakePhrase.commandAfterWake("выключи фонарик") == null)
+    println("VOICE WAKE JVM: PASS; valid=${accepted.size}; invalid=${rejected.size}; window=${followUpWindow.size}")
     // Regression: "Jarvis, cancel" must cancel, not become a new cloud/local command.
     val stopAccepted = listOf(
         "Джарвис, отмена",
