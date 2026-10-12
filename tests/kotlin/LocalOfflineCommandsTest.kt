@@ -39,7 +39,7 @@ fun main() {
         check(LocalCommandRouter.match(phrase) == null) { "Unsafe local route: $phrase" }
         passed++
     }
-    val afterWake = VoiceWakePhrase.commandAfterWake("Джарвис, открой настройки подключения")
+    val afterWake = checkNotNull(VoiceWakePhrase.commandAfterWake("Джарвис, открой настройки подключения"))
     check(afterWake == "открой настройки подключения")
     check(LocalCommandRouter.match(afterWake)?.action == Action.InternetSettings)
     passed++
