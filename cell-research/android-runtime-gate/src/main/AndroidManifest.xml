@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Empty instrumentation host: no Activity/service, permissions or Jarvis hooks. -->
+    <application android:allowBackup="false" android:label="CELL runtime test host" />
+</manifest>
