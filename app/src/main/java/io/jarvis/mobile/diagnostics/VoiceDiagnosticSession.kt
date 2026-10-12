@@ -1,6 +1,9 @@
 package io.jarvis.mobile.diagnostics
 
 import java.util.ArrayDeque
+import java.util.concurrent.ScheduledThreadPoolExecutor
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
 
 /**
  * Explicit, short-lived voice investigation. No audio recording and no disk
@@ -25,9 +28,42 @@ object VoiceDiagnosticSession {
     private var discardAfterMs = 0L
     private var sequence = 0
     private var startedMs = 0L
+    private var reviewWindowMs = REVIEW_WINDOW_MS
+    private var generation = 0L
+    private var timer: ScheduledFuture<*>? = null
+    private val scheduler = ScheduledThreadPoolExecutor(1) { task ->
+        Thread(task, "voice-diagnostic-expiry").apply { isDaemon = true }
+    }.apply { removeOnCancelPolicy = true }
+
+    // Independent of STT/UI traffic; no disk, clipboard or assistant actions.
+    private fun scheduleExpiry() {
+        timer?.cancel(false)
+        if (discardAfterMs == 0L) return
+        val expectedGeneration = generation
+        val target = if (active) deadlineMs else discardAfterMs
+        timer = scheduler.schedule({
+            synchronized(this) {
+                if (generation == expectedGeneration) {
+                    expire()
+                    scheduleExpiry()
+                }
+            }
+        }, (target - now()).coerceAtLeast(1L), TimeUnit.MILLISECONDS)
+    }
+
+    @Synchronized
+    internal fun beginForTest(captureMs: Long, retentionMs: Long) {
+        begin()
+        reviewWindowMs = retentionMs
+        deadlineMs = now() + captureMs
+        discardAfterMs = deadlineMs + retentionMs
+        scheduleExpiry()
+    }
 
     @Synchronized
     fun begin() {
+        generation += 1
+        reviewWindowMs = REVIEW_WINDOW_MS
         lines.clear()
         active = true
         sequence = 0
@@ -35,6 +71,7 @@ object VoiceDiagnosticSession {
         deadlineMs = startedMs + TIMEOUT_MS
         discardAfterMs = deadlineMs + REVIEW_WINDOW_MS
         append("START ttl_ms=$TIMEOUT_MS privacy=explicit_opt_in")
+        scheduleExpiry()
     }
 
     @Synchronized
@@ -52,6 +89,9 @@ object VoiceDiagnosticSession {
 
     @Synchronized
     fun cancel() {
+        generation += 1
+        timer?.cancel(false)
+        timer = null
         active = false
         deadlineMs = 0L
         discardAfterMs = 0L
@@ -93,7 +133,8 @@ object VoiceDiagnosticSession {
         if (!active) return
         active = false
         append("CAPTURE_STOPPED reason=manual_export")
-        discardAfterMs = now() + REVIEW_WINDOW_MS
+        discardAfterMs = now() + reviewWindowMs
+        scheduleExpiry()
     }
 
     /** Idempotent non-consuming snapshot. Never writes speech to persistent storage. */
