@@ -55,6 +55,21 @@ object ExperienceJournalJvmTest {
             check(!blob.contains("SET_FLASHLIGHT"))
             check(!blob.contains("STATE_CONFIRMED"))
         }
+        checkCase("provider-generated GCM IV differs for independent writes") {
+            val (first, firstPath) = fixture()
+            val (second, secondPath) = fixture()
+            // Same plaintext event and key, independently initialized ciphers.
+            check(first.append(event(103)))
+            check(second.append(event(103)))
+            val prefixBytes = "CEL5-V1".toByteArray(Charsets.US_ASCII).size
+            val firstBytes = Files.readAllBytes(firstPath)
+            val secondBytes = Files.readAllBytes(secondPath)
+            val firstIv = firstBytes.copyOfRange(prefixBytes, prefixBytes + 12)
+            val secondIv = secondBytes.copyOfRange(prefixBytes, prefixBytes + 12)
+            check(!firstIv.contentEquals(secondIv))
+            val reopened = ExperienceJournal(AtomicPrivateFileJournal(secondPath), key, {true}, {NOW})
+            check(reopened.historicalSnapshot().single().eventId == event(103).eventId)
+        }
         checkCase("tampered ciphertext fails closed") {
             val (journal,path)=fixture()
             check(journal.append(event(4)))
