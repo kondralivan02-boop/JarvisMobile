@@ -16,6 +16,8 @@ assert "if (!isVoiceLocalOnly()) loadModelIfPossible()" in startup
 assert 'BuildConfig.APPLICATION_ID.endsWith(".lab")' in voice
 assert 'getBoolean("local_only", false)' in voice
 assert runtime.index("if (localMatch == null && isVoiceLocalOnly())") < runtime.index("auth.existingSession()")
+assert runtime.index("if (localMatch == null && isVoiceLocalOnly())") < runtime.index("VoiceDiagnosticSession.recordRoute(")
+assert runtime.index("if (localMatch == null && isVoiceLocalOnly())") < runtime.index("VoiceTaskTrace.Event.ROUTE_CLOUD")
 assert runtime.index("if (localMatch == null && isVoiceLocalOnly())") < runtime.index("AgentRuntime.plan(")
 assert "TaskEvidenceLedger.blocked(traceId)" in runtime
 assert "VoiceTaskTrace.Event.CLOUD_DISABLED" in runtime
