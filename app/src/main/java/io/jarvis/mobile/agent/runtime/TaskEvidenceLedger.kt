@@ -70,6 +70,47 @@ object TaskEvidenceLedger {
         )
     }
 
+    /**
+     * Aggregate only typed receipts produced by AgentOrchestrator for actions it
+     * actually attempted. Model prose and legacy Outcome.results strings are not
+     * accepted as completion evidence.
+     */
+    @Synchronized
+    fun cloudResult(
+        id: Long,
+        receipts: List<ActionReceipt>
+    ): VoiceTaskTrace.Evidence {
+        val evidence = classifyCloudReceipts(receipts)
+        mutate(id) { current ->
+            if (terminal(current.status)) current else current.copy(
+                status = statusFor(evidence),
+                evidence = evidence
+            )
+        }
+        return tasks[id]?.evidence ?: evidence
+    }
+
+    internal fun classifyCloudReceipts(
+        receipts: List<ActionReceipt>
+    ): VoiceTaskTrace.Evidence {
+        if (receipts.isEmpty()) {
+            return VoiceTaskTrace.Evidence.RETURNED_UNVERIFIED
+        }
+        val evidence = receipts.map { it.evidence }
+        return when {
+            VoiceTaskTrace.Evidence.CANCELLED in evidence ->
+                VoiceTaskTrace.Evidence.CANCELLED
+            VoiceTaskTrace.Evidence.BLOCKED in evidence ->
+                VoiceTaskTrace.Evidence.BLOCKED
+            VoiceTaskTrace.Evidence.FAILED in evidence ->
+                VoiceTaskTrace.Evidence.FAILED
+            evidence.all { it == VoiceTaskTrace.Evidence.STATE_CONFIRMED } ->
+                VoiceTaskTrace.Evidence.STATE_CONFIRMED
+            else ->
+                VoiceTaskTrace.Evidence.RETURNED_UNVERIFIED
+        }
+    }
+
     @Synchronized
     fun blocked(id: Long) = conclude(id, Status.BLOCKED, VoiceTaskTrace.Evidence.BLOCKED)
 
