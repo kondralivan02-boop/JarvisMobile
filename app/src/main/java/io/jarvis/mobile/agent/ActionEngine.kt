@@ -33,10 +33,16 @@ class ActionEngine(private val context: Context) {
 
     private val contactResolver by lazy { ContactResolver(context) }
 
-    fun execute(action: Action, cameraCaptureConfirmed: Boolean = false): Result<String> = runCatching {
+    fun execute(
+        action: Action,
+        cameraCaptureConfirmed: Boolean = false,
+        approvedConfirmationText: String? = null
+    ): Result<String> = runCatching {
         // Observe again at dispatch time: the UI may have changed since planning.
-        if (!ActionSafetyPolicy.canDispatch(action, actionTargetDescriptor(action), cameraCaptureConfirmed)) {
-            throw SecurityException("Camera shutter requires separate confirmation")
+        if (!ActionSafetyPolicy.canDispatch(
+                action, actionTargetDescriptor(action), cameraCaptureConfirmed, approvedConfirmationText
+            )) {
+            throw SecurityException("Android target changed or requires a new confirmation")
         }
         when (action) {
             is Action.OpenApp -> openApp(action.appName)
@@ -69,7 +75,7 @@ class ActionEngine(private val context: Context) {
             Action.BluetoothSettings -> openSystemSettings(Settings.ACTION_BLUETOOTH_SETTINGS, "Bluetooth settings")
             Action.DisplaySettings -> openSystemSettings(Settings.ACTION_DISPLAY_SETTINGS, "Display settings")
             Action.SoundSettings -> openSystemSettings(Settings.ACTION_SOUND_SETTINGS, "Sound settings")
-            is Action.Tap -> tapWithContext(action, cameraCaptureConfirmed)
+            is Action.Tap -> tapWithContext(action, cameraCaptureConfirmed, approvedConfirmationText)
             is Action.Swipe -> requireService().swipe(
                 action.fromX,
                 action.fromY,
@@ -77,8 +83,8 @@ class ActionEngine(private val context: Context) {
                 action.toY,
                 action.durationMs
             ).requireSuccess("Swipe")
-            is Action.ClickText -> requireService().clickText(action.text, cameraCaptureConfirmed).requireSuccess("Click text")
-            is Action.ClickViewId -> requireService().clickViewId(action.viewId, cameraCaptureConfirmed).requireSuccess("Click view id")
+            is Action.ClickText -> requireService().clickText(action.text, cameraCaptureConfirmed, approvedConfirmationText).requireSuccess("Click text")
+            is Action.ClickViewId -> requireService().clickViewId(action.viewId, cameraCaptureConfirmed, approvedConfirmationText).requireSuccess("Click view id")
             is Action.TypeText -> requireService().typeText(action.text).requireSuccess("Type text")
             is Action.TypeViewId -> requireService().typeTextByViewId(action.viewId, action.text).requireSuccess("Type view id")
             Action.ScrollForward -> requireService().scrollForward().requireSuccess("Scroll forward")
@@ -200,7 +206,9 @@ class ActionEngine(private val context: Context) {
             else -> ""
         }
 
-    private fun tapWithContext(action: Action.Tap, cameraCaptureConfirmed: Boolean): String {
+    private fun tapWithContext(
+        action: Action.Tap, cameraCaptureConfirmed: Boolean, approvedConfirmationText: String?
+    ): String {
         val service = requireService()
         val target =
             service
@@ -210,7 +218,9 @@ class ActionEngine(private val context: Context) {
         // Re-evaluate the actual target immediately before issuing the gesture.
         // The screen may change between execute() preflight and this second
         // accessibility observation. Neither check makes Android UI atomic.
-        if (!ActionSafetyPolicy.canDispatchObservedTap(action, target, cameraCaptureConfirmed)) {
+        if (!ActionSafetyPolicy.canDispatchObservedTap(
+                action, target, cameraCaptureConfirmed, approvedConfirmationText
+            )) {
             throw SecurityException("Coordinate tap target is unknown or camera shutter requires confirmation")
         }
 

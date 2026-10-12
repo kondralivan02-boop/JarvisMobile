@@ -109,20 +109,26 @@ class JarvisAccessibilityService : AccessibilityService() {
         }
     }
 
-    fun clickText(text: String, cameraCaptureConfirmed: Boolean = false): Boolean {
+    fun clickText(
+        text: String, cameraCaptureConfirmed: Boolean = false,
+        approvedConfirmationText: String? = null
+    ): Boolean {
         val root = rootInActiveWindow ?: return false
         val target = root.findAccessibilityNodeInfosByText(text)
             .firstOrNull { it.isVisibleToUser }
             ?: return false
-        return clickNodeOrParent(target, Action.ClickText(text), cameraCaptureConfirmed)
+        return clickNodeOrParent(target, Action.ClickText(text), cameraCaptureConfirmed, approvedConfirmationText)
     }
 
-    fun clickViewId(viewId: String, cameraCaptureConfirmed: Boolean = false): Boolean {
+    fun clickViewId(
+        viewId: String, cameraCaptureConfirmed: Boolean = false,
+        approvedConfirmationText: String? = null
+    ): Boolean {
         val root = rootInActiveWindow ?: return false
         val target = root.findAccessibilityNodeInfosByViewId(viewId)
             .firstOrNull { it.isVisibleToUser }
             ?: return false
-        return clickNodeOrParent(target, Action.ClickViewId(viewId), cameraCaptureConfirmed)
+        return clickNodeOrParent(target, Action.ClickViewId(viewId), cameraCaptureConfirmed, approvedConfirmationText)
     }
 
     fun typeText(text: String): Boolean {
@@ -345,7 +351,8 @@ class JarvisAccessibilityService : AccessibilityService() {
     private fun clickNodeOrParent(
         node: AccessibilityNodeInfo?,
         action: Action,
-        cameraCaptureConfirmed: Boolean
+        cameraCaptureConfirmed: Boolean,
+        approvedConfirmationText: String?
     ): Boolean {
         // The node selected now may differ from the one observed by the planner.
         // Preserve child labels while checking each clickable ancestor.
@@ -354,9 +361,17 @@ class JarvisAccessibilityService : AccessibilityService() {
         repeat(8) {
             val candidate = current ?: return false
             if (candidate.isClickable) {
+                val originalTarget = when (action) {
+                    is Action.ClickText -> action.text + " | " + selectedDescription
+                    is Action.ClickViewId -> action.viewId + " | " + selectedDescription
+                    else -> selectedDescription
+                }
                 val actualTarget = selectedDescription + " | " + describeNodeChain(candidate)
-                if (!ActionSafetyPolicy.canDispatch(action, actualTarget, cameraCaptureConfirmed)) {
-                    throw SecurityException("Camera shutter requires separate confirmation")
+                if (!ActionSafetyPolicy.canDispatchObservedClick(
+                        action, originalTarget, actualTarget,
+                        cameraCaptureConfirmed, approvedConfirmationText
+                    )) {
+                    throw SecurityException("Clickable target changed or requires a new confirmation")
                 }
                 if (candidate.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
             }

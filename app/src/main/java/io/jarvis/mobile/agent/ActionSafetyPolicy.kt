@@ -9,8 +9,22 @@ object ActionSafetyPolicy {
      * observe a harmless button, then the active screen can change to a shutter.
      * Only a separately approved confirmation path can bypass this check.
      */
-    fun canDispatch(action: Action, currentTargetDescriptor: String, cameraCaptureConfirmed: Boolean = false): Boolean =
-        cameraCaptureConfirmed || !isCameraCaptureAction(action, currentTargetDescriptor)
+    fun canDispatch(
+        action: Action,
+        currentTargetDescriptor: String,
+        cameraCaptureConfirmed: Boolean = false,
+        approvedConfirmationText: String? = null
+    ): Boolean {
+        // Compare the warning actually approved with a fresh target observation.
+        // A photo-specific ticket cannot authorize an unrelated delete/payment click.
+        val required = confirmationText(action, currentTargetDescriptor) ?: return true
+        return if (required == PHOTO_CONFIRMATION_TEXT) {
+            cameraCaptureConfirmed &&
+                (approvedConfirmationText == null || approvedConfirmationText == PHOTO_CONFIRMATION_TEXT)
+        } else {
+            approvedConfirmationText != null && approvedConfirmationText == required
+        }
+    }
 
     /**
      * Coordinate gestures must fail closed when Accessibility cannot identify
@@ -20,9 +34,30 @@ object ActionSafetyPolicy {
     fun canDispatchObservedTap(
         action: Action.Tap,
         currentTargetDescriptor: String,
-        cameraCaptureConfirmed: Boolean = false
+        cameraCaptureConfirmed: Boolean = false,
+        approvedConfirmationText: String? = null
     ): Boolean = currentTargetDescriptor.isNotBlank() &&
-        canDispatch(action, currentTargetDescriptor, cameraCaptureConfirmed)
+        canDispatch(action, currentTargetDescriptor, cameraCaptureConfirmed, approvedConfirmationText)
+
+    /** Accessible click targets are described twice: before dispatch and at the
+     * clickable ancestor. Reject newly appeared destructive/camera labels. */
+    fun canDispatchObservedClick(
+        action: Action,
+        selectedTargetDescriptor: String,
+        actualTargetDescriptor: String,
+        cameraCaptureConfirmed: Boolean = false,
+        approvedConfirmationText: String? = null
+    ): Boolean {
+        if (!canDispatch(action, selectedTargetDescriptor, cameraCaptureConfirmed, approvedConfirmationText)) return false
+        if (!isCameraCaptureAction(action, selectedTargetDescriptor) &&
+            isCameraCaptureAction(action, actualTargetDescriptor)) return false
+        val approvedRiskParts = riskyParts(selectedTargetDescriptor)
+        return riskyParts(actualTargetDescriptor).all { it in approvedRiskParts }
+    }
+
+    private fun riskyParts(descriptor: String): Set<String> =
+        descriptor.split(" | ").map { it.lowercase(Locale.ROOT).replace('ё', 'е').trim() }
+            .filter { part -> RISKY_TERMS.any { part.contains(it) } }.toSet()
 
     fun confirmationText(
         action: Action,
@@ -97,7 +132,7 @@ object ActionSafetyPolicy {
         cameraCaptureAuthorized: Boolean
     ): String? {
         if (isCameraCaptureTarget(label)) {
-            return "Подтвердить съёмку фотографии"
+            return PHOTO_CONFIRMATION_TEXT
         }
         return riskyClickDescription(label)
     }
@@ -136,6 +171,8 @@ object ActionSafetyPolicy {
             label.take(180) +
             " (" + risky + ")"
     }
+
+    private const val PHOTO_CONFIRMATION_TEXT = "Подтвердить съёмку фотографии"
 
     private val RISKY_TERMS = listOf(
         "отправ",

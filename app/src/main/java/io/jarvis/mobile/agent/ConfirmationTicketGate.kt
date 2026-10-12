@@ -12,7 +12,8 @@ object ConfirmationTicketGate {
         val id: Long,
         val cancellationEpoch: Long,
         val issuedAtNanos: Long,
-        val cameraCaptureAuthorized: Boolean = false
+        val cameraCaptureAuthorized: Boolean = false,
+        val approvedConfirmationText: String? = null
     )
 
     private data class Pending(val ticket: Ticket, val action: Action)
@@ -33,7 +34,8 @@ object ConfirmationTicketGate {
         // Generic approvals never grant camera capture. A shutter-specific prompt
         // must be the one actually issued to the user.
         val photoApproved = confirmationText == "Подтвердить съёмку фотографии"
-        val ticket = Ticket(nextId, expectedEpoch, System.nanoTime(), photoApproved)
+        val ticket = Ticket(nextId, expectedEpoch, System.nanoTime(), photoApproved,
+            confirmationText?.takeIf { it.isNotBlank() })
         pending = Pending(ticket, action)
         return ticket
     }

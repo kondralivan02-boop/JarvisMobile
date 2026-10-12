@@ -25,7 +25,8 @@ class AgentOrchestrator(
     fun executeConfirmed(
         action: Action,
         allowAndroidActions: Boolean,
-        cameraCaptureConfirmed: Boolean = false
+        cameraCaptureConfirmed: Boolean = false,
+        approvedConfirmationText: String? = null
     ): Result<String> {
         if (!allowAndroidActions) {
             return Result.failure(
@@ -34,7 +35,7 @@ class AgentOrchestrator(
                 )
             )
         }
-        return engine.execute(action, cameraCaptureConfirmed)
+        return engine.execute(action, cameraCaptureConfirmed, approvedConfirmationText)
     }
 
     fun run(
