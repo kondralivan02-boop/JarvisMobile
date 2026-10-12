@@ -115,11 +115,13 @@ def capture(adb: str, serial: str | None, scenario: str, seconds: int,
     finally:
         try:
             adb_call(adb, device, ["shell", "rm", "-f", remote], timeout=12)
-        except (RuntimeError, subprocess.TimeoutExpired):
+        except (OSError, RuntimeError, subprocess.TimeoutExpired):
             print("Предупреждение: временная трасса могла остаться на телефоне: "
                   + remote, file=sys.stderr)
-        if partial.exists():
-            partial.unlink()
+        try:
+            if partial.exists(): partial.unlink()
+        except OSError:
+            print("Предупреждение: локальная временная трасса не удалена: " + str(partial), file=sys.stderr)
     metadata = {
         "scenario": scenario,
         "capture_duration_seconds_requested": seconds,

@@ -31,3 +31,13 @@
     python3 -m unittest discover -s tests -p test_perfetto_capture.py -v
 
 Источники: https://perfetto.dev/docs/data-sources/frametimeline и https://perfetto.dev/docs/learning-more/android и https://perfetto.dev/docs/reference/perfetto-cli .
+
+## Source verification (2026-10-12)
+
+Official upstream references inspected:
+- https://github.com/google/perfetto/blob/main/docs/data-sources/frametimeline.md — FrameTimeline requires Android12+.
+- https://github.com/google/perfetto/blob/main/protos/perfetto/config/ftrace/ftrace_config.proto — repeated-string ftrace_events, atrace_categories, atrace_apps.
+
+Android14 is within the documented version range. Kernel sched/power events and atrace category availability still depend on OEM/user-build permissions; this has not been checked on Samsung. Upstream documentation webpage returned HTTP403; its official GitHub markdown was read instead. No hidden APIs/root or automatic system repair are introduced. A trace file's size does not prove that FrameTimeline packets were emitted; inspect actual tracks before declaring capture verified.
+
+Cleanup failures are warnings and do not replace the original capture/export error. Remote cleanup and partial local cleanup are best-effort; errors name the residual path. Successful trace data is retained if writing JSON metadata fails. Offline tests use fake ADB only.

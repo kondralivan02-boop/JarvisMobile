@@ -46,6 +46,54 @@ class ConfigTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "--serial"):
                 mod.select_device("adb", None)
 
+    def test_devices_absent_and_offline(self):
+        for listing in ("List of devices attached\n", "List of devices attached\nA\toffline\n"):
+            with patch.object(mod,"adb_call",return_value=listing):
+                with self.assertRaises(RuntimeError): mod.select_device("adb",None)
+
+    def test_cleanup_failure_preserves_capture_error(self):
+        def fake(adb,serial,command,**kwargs):
+            if command[0]=="devices":return "List of devices attached\nA\tdevice\n"
+            if command[:3]==["shell","pm","path"]:return "package:/app/base.apk"
+            if command[:2]==["shell","perfetto"]:raise RuntimeError("capture permission denied")
+            if command[:2]==["shell","rm"]:raise OSError("adb vanished during cleanup")
+            return "14"
+        with tempfile.TemporaryDirectory() as tmp,patch.object(mod,"adb_call",side_effect=fake):
+            with self.assertRaisesRegex(RuntimeError,"capture permission denied"):
+                mod.capture("adb",None,"reply",5,Path(tmp),prompt=False)
+            self.assertEqual(list(Path(tmp).iterdir()),[])
+
+    def test_partial_pull_failure_removes_temporary_file(self):
+        cleaned=[]
+        def fake(adb,serial,command,**kwargs):
+            if command[0]=="devices":return "List of devices attached\nA\tdevice\n"
+            if command[:3]==["shell","pm","path"]:return "package:/app/base.apk"
+            if command[0]=="pull":
+                Path(command[-1]).write_bytes(b"incomplete")
+                raise RuntimeError("pull failed midway")
+            if command[:2]==["shell","rm"]:cleaned.append(command[-1])
+            return "14"
+        with tempfile.TemporaryDirectory() as tmp,patch.object(mod,"adb_call",side_effect=fake):
+            with self.assertRaisesRegex(RuntimeError,"pull failed midway"):
+                mod.capture("adb",None,"editor",5,Path(tmp),prompt=False)
+            self.assertEqual(list(Path(tmp).iterdir()),[])
+            self.assertEqual(len(cleaned),1)
+
+    def test_metadata_permission_failure_is_reported_and_trace_retained(self):
+        removed=[]
+        def fake(adb,serial,command,**kwargs):
+            if command[0]=="devices":return "List of devices attached\nA\tdevice\n"
+            if command[:3]==["shell","pm","path"]:return "package:/app/base.apk"
+            if command[0]=="pull":Path(command[-1]).write_bytes(b"x"*1024)
+            if command[:2]==["shell","rm"]:removed.append(command[-1])
+            return "14"
+        with tempfile.TemporaryDirectory() as tmp,patch.object(mod,"adb_call",side_effect=fake),patch.object(Path,"write_text",side_effect=PermissionError("metadata denied")):
+            with self.assertRaisesRegex(PermissionError,"metadata denied"):
+                mod.capture("adb",None,"reply",5,Path(tmp),prompt=False)
+            self.assertEqual(len(list(Path(tmp).glob("*.perfetto-trace"))),1)
+            self.assertEqual(list(Path(tmp).glob("*.partial")),[])
+            self.assertEqual(len(removed),1)
+
     def test_devices_explicit_serial(self):
         with patch.object(mod, "adb_call", return_value="List of devices attached\nA\tdevice\nB\tdevice\n"):
             self.assertEqual(mod.select_device("adb", "B"), "B")
