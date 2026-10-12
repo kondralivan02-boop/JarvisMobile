@@ -55,3 +55,37 @@ bash cell-research/android-memory/test_host.sh
 **Integration constraints:** not wired to Android runtime, voice service, OwnerGate, safety policies, or UI. To integrate safely in the future, change one task-ledger call site to invoke the bridge **instead of** the old call (never both), enqueue its returned candidate outside the ledger monitor, and verify cancellation semantics at the real call site. The bridge's monitor serializes existing synchronized ledger methods in one process; it does not create persistent Android operation IDs or undo past actions. A stored experience remains an untrusted historical hint, never authorization or current-state proof. The Android factory's default-off preference does not expose any UI enabling path.
 
 **Evidence boundary:** direct instantiation of `VerifiedActionEvent` or direct access to `ExperienceJournal` can still forge events if a caller has application privileges; the bridge and AES-GCM do not authenticate physical Android action receipts against a compromised app runtime or ciphertext rollback. Tests with stub Android APIs are syntax checks only, not Android Keystore integration proof.
+
+## CELL-05.3: dry-run Lab receipt call-site facade (2026-10-12)
+
+`src/LabEvidenceReceiptPort.kt` is a **research-only, not-yet-wired**
+replacement for exactly one call to `TaskEvidenceLedger.localResult` or
+`TaskEvidenceLedger.recordActionResult`. In disabled mode it forwards to the
+native ledger with zero memory events. When enabled, it delegates through
+`AcceptedReceiptBridge` and publishes only newly accepted typed receipts.
+The sink must be nonblocking; the authorized Android candidate factory supplies
+`BoundedExperienceWriter.offer`, which cannot wait for disk or encryption.
+Do **not** install this port next to an existing ledger call, because doing so
+would distort counting. A future migration needs integration tests for the
+actual voice/cloud call sites before Android packaging.
+
+`android/LabExperienceRuntime.kt` constructs a Lab-only session with a
+fail-off result when the flag is absent, the package isn't
+`io.jarvis.mobile.lab`, preferences fail, or KeyStore is unavailable. It
+intentionally refuses to start persistence in a non-Lab package. The disabled
+path makes **no** KeyStore or journal file access. Keystore initialization can
+block: construct the session once off the UI/microphone threads, and close
+once at lifecycle shutdown. Turning ON after an initially OFF creation requires
+reopening the session, not a hidden background activation.
+
+### Repeatable manual tests
+
+`bash cell-research/android-memory/test_host.sh` -> 52/52 total host tests
+(17 journal + 6 real-ledger + 16 bridge/writer + 13 receipt port).
+
+`bash cell-research/android-memory/test_android_stub.sh` -> 4/4 tests for
+Android Lab package/flag/failure branches with **synthetic Android API stubs**.
+The latter does **not** prove real Android compilation or hardware Keystore
+behavior. An Android SDK/Gradle build and on-phone tests are still required.
+
+Code and results: `cell-research/EXPERIMENT_05_3.md`.
