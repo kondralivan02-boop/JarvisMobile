@@ -784,7 +784,9 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 VoiceTaskTrace.note(traceId, VoiceTaskTrace.Event.MODEL_RETURNED, VoiceTaskTrace.Evidence.RETURNED_UNVERIFIED)
                 ConfirmationTicketGate.discard(pendingConfirmationTicket)
                 pendingConfirmationTicket = outcome.pendingConfirmation
-                    ?.let { ConfirmationTicketGate.issue(it, cancellationEpoch, outcome.confirmationText) }
+                    ?.let { ConfirmationTicketGate.issue(
+                        it, cancellationEpoch, outcome.confirmationText, outcome.confirmationTargetDigest
+                    ) }
                 if (outcome.pendingConfirmation != null && pendingConfirmationTicket == null) {
                     TaskEvidenceLedger.cancelled(traceId)
                     return@Thread
