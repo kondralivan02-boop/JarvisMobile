@@ -19,6 +19,7 @@ class AgentOrchestrator(
         val results: List<String>,
         val pendingConfirmation: Action? = null,
         val confirmationText: String? = null,
+        val confirmationTargetDigest: String? = null,
         val openAiRequestCount: Int = 0
     )
 
@@ -26,7 +27,8 @@ class AgentOrchestrator(
         action: Action,
         allowAndroidActions: Boolean,
         cameraCaptureConfirmed: Boolean = false,
-        approvedConfirmationText: String? = null
+        approvedConfirmationText: String? = null,
+        approvedTargetDigest: String? = null
     ): Result<String> {
         if (!allowAndroidActions) {
             return Result.failure(
@@ -35,7 +37,7 @@ class AgentOrchestrator(
                 )
             )
         }
-        return engine.execute(action, cameraCaptureConfirmed, approvedConfirmationText)
+        return engine.execute(action, cameraCaptureConfirmed, approvedConfirmationText, approvedTargetDigest)
     }
 
     fun run(
@@ -539,19 +541,20 @@ class AgentOrchestrator(
                     openAiRequestCount = openAiRequestCount
                 )
             }
-            val confirmation = engine.confirmationText(
+            val confirmation = engine.confirmationRequest(
                 action = action,
                 cameraCaptureAuthorized =
                     isCameraCapture &&
                         explicitPhotoCapturesRemaining > 0
             )
             if (confirmation != null) {
-                results += "CONFIRMATION_REQUIRED: " + confirmation
+                results += "CONFIRMATION_REQUIRED: " + confirmation.text
                 return Outcome(
                     reply = "",
                     results = results,
                     pendingConfirmation = action,
-                    confirmationText = confirmation,
+                    confirmationText = confirmation.text,
+                    confirmationTargetDigest = confirmation.targetDigest,
                     openAiRequestCount =
                         openAiRequestCount
                 )

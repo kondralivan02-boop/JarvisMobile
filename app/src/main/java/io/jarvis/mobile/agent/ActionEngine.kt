@@ -36,11 +36,15 @@ class ActionEngine(private val context: Context) {
     fun execute(
         action: Action,
         cameraCaptureConfirmed: Boolean = false,
-        approvedConfirmationText: String? = null
+        approvedConfirmationText: String? = null,
+        approvedTargetDigest: String? = null
     ): Result<String> = runCatching {
-        // Observe again at dispatch time: the UI may have changed since planning.
-        if (!ActionSafetyPolicy.canDispatch(
-                action, actionTargetDescriptor(action), cameraCaptureConfirmed, approvedConfirmationText
+        // Match the entire currently observed target against what was approved.
+        val observed = actionTargetDescriptor(action)
+        if (!ActionSafetyPolicy.approvedTargetMatches(
+                action, observed, approvedConfirmationText, approvedTargetDigest
+            ) || !ActionSafetyPolicy.canDispatch(
+                action, observed, cameraCaptureConfirmed, approvedConfirmationText
             )) {
             throw SecurityException("Android target changed or requires a new confirmation")
         }
@@ -75,7 +79,7 @@ class ActionEngine(private val context: Context) {
             Action.BluetoothSettings -> openSystemSettings(Settings.ACTION_BLUETOOTH_SETTINGS, "Bluetooth settings")
             Action.DisplaySettings -> openSystemSettings(Settings.ACTION_DISPLAY_SETTINGS, "Display settings")
             Action.SoundSettings -> openSystemSettings(Settings.ACTION_SOUND_SETTINGS, "Sound settings")
-            is Action.Tap -> tapWithContext(action, cameraCaptureConfirmed, approvedConfirmationText)
+            is Action.Tap -> tapWithContext(action, cameraCaptureConfirmed, approvedConfirmationText, approvedTargetDigest)
             is Action.Swipe -> requireService().swipe(
                 action.fromX,
                 action.fromY,
@@ -83,8 +87,8 @@ class ActionEngine(private val context: Context) {
                 action.toY,
                 action.durationMs
             ).requireSuccess("Swipe")
-            is Action.ClickText -> requireService().clickText(action.text, cameraCaptureConfirmed, approvedConfirmationText).requireSuccess("Click text")
-            is Action.ClickViewId -> requireService().clickViewId(action.viewId, cameraCaptureConfirmed, approvedConfirmationText).requireSuccess("Click view id")
+            is Action.ClickText -> requireService().clickText(action.text, cameraCaptureConfirmed, approvedConfirmationText, approvedTargetDigest).requireSuccess("Click text")
+            is Action.ClickViewId -> requireService().clickViewId(action.viewId, cameraCaptureConfirmed, approvedConfirmationText, approvedTargetDigest).requireSuccess("Click view id")
             is Action.TypeText -> requireService().typeText(action.text).requireSuccess("Type text")
             is Action.TypeViewId -> requireService().typeTextByViewId(action.viewId, action.text).requireSuccess("Type view id")
             Action.ScrollForward -> requireService().scrollForward().requireSuccess("Scroll forward")
@@ -159,18 +163,26 @@ class ActionEngine(private val context: Context) {
         )
     }
 
-    fun confirmationText(
-        action: Action,
-        cameraCaptureAuthorized: Boolean = false
-    ): String? {
-        val target = actionTargetDescriptor(action)
+    data class ConfirmationRequest(val text: String, val targetDigest: String?)
 
-        return ActionSafetyPolicy.confirmationText(
-            action = action,
-            targetDescriptor = target,
+    /** Build prompt and full digest from a single snapshot of the current target. */
+    fun confirmationRequest(
+        action: Action, cameraCaptureAuthorized: Boolean = false
+    ): ConfirmationRequest? {
+        val target = actionTargetDescriptor(action)
+        val warning = ActionSafetyPolicy.confirmationText(
+            action = action, targetDescriptor = target,
             cameraCaptureAuthorized = cameraCaptureAuthorized
+        ) ?: return null
+        return ConfirmationRequest(
+            warning,
+            if (ActionSafetyPolicy.bindsObservedTarget(action))
+                ActionSafetyPolicy.targetDigest(target) else null
         )
     }
+
+    fun confirmationText(action: Action, cameraCaptureAuthorized: Boolean = false): String? =
+        confirmationRequest(action, cameraCaptureAuthorized)?.text
 
     private fun actionTargetDescriptor(action: Action): String =
         when (action) {
@@ -207,7 +219,8 @@ class ActionEngine(private val context: Context) {
         }
 
     private fun tapWithContext(
-        action: Action.Tap, cameraCaptureConfirmed: Boolean, approvedConfirmationText: String?
+        action: Action.Tap, cameraCaptureConfirmed: Boolean,
+        approvedConfirmationText: String?, approvedTargetDigest: String?
     ): String {
         val service = requireService()
         val target =
@@ -218,7 +231,9 @@ class ActionEngine(private val context: Context) {
         // Re-evaluate the actual target immediately before issuing the gesture.
         // The screen may change between execute() preflight and this second
         // accessibility observation. Neither check makes Android UI atomic.
-        if (!ActionSafetyPolicy.canDispatchObservedTap(
+        if (!ActionSafetyPolicy.approvedTargetMatches(
+                action, target, approvedConfirmationText, approvedTargetDigest
+            ) || !ActionSafetyPolicy.canDispatchObservedTap(
                 action, target, cameraCaptureConfirmed, approvedConfirmationText
             )) {
             throw SecurityException("Coordinate tap target is unknown or camera shutter requires confirmation")
