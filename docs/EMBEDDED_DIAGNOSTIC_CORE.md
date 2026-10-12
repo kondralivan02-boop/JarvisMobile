@@ -79,3 +79,13 @@ Targeted next checks in approved Codex/Work environment: Android compile,
 `scripts/validate_runtime_diagnostics.py`, JVM test for diagnostic session,
 existing voice/lifecycle validators, and then exactly one real-device capture
 without secrets. This commit alone is not a tested APK.
+
+## Stage 3: flashlight direction and proof
+
+The diagnostic captures the safe Boolean `SetFlashlight(enabled=true/false)`
+for both local and voice-cloud actions, linked to the voice task ID.
+Other Android action parameters remain excluded. The evidence is still
+`STATE_CONFIRMED` only when the existing `LocalActionEvidence` logic
+recognizes the Android torch confirmation string. The report must not
+claim that a requested number of cycles was completed merely because
+the model returned text.

@@ -675,6 +675,14 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                     if (!commandIsActive()) {
                         return@Thread
                     }
+                    val localDiagnosticType = when (val action = localMatch.action) {
+                        is Action.SetFlashlight -> "SetFlashlight(enabled=${action.enabled})"
+                        else -> action.javaClass.simpleName
+                    }
+                    VoiceDiagnosticSession.recordStage(
+                        VoiceDiagnosticSession.Stage.ACTION_DISPATCH,
+                        "task=$traceId action=$localDiagnosticType route=LOCAL"
+                    )
                     val localOutcome = AgentRuntime.executeLocal(
                         orchestrator = orchestrator,
                         store = conversationStore,
@@ -682,6 +690,10 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                         match = localMatch,
                         allowAndroidActions = ownerGate.canExecuteAndroidActions(fresh),
                         shouldContinue = commandIsActive
+                    )
+                    VoiceDiagnosticSession.recordStage(
+                        VoiceDiagnosticSession.Stage.ACTION_RESULT,
+                        "task=$traceId action=$localDiagnosticType evidence=${localOutcome.evidence.name}"
                     )
                     VoiceTaskTrace.note(
                         traceId,

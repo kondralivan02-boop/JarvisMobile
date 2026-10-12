@@ -564,14 +564,21 @@ class AgentOrchestrator(
                 )
             }
 
+            // Only the flashlight Boolean is non-sensitive and essential to
+            // distinguish an incorrect ON plan from an OFF plan. Never log
+            // arbitrary Android action arguments.
+            val diagnosticActionType = when (action) {
+                is Action.SetFlashlight -> "SetFlashlight(enabled=${action.enabled})"
+                else -> action.javaClass.simpleName
+            }
             if (diagnosticVoiceTaskId != null) VoiceDiagnosticSession.recordStage(
                 VoiceDiagnosticSession.Stage.ACTION_DISPATCH,
-                "task=$diagnosticVoiceTaskId action=${action.javaClass.simpleName} number=${executedActions + 1}"
+                "task=$diagnosticVoiceTaskId action=$diagnosticActionType number=${executedActions + 1}"
             )
             val execution = executeConfirmed(action, allowAndroidActions = allowAndroidActions)
             if (diagnosticVoiceTaskId != null) VoiceDiagnosticSession.recordStage(
                 VoiceDiagnosticSession.Stage.ACTION_RESULT,
-                "task=$diagnosticVoiceTaskId action=${action.javaClass.simpleName} evidence=${LocalActionEvidence.classify(action, execution).name}"
+                "task=$diagnosticVoiceTaskId action=$diagnosticActionType evidence=${LocalActionEvidence.classify(action, execution).name}"
             )
             val resultText = execution.fold(
                 onSuccess = { it },

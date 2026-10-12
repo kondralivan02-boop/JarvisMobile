@@ -70,6 +70,8 @@ require("AgentRuntime.plan(" in voice and "AgentRuntime.executeLocal(" in voice 
 require('button("Диагностика") { showDiagnosticMenu() }' in main, "UI must expose Russian diagnostics control")
 require("VoiceDiagnosticSession.hasReport()" in main, "Completed bounded speech captures must be exportable after two minutes")
 require("diagnosticVoiceTaskId = traceId" in voice, "Voice planner diagnostics must carry their originating task ID")
+require("SetFlashlight(enabled=" in voice and "SetFlashlight(enabled=" in orchestrator,
+        "Both voice routes must distinguish flashlight ON from OFF in diagnostic evidence")
 orchestrator = read("app/src/main/java/io/jarvis/mobile/agent/AgentOrchestrator.kt")
 require("if (diagnosticVoiceTaskId != null) VoiceDiagnosticSession.recordStage(" in orchestrator,
         "Text-chat planner must not create misleading voice diagnostic entries")
