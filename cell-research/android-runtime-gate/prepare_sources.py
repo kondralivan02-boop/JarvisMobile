@@ -1,4 +1,4 @@
-"""Compile exact research/ledger blobs into androidTest only, never production."""
+"""Compile exact research/ledger blobs into this isolated test app only."""
 from pathlib import Path
 import subprocess
 
@@ -25,4 +25,4 @@ for stale in OUT.glob("*.kt"):
         stale.unlink()
 for name, data in blobs:
     (OUT / name).write_bytes(data)
-print("Pinned androidTest sources: CELL=" + CELL + " JARVIS=" + JARVIS)
+print("Pinned isolated gate sources: CELL=" + CELL + " JARVIS=" + JARVIS)

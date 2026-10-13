@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Empty instrumentation host: no Activity/service, permissions or Jarvis hooks. -->
-    <application android:allowBackup="false" android:label="CELL runtime test host" />
+    <!-- No permissions, services or Jarvis hooks. Keystore/files belong to this UID. -->
+    <application android:allowBackup="false" android:label="CELL Runtime Gate"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity android:name=".RuntimeGateActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
 </manifest>
