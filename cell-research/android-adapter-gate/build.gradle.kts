@@ -7,8 +7,8 @@ android {
         applicationId = "io.jarvis.cell.adaptergate"
         minSdk = 26
         targetSdk = 37
-        versionCode = 2
-        versionName = "0.2-cell-06.5"
+        versionCode = 3
+        versionName = "0.3-cell-06.5-ui"
         val ref = System.getenv("CELL_GATE_BUILD_REF") ?: "unknown"
         require(ref == "unknown" || Regex("[0-9a-f]{40}").matches(ref))
         buildConfigField("String", "GATE_BUILD_REF", "\"$ref\"")

@@ -62,7 +62,7 @@ class AdapterGateActivity : Activity() {
             val text = Work.text ?: runCatching {
                 java.io.File(filesDir, "adapter-report.txt").takeIf { it.isFile }?.readText()
             }.getOrNull()
-            status.text = if (Work.running) "Выполняется…" else text ?: "NOT RUN — нажмите «Запустить gate»."
+            status.text = if (Work.running) "Выполняется…" else text ?: "NOT RUN — выберите сценарий ниже."
             buttons.forEach { it.isEnabled = !Work.running }
             if (Work.running) handler.postDelayed(this, 200)
         }
@@ -74,14 +74,21 @@ class AdapterGateActivity : Activity() {
             orientation = LinearLayout.VERTICAL; setPadding(24, 24, 24, 24); fitsSystemWindows = true
         }
         layout.addView(TextView(this).apply { text = "CELL-06.5 — Process Recovery Gate"; textSize = 22f })
+        layout.addView(TextView(this).apply { text = "Версия ${BuildConfig.VERSION_NAME}" })
+        fun section(title: String) {
+            layout.addView(TextView(this).apply { text = title; textSize = 18f; setPadding(0, 20, 0, 8) })
+        }
         fun button(label: String, click: () -> Unit) {
-            val b = Button(this).apply { text = label; setOnClickListener { click() } }
+            val b = Button(this).apply { text = label; isAllCaps = false; setOnClickListener { click() } }
             buttons.add(b); layout.addView(b)
         }
         fun run(phase: String) { Work.start(applicationContext, phase); handler.removeCallbacks(update); handler.post(update) }
         button("Доп. проверки CELL-06.4") { run("tests") }
-        button("1. Подготовить восстановление") { run("prepare") }
-        button("1б. Подготовить прерванную запись") { run("interrupt") }
+        section("1. Обычное восстановление после закрытия процесса")
+        button("Подготовить обычное восстановление") { run("prepare") }
+        section("2. Прерванная запись")
+        button("Тест прерванной записи") { run("interrupt") }
+        section("Следующие шаги для выбранного сценария")
         button("2. Закрыть тестовый процесс") {
             if (Work.running) {
                 Toast.makeText(this, "Дождитесь завершения worker", Toast.LENGTH_LONG).show()
@@ -106,8 +113,13 @@ class AdapterGateActivity : Activity() {
             } catch (_: Exception) { Toast.makeText(this, "Сохранение недоступно", Toast.LENGTH_LONG).show() }
         }
         status = TextView(this).apply { setTextIsSelectable(true) }
-        layout.addView(ScrollView(this).apply { addView(status) }, LinearLayout.LayoutParams(-1, 0, 1f))
-        setContentView(layout)
+        section("Отчёт")
+        layout.addView(status)
+        // Scroll controls as well as the report: no clipped test button on A52.
+        setContentView(ScrollView(this).apply {
+            fitsSystemWindows = true
+            addView(layout, ScrollView.LayoutParams(-1, -2))
+        })
     }
     override fun onResume() { super.onResume(); handler.post(update) }
     override fun onPause() { handler.removeCallbacks(update); super.onPause() }

@@ -1,18 +1,20 @@
 # CELL-06.5 Process Death / Recovery Gate
 
-Изолированная тестовая APK `io.jarvis.cell.adaptergate`, versionCode 2,
-versionName `0.2-cell-06.5`. Обновляет только предыдущий тестовый gate, не Jarvis.
+Изолированная тестовая APK `io.jarvis.cell.adaptergate`, versionCode 3,
+versionName `0.3-cell-06.5-ui`. Обновляет только предыдущий тестовый gate, не Jarvis.
 Предыдущие APK сохраняются отдельными файлами. Production, OwnerGate,
 voice/hearing, planner и Android action execution не подключены/изменены.
 Никаких permissions, сети, services, owner hashes или пользовательских данных.
 
 ## Два Android-прогона без ADB
 
-1. «1. Подготовить восстановление»: записать baseline, дождаться PREPARED.
+1. Раздел «Обычное восстановление»: «Подготовить обычное восстановление»,
+   записать baseline, дождаться PREPARED.
 2. «2. Закрыть тестовый процесс»: явное подтверждение закрывает только gate.
 3. Открыть gate из launcher, «3. Проверить после перезапуска», сохранить TXT.
 4. Очистить только тестовый checkpoint кнопкой.
-5. «1б. Подготовить прерванную запись»: baseline уже committed, следующая
+5. Раздел «Прерванная запись»: кнопка «Тест прерванной записи».
+   Baseline уже committed, следующая
    запись paused после flush encrypted `.tmp`, до atomic rename. Дождаться
    PREPARED, затем закрыть процесс кнопкой, снова открыть и проверить.
 6. Сохранить второй TXT и очистить тестовый checkpoint.
@@ -20,6 +22,7 @@ voice/hearing, planner и Android action execution не подключены/и�
 PREPARED не является PASS. В том же процессе verify возвращает NOT RUN:
 пересоздание Activity не доказывает process death. Случайный process token
 создаётся заново в новом процессе; checkpoint хранит предыдущий token.
+Весь экран прокручивается, включая кнопки и разделы, а не только отчёт.
 Report не содержит token, ключи, ciphertext или user data. Не включать память
 в Jarvis. ADB/SDK пользователю не нужен. Запись/keys/inference не на UI thread.
 
