@@ -1,56 +1,69 @@
-# CELL-06.4 Android Lab Adapter Gate
+# CELL-06.5 Process Death / Recovery Gate
 
-Отдельная тестовая APK: `io.jarvis.cell.adaptergate`, version 0.1-cell-06.4.
-Не заменяет прежний runtime gate или Jarvis/Lab. Нет permissions, сети, services,
-OwnerGate, voice/hearing, planner, Android action implementation или user data.
-В root Jarvis Gradle/source sets не включена. Использует настоящий AndroidKeyStore
-только своего UID и приватные тестовые файлы. Не включает память в Jarvis.
+Изолированная тестовая APK `io.jarvis.cell.adaptergate`, versionCode 2,
+versionName `0.2-cell-06.5`. Обновляет только предыдущий тестовый gate, не Jarvis.
+Предыдущие APK сохраняются отдельными файлами. Production, OwnerGate,
+voice/hearing, planner и Android action execution не подключены/изменены.
+Никаких permissions, сети, services, owner hashes или пользовательских данных.
 
-## На A52, без ADB
+## Два Android-прогона без ADB
 
-1. Установить gate и нажать «Запустить gate». Получить отдельный отчёт семи
-   проверок; сохранить TXT через системный диалог.
-2. Для **настоящей смены процесса** нажать «1. Подготовить восстановление».
-   PREPARED — не PASS восстановления. Дождаться сохранения checkpoint.
-3. Нажать «2. Закрыть тестовый процесс», подтвердить закрытие. Закрывается
-   **только этот gate**, не Jarvis и не другое приложение; кнопка недоступна
-   во время worker. Это явное пользовательское действие, не авто-kill.
-4. Открыть gate снова из launcher, нажать «3. Проверить после перезапуска».
-   Новый process token должен отличаться; прежняя encrypted запись должна
-   читаться прежним ключом. В том же процессе результат NOT RUN, не PASS.
-5. Сохранить второй TXT. «Очистить тестовый checkpoint» удаляет только этот
-   тестовый ключ и каталог; обычный прогон не удаляет recovery checkpoint.
+1. «1. Подготовить восстановление»: записать baseline, дождаться PREPARED.
+2. «2. Закрыть тестовый процесс»: явное подтверждение закрывает только gate.
+3. Открыть gate из launcher, «3. Проверить после перезапуска», сохранить TXT.
+4. Очистить только тестовый checkpoint кнопкой.
+5. «1б. Подготовить прерванную запись»: baseline уже committed, следующая
+   запись paused после flush encrypted `.tmp`, до atomic rename. Дождаться
+   PREPARED, затем закрыть процесс кнопкой, снова открыть и проверить.
+6. Сохранить второй TXT и очистить тестовый checkpoint.
 
-Нет обязательного SDK/ADB шага для пользователя. Перед новой prepare очистить
-прежний checkpoint явно. Gate не перезаписывает его молча. Если prepare
-оборвалась и остался ключ без marker, очистить только тестовый checkpoint
-кнопкой в gate. Нет автоматической установки/удаления других приложений.
+PREPARED не является PASS. В том же процессе verify возвращает NOT RUN:
+пересоздание Activity не доказывает process death. Случайный process token
+создаётся заново в новом процессе; checkpoint хранит предыдущий token.
+Report не содержит token, ключи, ciphertext или user data. Не включать память
+в Jarvis. ADB/SDK пользователю не нужен. Запись/keys/inference не на UI thread.
 
-## Реальные Android сценарии, ещё NOT RUN в облаке
+## Проверяемые инварианты
 
-- Keystore → encrypted storage → Adapter → MemoryContract → historical query.
-- Close → CLOSED; новый Adapter читает прежний файл с прежним ключом.
-- OFF: ноль factory/storage accesses, нет создания ключа/файла.
-- Storage IOException → UNAVAILABLE/UNKNOWN без исключения из adapter future.
-- Потеря ключа → UNKNOWN, без нового ключа/перезаписи прежнего ciphertext.
-- Повреждённый ciphertext → UNKNOWN, bytes не перезаписываются.
-- Non-Lab package-name boundary → отсутствуют factory/key/file accesses.
+- Acknowledged baseline write → иной процесс → read прежним Keystore ключом.
+- Interrupted pre-rename write не заменяет baseline; candidate UNKNOWN.
+- Три reopen и повторные одинаковые receipts оставляют ровно одну запись,
+  committed bytes не меняются.
+- OFF после recovery: UNKNOWN, zero adapter factory/storage accesses.
+- На изолированной копии прежнего ciphertext с отсутствующим key alias:
+  UNAVAILABLE/UNKNOWN, ключ не создаётся, ciphertext не перезаписывается.
+  Основной checkpoint/key не удаляется этим negative test.
 
-Adapter получает лабораторную package-name строку в этой тестовой оболочке,
-а не настоящий Jarvis Context. Это проверка его guard/Android backend, не proof
-Lab startup/UID integration. Исторический результат не даёт permissions,
-consent и не подтверждает текущее Android-состояние.
+Фаза interrupted подтверждает наличие TEST pause marker и encrypted orphan tmp.
+Original CELL reader игнорирует orphan и не превращает его в acknowledged history.
+Orphan **остаётся до явной очистки checkpoint**; это не автоматическая privacy
+cleanup и не production recovery implementation. Прямое чтение тестом для
+проверки bytes отличается от OFF adapter IO, который отдельно считается.
 
-Четыре точных Git источника:
-CELL a0f809a, Adapter dde9dfc, Contract 373bfc1, тестовый read bridge f367064.
-Полные SHA закреплены в prepare_sources.py. Исходные компоненты не изменяются.
-Новый backend — только тестовая Android factory на worker: создаёт ключ лишь
-для нового тестового journal; при recovery/missing key создание запрещено.
-Calls/futures имеют bounded timeout; Activity не хранится worker'ом, повторные
-запуски сериализованы. Отчёт содержит только SHA/API/UTC/названия тестов/типы ошибок.
-Нет ключей, ciphertext, process nonce, owner hashes или личных данных в отчёте.
+## Тестовая остановка записи
 
-## Сборка
+`prepare_sources.py` берёт точный CELL a0f809a и вставляет ровно одну строку
+`InterruptedWriteProbe.afterFlush(file)` **только в generated тестовую копию**
+ExperienceJournal. Исходный Git blob и production source sets не изменены.
+Другие pins: Adapter dde9dfc, Contract 373bfc1, read bridge f367064.
+Никакой скрытой модификации hashes: hook явно документирован и drift блокируется.
+
+Probe блокируется latch без busy loop. Он не дописывает запись автоматически.
+При «Очистить checkpoint» в том же процессе запись abort'ится; ожидается
+завершение future до удаления ключа/файлов. При SIGKILL finally не выполняется,
+что и оставляет `.tmp`. Дополнительные старые CELL-06.4 случаи нельзя запускать,
+пока paused write держит journal monitor. После abort/kill они снова доступны.
+
+## Реальные результаты разработки
+
+`bash cell-research/android-adapter-gate/tests/test_process_recovery_host.sh`:
+- создаёт собственный Java child, ждёт actual flush marker, отправляет ему
+  SIGKILL, проверяет exit -9 и запускает read в другом Java process;
+- 3 host JVM PASS: interrupted file recovery, duplicate/reopen, OFF zero IO.
+- настоящий pinned journal с явным test hook и host AES-GCM fixture;
+  **не Android, не AndroidKeyStore и не замена runtime PASS**.
+
+Android assemble/lint проверяются отдельно существующим wrapper:
 
 ```bash
 source /workspace/.jarvis-tools/env.sh
@@ -58,16 +71,12 @@ CELL_GATE_BUILD_REF=$(git rev-parse HEAD) ./gradlew --no-daemon \
   -p cell-research/android-adapter-gate assembleDebug lintDebug
 ```
 
-SDK37/JDK17/AGP9.4.1/Gradle9.6, существующий wrapper; без Actions/CI.
-Compile/assemble/lint PASS не заменяет Android runtime PASS. В этой среде
-adb devices пуст, emulator/system image/AVD отсутствуют, поэтому runtime BLOCKED.
+## Не проверено
 
-## Осталось непроверенным
-
-Все семь новых Android случаев и двухфазное восстановление до реального запуска.
-Recovery проверяет контролируемую смерть собственного процесса **после**
-подтверждённой записи. Не проверяет kill во время записи, reboot/power loss,
-hardware-backed attestation, межпроцессные writers, erase очереди adapter,
-TTL deadlines или production Jarvis. Методы ключей не вызываются на UI thread.
-UI checkpointExists только проверяет наличие своего marker, не читает Keystore.
-Сохранение прежней рабочей APK и память OFF в Jarvis остаются обязательными.
+Новые сценарии на Samsung/эмуляторе пока NOT RUN (в облаке нет Android runtime).
+Успешная APK компиляция не является process death/Keystore PASS.
+Охвачен только interrupt после tmp flush до rename, не torn half-write, kill
+после rename до acknowledgement, reboot, power loss, NAND durability, несколько
+writers/processes, TTL deadlines или production startup. Package-name guard в
+отдельном gate проверяет тестовую Lab строку, не настоящий Lab UID startup.
+UI/report export, process-kill button и Android provider требуют device test.

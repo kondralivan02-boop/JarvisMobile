@@ -25,7 +25,9 @@ import javax.crypto.SecretKey
 class AndroidAdapterChecks(private val context: Context) {
     companion object {
         val processToken: String = UUID.randomUUID().toString() // New for each real process.
-        private const val CHECKPOINT_ALIAS = "cell064_process_checkpoint"
+        private const val CHECKPOINT_ALIAS = "cell065_process_checkpoint"
+        private var interruptedFuture: CompletableFuture<*>? = null
+        private var interruptedAdapter: LabMemoryAdapter? = null
     }
     private fun preflight() {
         check(context.packageName == "io.jarvis.cell.adaptergate")
@@ -82,6 +84,8 @@ class AndroidAdapterChecks(private val context: Context) {
 
     fun run(): String {
         preflight()
+        if (interruptedAdapter != null)
+            return "Статус: NOT RUN — сначала закройте процесс с paused write или очистите checkpoint.\n"
         var passed = 0; var failed = 0
         val report = StringBuilder()
         fun test(name: String, body: (Fixture) -> Unit) {
@@ -150,11 +154,11 @@ class AndroidAdapterChecks(private val context: Context) {
             report + "\nProcess death recovery: NOT RUN в обычном прогоне. Используйте отдельные фазы.\n"
     }
 
-    private val checkpointDir get() = context.filesDir.toPath().resolve("cell064-checkpoint")
+    private val checkpointDir get() = context.filesDir.toPath().resolve("cell065-checkpoint")
     private val marker get() = checkpointDir.resolve("checkpoint.json")
 
     /** Persist ONLY after the acknowledged encrypted write. No automatic process termination. */
-    fun prepareRecovery(): String {
+    fun prepareRecovery(interrupted: Boolean = false): String {
         preflight()
         check(!Files.exists(marker) && !store().containsAlias(CHECKPOINT_ALIAS)) { "Existing checkpoint" }
         Files.createDirectories(checkpointDir)
@@ -163,10 +167,25 @@ class AndroidAdapterChecks(private val context: Context) {
             check(it.write(receipt).value == LabMemoryAdapter.WriteStatus.STORED)
             check(it.status(receipt.eventId).confirmation == Confirmation.CONFIRMED_HISTORICAL)
         }
+        val candidate = event()
         val data = JSONObject().put("process", processToken).put("event", receipt.eventId.toString())
+            .put("session", receipt.sessionId.toString()).put("time", receipt.createdAtMs)
+            .put("mode", if (interrupted) "interrupted" else "committed")
+            .put("candidate", candidate.eventId.toString())
         val file = AtomicFile(marker.toFile()); val out = file.startWrite()
         try { out.write(data.toString().toByteArray()); file.finishWrite(out) }
         catch (error: Exception) { file.failWrite(out); throw error }
+        if (interrupted) {
+            val paused = Fixture(checkpointDir, CHECKPOINT_ALIAS, allowCreate = false)
+            interruptedAdapter = paused.adapter
+            InterruptedWriteProbe.arm(paused.path)
+            interruptedFuture = paused.adapter.writeVerified(candidate)
+            check(InterruptedWriteProbe.awaitPaused()) { "Write did not reach the test pause" }
+            check(!requireNotNull(interruptedFuture).isDone)
+            check(Files.isRegularFile(paused.path.resolveSibling("history.cel.tmp")))
+            return "Статус: PREPARED — запись остановлена после flush encrypted .tmp, до atomic rename.\n" +
+                "Теперь закройте тестовый процесс. Interrupted recovery ещё NOT RUN.\n"
+        }
         return "Статус: PREPARED — process recovery ещё NOT RUN.\n" +
             "Нажмите «Закрыть тестовый процесс», затем снова откройте gate и проверьте восстановление.\n"
     }
@@ -179,15 +198,64 @@ class AndroidAdapterChecks(private val context: Context) {
             return "Статус: NOT RUN — процесс не сменился. Пересоздания Activity недостаточно.\n"
         val id = UUID.fromString(data.getString("event"))
         check(store().containsAlias(CHECKPOINT_ALIAS)) // Never recreate a key during recovery.
+        val baseline = VerifiedActionEvent(id, UUID.fromString(data.getString("session")), 1,
+            data.getLong("time"), RouteKind.LOCAL, ActionKind.SET_VOLUME, EvidenceKind.STATE_CONFIRMED, "unknown")
+        val historyPath = checkpointDir.resolve("history.cel")
+        val before = Files.readAllBytes(historyPath)
         Fixture(checkpointDir, CHECKPOINT_ALIAS, allowCreate = false).use {
             check(it.status(id).confirmation == Confirmation.CONFIRMED_HISTORICAL)
             check(it.contract.readHistory(32).toCompletableFuture().await().entries.single().eventId == id)
         }
-        return "Статус: PASS — process token изменился, прежняя запись прочитана с прежним AndroidKeyStore ключом.\n"
+        val notes = StringBuilder("PASS: write → настоящий новый процесс → read прежним ключом\n")
+        if (data.getString("mode") == "interrupted") {
+            check(String(Files.readAllBytes(historyPath.resolveSibling("history.cel.pause"))) == "flushed-before-rename")
+            check(Files.isRegularFile(historyPath.resolveSibling("history.cel.tmp")))
+            Fixture(checkpointDir, CHECKPOINT_ALIAS, allowCreate = false).use {
+                check(it.status(UUID.fromString(data.getString("candidate"))).confirmation == Confirmation.UNKNOWN)
+            }
+            notes.append("PASS: interrupted pre-rename write не заменил committed history; candidate UNKNOWN\n")
+            notes.append("INFO: encrypted orphan .tmp остаётся до явной очистки checkpoint; не восстановлен как history\n")
+        } else notes.append("NOT RUN: interrupted write — нужен отдельный прогон подготовки прерванной записи\n")
+        repeat(3) {
+            Fixture(checkpointDir, CHECKPOINT_ALIAS, allowCreate = false).use { reopened ->
+                check(reopened.contract.readHistory(32).toCompletableFuture().await().entries.single().eventId == id)
+                check(reopened.write(baseline).value == LabMemoryAdapter.WriteStatus.NOT_STORED)
+            }
+        }
+        check(Files.readAllBytes(historyPath).contentEquals(before))
+        notes.append("PASS: три повторных reopen/duplicate receipts — одна запись, без перезаписи\n")
+        Fixture(checkpointDir, CHECKPOINT_ALIAS, enabled = AtomicBoolean(false), allowCreate = false).use {
+            check(it.status(id).confirmation == Confirmation.UNKNOWN)
+            check(it.write(event()).availability == LabMemoryAdapter.Availability.OFF)
+            check(it.factoryCalls == 0 && it.accesses == 0)
+        }
+        notes.append("PASS: OFF после recovery — zero factory/storage, UNKNOWN\n")
+        // Negative key test in an isolated COPY: keep the recovery checkpoint reusable.
+        val missingDir = Files.createTempDirectory(context.filesDir.toPath(), "cell065-missing-")
+        val missingAlias = "cell065_absent_" + UUID.randomUUID()
+        try {
+            Files.write(missingDir.resolve("history.cel"), before)
+            check(!store().containsAlias(missingAlias))
+            Fixture(missingDir, missingAlias, allowCreate = false).use {
+                check(it.status(id).confirmation == Confirmation.UNKNOWN)
+                check(it.write(event()).availability == LabMemoryAdapter.Availability.UNAVAILABLE)
+            }
+            check(!store().containsAlias(missingAlias))
+            check(Files.readAllBytes(missingDir.resolve("history.cel")).contentEquals(before))
+        } finally { eraseFiles(missingDir) }
+        notes.append("PASS: отсутствующий ключ для old ciphertext — не регенерирован, bytes сохранены\n")
+        return "Статус: PASS — ${data.getString("mode")} recovery gate\n$notes"
     }
 
     fun clearRecovery(): String {
         preflight()
+        if (interruptedAdapter != null) {
+            InterruptedWriteProbe.abort()
+            interruptedFuture?.get(8, TimeUnit.SECONDS)
+            interruptedAdapter?.close()
+            interruptedAdapter = null; interruptedFuture = null
+            InterruptedWriteProbe.reset()
+        }
         store().deleteEntry(CHECKPOINT_ALIAS)
         if (Files.exists(checkpointDir)) eraseFiles(checkpointDir)
         return "Статус: CLEARED — удалён только тестовый checkpoint.\n"

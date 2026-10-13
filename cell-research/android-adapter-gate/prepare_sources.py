@@ -11,5 +11,12 @@ SOURCES = [
 blobs = [(Path(p).name, subprocess.check_output(["git", "-C", str(REPO), "show", sha+":"+p])) for sha,p in SOURCES]
 out = GATE / "build/generated/pinned"
 out.mkdir(parents=True, exist_ok=True)
-for name, blob in blobs: (out/name).write_bytes(blob)
-print("CELL-06.4: four exact pinned sources staged in isolated gate only")
+for name, blob in blobs:
+    if name == "ExperienceJournal.kt":
+        # TEST COPY ONLY: pause actual encrypted .tmp IO after flush, before rename.
+        # Original immutable CELL/Jarvis blobs are untouched; no hook in production.
+        needle = b"                out.flush()\n"
+        assert blob.count(needle) == 1, "Atomic write hook drift; stop instead of guessing"
+        blob = blob.replace(needle, needle + b"                io.jarvis.cell.adaptergate.InterruptedWriteProbe.afterFlush(file)\n")
+    (out/name).write_bytes(blob)
+print("CELL-06.5: pinned sources with explicit TEST-only atomic-write pause")

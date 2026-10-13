@@ -30,11 +30,12 @@ private object Work {
                 val checks = AndroidAdapterChecks(app)
                 val result = when (action) {
                     "prepare" -> checks.prepareRecovery()
+                    "interrupt" -> checks.prepareRecovery(interrupted = true)
                     "verify" -> checks.verifyRecovery()
                     "clear" -> checks.clearRecovery()
                     else -> checks.run()
                 }
-                val report = "CELL-06.4 Android Lab Adapter Gate\nUTC: ${Instant.now()}\n" +
+                val report = "CELL-06.5 Process Death / Recovery Gate\nUTC: ${Instant.now()}\n" +
                     "Android API: ${android.os.Build.VERSION.SDK_INT}\n" +
                     "Сборка: ${BuildConfig.GATE_BUILD_REF}\nФаза: $action\n\n$result" +
                     "\nТолько собственные тестовые ключи/файлы. Production Jarvis не подключён.\n"
@@ -72,14 +73,15 @@ class AdapterGateActivity : Activity() {
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(24, 24, 24, 24); fitsSystemWindows = true
         }
-        layout.addView(TextView(this).apply { text = "CELL-06.4 — отдельный Android gate"; textSize = 22f })
+        layout.addView(TextView(this).apply { text = "CELL-06.5 — Process Recovery Gate"; textSize = 22f })
         fun button(label: String, click: () -> Unit) {
             val b = Button(this).apply { text = label; setOnClickListener { click() } }
             buttons.add(b); layout.addView(b)
         }
         fun run(phase: String) { Work.start(applicationContext, phase); handler.removeCallbacks(update); handler.post(update) }
-        button("Запустить gate") { run("tests") }
+        button("Доп. проверки CELL-06.4") { run("tests") }
         button("1. Подготовить восстановление") { run("prepare") }
+        button("1б. Подготовить прерванную запись") { run("interrupt") }
         button("2. Закрыть тестовый процесс") {
             if (Work.running) {
                 Toast.makeText(this, "Дождитесь завершения worker", Toast.LENGTH_LONG).show()
@@ -99,7 +101,7 @@ class AdapterGateActivity : Activity() {
             try {
                 startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE); type = "text/plain"
-                    putExtra(Intent.EXTRA_TITLE, "CELL-06.4-report.txt")
+                    putExtra(Intent.EXTRA_TITLE, "CELL-06.5-report.txt")
                 }, 1)
             } catch (_: Exception) { Toast.makeText(this, "Сохранение недоступно", Toast.LENGTH_LONG).show() }
         }
