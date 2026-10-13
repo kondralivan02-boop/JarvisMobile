@@ -2,6 +2,8 @@
 
 Version: 0.7.0-dev
 
+Для AI-агентов: начните с [AGENT_START_HERE.md](AGENT_START_HERE.md), где указан обязательный протокол и маршрут чтения документов.
+
 Jarvis Mobile is an independent Android assistant prototype. It is **not** the official ChatGPT app and must not be presented as an OpenAI product.
 
 ## Target device
