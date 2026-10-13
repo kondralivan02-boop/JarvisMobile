@@ -62,7 +62,7 @@ class AdapterGateActivity : Activity() {
             val text = Work.text ?: runCatching {
                 java.io.File(filesDir, "adapter-report.txt").takeIf { it.isFile }?.readText()
             }.getOrNull()
-            status.text = if (Work.running) "Выполняется…" else text ?: "NOT RUN — выберите сценарий ниже."
+            status.text = if (Work.running) "Выполняется…" else text ?: "NOT RUN — выберите сценарий."
             buttons.forEach { it.isEnabled = !Work.running }
             if (Work.running) handler.postDelayed(this, 200)
         }
@@ -118,7 +118,7 @@ class AdapterGateActivity : Activity() {
         // Scroll controls as well as the report: no clipped test button on A52.
         setContentView(ScrollView(this).apply {
             fitsSystemWindows = true
-            addView(layout, ScrollView.LayoutParams(-1, -2))
+            addView(layout, android.widget.FrameLayout.LayoutParams(-1, -2))
         })
     }
     override fun onResume() { super.onResume(); handler.post(update) }
