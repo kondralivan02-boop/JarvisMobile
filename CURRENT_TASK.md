@@ -1,25 +1,30 @@
 # CURRENT TASK
 
-Дата:
+Дата: 2026-10-13
 
 Ответственный агент:
 
+Documentation migration
+
 ## Цель
 
-Что необходимо получить.
+Завершить реструктуризацию проектной документации для работы AI-агентов без изменения кода и архитектуры.
 
 ## Контекст
 
-Почему задача появилась.
+Подготовлена базовая агентская структура. Выполняется перенос и классификация существующих документов.
 
 ## Не менять
 
-Защищённые компоненты проекта.
+- Production code.
+- Architecture.
+- Android implementation.
+- Existing experiment behavior.
 
 ## Готово когда
 
-- [ ] изменение внесено
-- [ ] commit создан
+- [x] изменение внесено
+- [ ] commit создан для полного цикла миграции
 - [ ] тест выполнен
 - [ ] сборка выполнена
 - [ ] результат подтверждён
@@ -28,8 +33,19 @@
 
 TODO:
 
+- Завершить file-by-file классификацию документов.
+- Выполнить подтверждённые перемещения в docs/archive, docs/architecture и docs/experiments.
+
 IN PROGRESS:
+
+- Documentation migration.
 
 DONE:
 
+- Agent entry documentation created.
+- Migration rules documented.
+- Initial audit documents created.
+
 BLOCKED:
+
+-
