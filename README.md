@@ -1,117 +1,35 @@
-# Jarvis Mobile — personal Android/OpenAI assistant
+# Jarvis Mobile
 
-📘 **[Справочник на русском: возможности, команды, безопасность и диагностика](docs/USER_GUIDE_RU.md)**
+Android AI-assistant prototype.
 
-> The Russian user guide reflects the tested 0.7.0-dev source snapshot; its verified/unverified distinctions take precedence over older roadmap text below.
+## Purpose
 
-Version: 0.7.0-dev
+Jarvis Mobile is a personal Android assistant prototype focused on:
 
-Jarvis Mobile is an independent Android assistant prototype. It is **not** the official ChatGPT app and must not be presented as an OpenAI product.
+- voice interaction;
+- Android actions with safety controls;
+- encrypted local data handling;
+- isolated Lab experiments.
 
-## Target device
+## Agent documentation
 
-Primary test device:
+Start here:
 
-- Samsung Galaxy A52 / `SM-A525F`
-- Android 14
-- One UI 6.1
-- 4 GB physical RAM
-- RAM Plus disabled
-- SELinux Enforcing / Samsung Knox present
+- [AGENT_START_HERE.md](AGENT_START_HERE.md)
+- [CURRENT_TASK.md](CURRENT_TASK.md)
+- [PROJECT_RULES.md](PROJECT_RULES.md)
+- [STATUS.md](STATUS.md)
+- [HANDOFF.md](HANDOFF.md)
 
-## Implemented
+Historical documents and completed experiments belong in `docs/archive/`.
 
-- Native Kotlin Android app scaffold
-- `Continue with ChatGPT` OAuth/PKCE flow scaffold
-- Local encrypted OpenAI session storage using Android Keystore + AES-GCM
-- OpenAI ID-token RSA/JWKS validation
-- Account-specific model discovery
-- Streaming Responses API client (`store=false`, `stream=true`)
-- Android `AccessibilityService`
-- Global Home / Back / Recents / Notifications / Quick Settings actions
-- Tap and swipe gestures
-- Click visible text and type into focused input
-- Launch installed apps by human-readable app label
-- Phone-number calling action
-- Local contact-name lookup for calls (contact data stays on-device)
-- Media play/pause, next/previous and media-volume actions
-- Explicit two-step confirmation before calls
-- Re-observe → one action → re-observe agent loop (max 6 steps)
-- Android speech recognition and Android text-to-speech
-- Agent action allow-list
-- Personal-use owner gate
-- Device binding combines Android-scoped ID with an EC key generated in Android Keystore
-- Returning ChatGPT sign-in verifies the same validated account subject
-- Refresh-token rotation is serialized before secure storage update
-- Strict Responses API Structured Outputs (`json_schema`, `strict=true`) for Android action plans
-- Notification listener: read active notifications only on explicit request, open a unique notification, dismiss only after confirmation
-- Flashlight control through `CameraManager`
-- Native alarm/timer actions through `AlarmClock`
-- Calendar open/create flow through the system Calendar app without calendar read/write permission
-- Native entry points for Internet, Bluetooth, display and sound settings
-- Clipboard read only on explicit request; local clipboard write
-- Source-level action-contract validation in CI (Action ↔ Engine ↔ parser ↔ strict schema)
-- Foreground voice mode with visible notification and wake phrase `Джарвис/Jarvis`
-- Persistent account model selector shared by text and voice modes
-- Encrypted local conversation history using Android Keystore
-- Accessibility observations now include package, view ID, bounds and scrollability
-- Semantic click/type by view ID and semantic scroll actions
-- Password fields are redacted from observations and blocked from automatic typing
-- Deterministic safety gate for risky universal UI clicks such as Send/Pay/Delete/Install
-- SMS compose flow using local contact resolution; final Send click remains confirmation-gated
-- Optional Android 14 MediaProjection screen-vision session with explicit user consent
-- Vision image input is sent to Responses only when Accessibility is insufficient or a UI action failed
-- Global lock-screen, power-dialog and system-screenshot actions
-- Android Storage Access Framework file picker with no broad storage permission
-- Text attachments are size-bounded and added as request context
-- Image attachments are pre-sampled before decode, resized and JPEG-bounded for 4 GB RAM devices
-- PDF attachments are rendered locally with Android `PdfRenderer` and sent as up to four page images
-- Attachment contents are one-shot and are not persisted into encrypted conversation history
-- Attachment contract validation runs before Android setup in CI
-- Mobile chat layout with separate user/assistant/system message cards and auto-scroll
-- Horizontally scrollable service controls sized for phone screens
-- Bottom composer with file, microphone and send controls
-- Local `Новый чат` clears conversation, pending confirmation and one-shot attachment without signing out
-- Raw-coordinate safety inspection now includes the tapped node plus its ancestor chain
-- UI contract validation runs before Android setup in CI
-- Screen vision now keeps one Android 14 MediaProjection VirtualDisplay and resizes/rebinds its surface on display changes
-- Voice mode prefers Android on-device speech recognition and falls back to the system recognizer if the local language is unavailable
-- A running Voice mode can pick up a newly saved ChatGPT session without service restart
+## Project rules
 
-## Personal anti-sharing design
+Documentation must separate:
 
-The application has two security modes.
+- implemented changes;
+- verified tests;
+- built artifacts;
+- unverified assumptions.
 
-### Enrollment-only build
-
-When `JARVIS_OWNER_DEVICE_SHA256` or `JARVIS_OWNER_ACCOUNT_SHA256` is not configured, the app can sign in and display:
-
-- `DEVICE FP` — a SHA-256 fingerprint derived from the Android-scoped device identifier plus the installation’s Android Keystore public key
-- `ACCOUNT FP` — a SHA-256 fingerprint derived from the validated OpenAI account subject
-
-Android-control commands are blocked in this mode.
-
-### Owner-locked build
-
-After both fingerprints are configured in the private GitHub Actions Secrets, the app only enables its agent when both the device and the ChatGPT account match. Copying the APK to another phone or using another ChatGPT account therefore leaves the agent locked.
-
-This is practical personal-use anti-sharing, not an absolute DRM guarantee against a determined attacker who can reverse-engineer and patch APK bytecode.
-
-## Build target
-
-- Android Gradle Plugin 9.4.1
-- Gradle 9.6.0
-- compileSdk 37
-- minSdk 26
-- targetSdk 37
-- JDK 17+
-
-## CI
-
-GitHub Actions is configured for manual runs and version tags rather than every development commit. A runner probe on 2026-10-03 still failed before any job step started, so Android compilation remains externally blocked rather than failing inside project code. A persistent private APK signing key still needs to be stored in GitHub Actions Secrets before the enrollment APK is installed, because enrollment and owner-locked updates must use the same signing identity.
-
-## Next development block
-
-- Dedicated low-power wake-word engine evaluation (current wake phrase uses Android SpeechRecognizer while Voice mode is active)
-- Persistent release signing through GitHub Actions Secrets
-- First successful enrollment APK build and on-device test
+Production code, Lab experiments and documentation history must remain separated.
