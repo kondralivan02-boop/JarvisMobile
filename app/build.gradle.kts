@@ -104,6 +104,7 @@ val prepareHearingModels by tasks.registering(Exec::class) {
 }
 android.sourceSets.getByName("lab").assets.srcDir(rootProject.file(".local/hearing/assets"))
 dependencies {
+    add("labImplementation", project(":cell-contract"))
     add("labImplementation", files(rootProject.file(".local/hearing/sherpa.aar")).builtBy(prepareHearingModels))
 }
 tasks.matching { it.name == "preLabBuild" }.configureEach { dependsOn(prepareHearingModels) }

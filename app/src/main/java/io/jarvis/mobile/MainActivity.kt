@@ -240,6 +240,7 @@ class MainActivity : Activity() {
             addView(controls)
         }
         settingsPanel.addView(controlsScroll)
+        io.jarvis.mobile.cell.CellSettings.attach(this, settingsPanel)
         if (io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab")) {
             settingsPanel.addView(android.widget.Switch(this).apply {
                 text = "Локальный русский слух (экспериментальный)"
