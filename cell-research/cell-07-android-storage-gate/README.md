@@ -43,9 +43,57 @@ also exercise in-flight/policy-time invalidation. No secrets/content in report.
 
 Same-process reopen is NOT process death. CELL-06.5 interrupted-write/process
 recovery gate remains unchanged and reusable, but its event schema is not this
-record schema. Android process-death confirmation/version recovery, interrupted
-CELL-07 mutations and concurrent publication require future runtime tests.
+record schema. CELL-07.2 adds process-death confirmation/version recovery and interrupted-write
+scenarios below; Android execution remains required. Concurrent publication needs
+further testing.
 Atomic move is not fsync/power-loss durability. This in-memory epoch is not
 persisted. History never grants Android permissions; consumer final-publication
 recheck and trusted confirmation adapter remain future integration requirements.
 No instrumentation PASS without device execution.
+
+## CELL-07.2 Process Death / Recovery
+
+Extends this existing APK (versionCode 2); no new application. Uses the SAME
+GateStore and pinned AtomicPrivateFileJournal. Only its generated TEST copy gains
+the existing CELL-06.5 InterruptedWriteProbe hook after tmp flush/before rename.
+The original CELL storage source and production source sets remain unchanged.
+
+Protocol has separate `prepare`, process termination, `verify`, `cleanup` phases.
+A checkpoint stores synthetic mode/process metadata only. Same-process verify is
+rejected. A fresh instance defaults OFF without touching a key. Explicit ON is
+used only for the isolated read assertions; no old ON setting is auto-restored.
+Each mode has its own test directory/Keystore alias; prepare refuses to overwrite
+an existing checkpoint. Successful cleanup removes only that mode's test files
+and key. Failed checks keep evidence; inspect or explicitly cleanup before retry.
+No report includes plaintext memory, ciphertext, key material or user secrets.
+
+Modes:
+- READ: committed version 2 confirmed record survives; persisted version 7
+  candidate still requires exact version confirmation; replay rejected.
+- OFF: OFF before death; fresh process is OFF; explicit ON reads retained history.
+- DELETE: deleted ID absent, other record survives, confirmation cannot resurrect it.
+- WIPE: main and tmp absent, fresh process sees no records; key creation not needed.
+- INTERRUPTED: actual writer paused after encrypted tmp flush, before atomic rename;
+  kill process, retain committed baseline, never promote unacknowledged tmp record.
+- TAMPERED / MISSING_KEY: Unavailable, failed writes preserve bytes; no replacement key.
+Repeated verify runs in another fresh process check stability/no duplicates.
+
+Host: `bash cell-research/cell-07-android-storage-gate/tests/test_process_recovery_host.sh`
+compiles once, runs 7 modes with child SIGKILL + two fresh JVM verifications each,
+and 3 negative cases (same process, checkpoint collision, absent checkpoint).
+Uses synthetic host AES key: this is NOT AndroidKeyStore or Android runtime PASS.
+
+Android: build app/test APK, connect one authorized device, then run
+`bash cell-research/cell-07-android-storage-gate/test-android-recovery.sh`.
+The script installs ONLY this gate/test APK with `-r`, runs the registered
+StorageInstrumentation with mode/phase arguments, force-stops ONLY this gate,
+then starts separate verify instrumentation (twice) and explicit cleanup.
+Zero/multiple authorized devices -> BLOCKED before installation. No Jarvis install,
+force-stop, permissions or OwnerGate operations. APK UI's ordinary suite is 07.1
+same-process testing and must NOT be reported as the recovery test.
+
+A checkpoint can be explicitly cleared with the same runner's `phase=cleanup`,
+`mode=<mode>`. Do not clear failed evidence blindly. Process termination is not
+power-loss; no fsync/durable power-loss guarantee. The interruption tests one exact
+window, not every partial-write/rename/ack race. Multi-process concurrent writers,
+trusted human confirmation, epoch persistence/migrations/expiry remain outside gate.

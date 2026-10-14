@@ -9,8 +9,8 @@ android {
         applicationId = "io.jarvis.cell07.storagegate"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1-cell-07.1"
+        versionCode = 2
+        versionName = "0.2-cell-07.2"
         val sourceRef = System.getenv("CELL_GATE_BUILD_REF") ?: "unknown"
         require(sourceRef == "unknown" || Regex("[0-9a-f]{40}").matches(sourceRef))
         buildConfigField("String", "GATE_BUILD_REF", "\"$sourceRef\"")
@@ -27,6 +27,7 @@ val preparePinnedCell by tasks.registering(StagePinnedCell::class) {
     generatedDirectory.set(layout.buildDirectory.dir("generated/pinned"))
     inputs.file(project.file("prepare_sources.py"))
     inputs.dir(project.file("../cell-07-memory-contract/src/main/kotlin"))
+    inputs.file(project.file("../android-adapter-gate/src/main/java/io/jarvis/cell/adaptergate/InterruptedWriteProbe.kt"))
     commandLine("python3", project.file("prepare_sources.py").absolutePath)
 }
 androidComponents.onVariants { variant ->

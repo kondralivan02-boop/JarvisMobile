@@ -4,7 +4,13 @@ out = Path(__file__).resolve().parent / "build/generated/pinned"
 out.mkdir(parents=True, exist_ok=True)
 repo = Path(__file__).resolve().parents[2]
 blob = subprocess.check_output(["git", "-C", str(repo), "show", "a0f809afad99e8a3098df7eda86985d0afedca03:cell-research/android-memory/src/ExperienceJournal.kt"]).decode()
-(out / "ExperienceJournal.kt").write_text(blob)
+# Test-only hook in generated copy, same probe as CELL-06.5. No original storage edits.
+needle = "                out.flush()\n"
+assert blob.count(needle) == 1
+staged = blob.replace(needle, needle + "                io.jarvis.cell.adaptergate.InterruptedWriteProbe.afterFlush(file)\n")
+(out / "ExperienceJournal.kt").write_text(staged)
+probe = repo / "cell-research/android-adapter-gate/src/main/java/io/jarvis/cell/adaptergate/InterruptedWriteProbe.kt"
+(out / probe.name).write_bytes(probe.read_bytes())
 # Reuse verified provider-IV/AAD codec implementation, with a separate schema header.
 start = blob.index("    private fun encrypt(clear:")
 end = blob.index("    companion object", start)
