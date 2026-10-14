@@ -36,6 +36,10 @@ object AgentRuntime {
             action, allowAndroidActions,
             cameraCaptureConfirmed = confirmationTicket.cameraCaptureAuthorized
         )
+        if (io.jarvis.mobile.agent.AgentCommandCancellation.isActive(confirmationTicket.cancellationEpoch)) {
+            val verdict = CompletionVerifier.local(action, result, result.getOrDefault("Результат подтверждён"))
+            io.jarvis.mobile.ui.RuntimePresentation.result(verdict.evidence, verdict.reply, confirmationTicket.cancellationEpoch)
+        }
         publish(AgentEvent(AgentEvent.Kind.CONFIRM_ATTEMPTED, 0))
         return result
     }
@@ -48,6 +52,7 @@ object AgentRuntime {
         allowAndroidActions: Boolean,
         shouldContinue: () -> Boolean
     ): LocalOutcome {
+        val presentationEpoch = io.jarvis.mobile.agent.AgentCommandCancellation.snapshot()
         // Check cancellation before dispatch, not only before publishing the result.
         if (!shouldContinue()) {
             val cancelled = Result.failure<String>(
@@ -56,10 +61,12 @@ object AgentRuntime {
             val verdict = CompletionVerifier.local(match.action, cancelled, match.successReply)
             return LocalOutcome(cancelled, verdict.reply, verdict.evidence)
         }
+        io.jarvis.mobile.ui.RuntimePresentation.command(command, presentationEpoch, shouldContinue)
         val result = orchestrator.executeConfirmed(match.action, allowAndroidActions)
         val verdict = CompletionVerifier.local(match.action, result, match.successReply)
         val reply = verdict.reply
         if (shouldContinue()) {
+            io.jarvis.mobile.ui.RuntimePresentation.result(verdict.evidence, verdict.reply, presentationEpoch)
             OpenAiCommandMetrics.record(requestCount = 0, rateLimited = false)
             store.append("user", command)
             store.append("assistant", reply)
@@ -81,6 +88,8 @@ object AgentRuntime {
         diagnosticVoiceTaskId: Long? = null,
         shouldContinue: () -> Boolean
     ): AgentOrchestrator.Outcome {
+        val presentationEpoch = io.jarvis.mobile.agent.AgentCommandCancellation.snapshot()
+        io.jarvis.mobile.ui.RuntimePresentation.command(command, presentationEpoch, shouldContinue)
         val outcome = orchestrator.run(
             session = session,
             model = model,
@@ -94,6 +103,15 @@ object AgentRuntime {
             diagnosticVoiceTaskId = diagnosticVoiceTaskId
         )
         if (shouldContinue()) {
+            if (outcome.pendingConfirmation != null) {
+                io.jarvis.mobile.ui.RuntimePresentation.response(outcome.confirmationText ?: "Нужно подтверждение", presentationEpoch)
+            } else if (outcome.results.isEmpty()) {
+                io.jarvis.mobile.ui.RuntimePresentation.response(outcome.reply, presentationEpoch)
+            } else {
+                // Planner text is never evidence of Android success. Preserve typed local receipts;
+                // aggregate cloud execution conservatively until every step has a verifier.
+                io.jarvis.mobile.ui.RuntimePresentation.cloudResult(outcome.reply, outcome.results, presentationEpoch)
+            }
             OpenAiCommandMetrics.record(
                 requestCount = outcome.openAiRequestCount,
                 rateLimited = outcome.results.any { it.startsWith("OPENAI_RATE_LIMIT:") }

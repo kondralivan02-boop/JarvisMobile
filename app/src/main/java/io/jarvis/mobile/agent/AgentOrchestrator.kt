@@ -49,6 +49,7 @@ class AgentOrchestrator(
         diagnosticVoiceTaskId: Long? = null,
         shouldContinue: () -> Boolean = { true }
     ): Outcome {
+        val presentationEpoch = AgentCommandCancellation.snapshot()
         val commandIntent = IntentClassifier.classify(userText)
         if (commandIntent.ambiguousCapture) {
             return Outcome(
@@ -88,6 +89,7 @@ class AgentOrchestrator(
 
             val actionBudgetExhausted =
                 executedActions >= MAX_ANDROID_ACTIONS
+            io.jarvis.mobile.ui.RuntimePresentation.thinking(presentationEpoch)
 
             val requestText = if (round == 0) {
                 userText
@@ -450,14 +452,14 @@ class AgentOrchestrator(
             val obj = actions.optJSONObject(0)
                 ?: return Outcome(
                     reply = "Не удалось разобрать следующий шаг",
-                    results = results,
+                    results = results + "ERROR: malformed planner action",
                     openAiRequestCount =
                         openAiRequestCount
                 )
             val action = parseAction(obj)
                 ?: return Outcome(
                     reply = "Получено неизвестное действие",
-                    results = results,
+                    results = results + "ERROR: unknown planner action",
                     openAiRequestCount =
                         openAiRequestCount
                 )

@@ -11,6 +11,67 @@ import io.jarvis.mobile.agent.Action
 import io.jarvis.mobile.agent.ActionSafetyPolicy
 
 class JarvisAccessibilityService : AccessibilityService() {
+    private val indicatorHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val indicatorGeneration = java.util.concurrent.atomic.AtomicLong()
+    private var indicator: android.view.View? = null
+
+    /** Display only the actual submitted endpoints; never infer touch delivery or success. */
+    private fun showGestureIndicator(x: Float, y: Float, endX: Float, endY: Float, timeout: Long): Long {
+        val generation = indicatorGeneration.incrementAndGet()
+        indicatorHandler.post {
+            if (generation != indicatorGeneration.get() || instance !== this) return@post
+            removeIndicator()
+            val manager = getSystemService(android.view.WindowManager::class.java)
+            val dot = object : android.view.View(this) {
+                val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    color = android.graphics.Color.argb(180, 151, 206, 198)
+                }
+                val origin = IntArray(2)
+                override fun onDraw(canvas: android.graphics.Canvas) {
+                    getLocationOnScreen(origin)
+                    val radius = 3f * resources.displayMetrics.density
+                    canvas.drawCircle(x - origin[0], y - origin[1], radius, paint)
+                    if (x != endX || y != endY)
+                        canvas.drawCircle(endX - origin[0], endY - origin[1], radius, paint)
+                }
+            }.apply {
+                importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                isClickable = false
+                isFocusable = false
+            }
+            val params = android.view.WindowManager.LayoutParams(
+                android.view.WindowManager.LayoutParams.MATCH_PARENT,
+                android.view.WindowManager.LayoutParams.MATCH_PARENT,
+                android.view.WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                android.graphics.PixelFormat.TRANSLUCENT
+            ).apply { gravity = android.view.Gravity.TOP or android.view.Gravity.LEFT }
+            runCatching { manager.addView(dot, params); indicator = dot }
+            indicatorHandler.postDelayed({ hideGestureIndicator(generation) }, timeout)
+        }
+        return generation
+    }
+
+    private fun hideGestureIndicator(generation: Long) {
+        indicatorHandler.post {
+            if (generation == indicatorGeneration.get()) removeIndicator()
+        }
+    }
+
+    private fun removeIndicator() {
+        indicator?.let { view ->
+            runCatching { getSystemService(android.view.WindowManager::class.java).removeView(view) }
+        }
+        indicator = null
+    }
+
+    fun clearGestureIndicator() {
+        indicatorGeneration.incrementAndGet()
+        indicatorHandler.removeCallbacksAndMessages(null)
+        indicatorHandler.post { removeIndicator() }
+    }
 
     override fun onServiceConnected() {
         instance = this
@@ -18,14 +79,16 @@ class JarvisAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
 
-    override fun onInterrupt() = Unit
+    override fun onInterrupt() { clearGestureIndicator() }
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
+        clearGestureIndicator()
         if (instance === this) instance = null
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
+        clearGestureIndicator()
         if (instance === this) instance = null
         super.onDestroy()
     }
@@ -33,6 +96,7 @@ class JarvisAccessibilityService : AccessibilityService() {
     fun global(action: Int): Boolean = performGlobalAction(action)
 
     fun tap(x: Float, y: Float): Boolean {
+        val marker = showGestureIndicator(x, y, x, y, TAP_COMPLETION_TIMEOUT_MS)
         val path = Path().apply {
             moveTo(x, y)
         }
@@ -46,17 +110,19 @@ class JarvisAccessibilityService : AccessibilityService() {
             gesture,
             object : GestureResultCallback() {
                 override fun onCompleted(gestureDescription: GestureDescription?) {
+                    hideGestureIndicator(marker)
                     succeeded.set(true)
                     completed.countDown()
                 }
 
                 override fun onCancelled(gestureDescription: GestureDescription?) {
+                    hideGestureIndicator(marker)
                     completed.countDown()
                 }
             },
             null
         )
-        if (!accepted) return false
+        if (!accepted) { hideGestureIndicator(marker); return false }
 
         return try {
             completed.await(
@@ -72,6 +138,7 @@ class JarvisAccessibilityService : AccessibilityService() {
     fun swipe(fromX: Float, fromY: Float, toX: Float, toY: Float, durationMs: Long): Boolean {
         val safeDurationMs =
             durationMs.coerceIn(MIN_GESTURE_DURATION_MS, MAX_GESTURE_DURATION_MS)
+        val marker = showGestureIndicator(fromX, fromY, toX, toY, safeDurationMs + GESTURE_COMPLETION_MARGIN_MS)
         val path = Path().apply {
             moveTo(fromX, fromY)
             lineTo(toX, toY)
@@ -86,17 +153,19 @@ class JarvisAccessibilityService : AccessibilityService() {
             gesture,
             object : GestureResultCallback() {
                 override fun onCompleted(gestureDescription: GestureDescription?) {
+                    hideGestureIndicator(marker)
                     succeeded.set(true)
                     completed.countDown()
                 }
 
                 override fun onCancelled(gestureDescription: GestureDescription?) {
+                    hideGestureIndicator(marker)
                     completed.countDown()
                 }
             },
             null
         )
-        if (!accepted) return false
+        if (!accepted) { hideGestureIndicator(marker); return false }
 
         return try {
             completed.await(

@@ -5,6 +5,8 @@ import com.k2fsa.sherpa.onnx.*
 
 /** Official sherpa-onnx / Silero v5.1 / Russian Vosk Zipformer INT8. Worker-only. */
 class LabHearingBackend(context: Context) : HearingBackend {
+    private var speech = false
+    override fun speechActive() = speech
     init { context.assets?.let { manager -> HearingModelIntegrity.verify { manager.open(it) } } }
     private val segments=NeuralSpeechSegments()
     private val vadContext=FloatArray(64)
@@ -29,6 +31,7 @@ class LabHearingBackend(context: Context) : HearingBackend {
         for(i in frame.indices) floats[i+64]=frame[i]/32768f
         return try {
             val probability=vad.compute(floats)
+            speech = probability.isFinite() && probability >= 0.5f
             floats.copyInto(vadContext,0,512,576)
             segments.accept(frame,probability)
         } finally { floats.fill(0f) }
@@ -44,6 +47,6 @@ class LabHearingBackend(context: Context) : HearingBackend {
             recognizer.getResult(stream).text.trim()
         } finally { floats.fill(0f);stream.release() }
     }
-    override fun reset() { segments.reset();vadContext.fill(0f);vad.reset() }
+    override fun reset() { speech=false;segments.reset();vadContext.fill(0f);vad.reset() }
     override fun close() { segments.reset();vadContext.fill(0f);try { recognizer.release() } finally { vad.release() } }
 }

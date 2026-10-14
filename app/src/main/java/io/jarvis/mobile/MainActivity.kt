@@ -50,6 +50,41 @@ import io.jarvis.mobile.voice.VoiceStopPhrases
 import io.jarvis.mobile.vision.ScreenCaptureService
 
 class MainActivity : Activity() {
+    private lateinit var orb: io.jarvis.mobile.ui.VoiceOrbView
+    private lateinit var commandStatus: TextView
+    private var microphoneButton: Button? = null
+    private var closeSettings: (() -> Unit)? = null
+    private var settingsOpen = false
+    private var settingsBackCallback: android.window.OnBackInvokedCallback? = null
+    private val presentationHandler = android.os.Handler(Looper.getMainLooper())
+    private var renderedState: io.jarvis.mobile.ui.RuntimePresentation.State? = null
+    private val renderPresentation = object : Runnable {
+        override fun run() {
+            val state = io.jarvis.mobile.ui.RuntimePresentation.snapshot()
+            if (state != renderedState) {
+                renderedState = state
+                orb.speaking = state.ttsSpeaking
+                orb.contentDescription = if (state.ttsSpeaking) "Жарвис говорит" else "Жарвис"
+                microphoneButton?.backgroundTintList = android.content.res.ColorStateList.valueOf(
+                    if (state.userSpeaking) Color.rgb(85, 157, 151) else Color.rgb(35, 42, 49))
+                voiceStatus?.text = if (state.ttsSpeaking) "Говорю" else when (state.phase) {
+                    io.jarvis.mobile.ui.RuntimePresentation.Phase.IDLE -> "Готов слушать"
+                    io.jarvis.mobile.ui.RuntimePresentation.Phase.LISTENING -> if (state.userSpeaking) "Слышу речь" else "Слушаю"
+                    io.jarvis.mobile.ui.RuntimePresentation.Phase.RECOGNIZING -> "Распознаю"
+                    io.jarvis.mobile.ui.RuntimePresentation.Phase.THINKING -> "Думаю"
+                    io.jarvis.mobile.ui.RuntimePresentation.Phase.EXECUTING -> "Выполняю"
+                    io.jarvis.mobile.ui.RuntimePresentation.Phase.COMPLETED -> if (state.confirmed) "Результат подтверждён" else "Ответ получен"
+                    io.jarvis.mobile.ui.RuntimePresentation.Phase.ERROR -> "Ошибка / блокировка"
+                }
+                commandStatus.text = listOf(state.command.takeIf { it.isNotBlank() }?.let { "Команда: $it" },
+                    state.action.takeIf { it.isNotBlank() }?.let { "Действие: $it" },
+                    state.result.takeIf { it.isNotBlank() }).filterNotNull().joinToString("\n")
+                commandStatus.visibility = if (commandStatus.text.isBlank()) View.GONE else View.VISIBLE
+            }
+            presentationHandler.postDelayed(this, 200L)
+        }
+    }
+
     private lateinit var conversationScroll: ScrollView
     private lateinit var messageContainer: LinearLayout
     private lateinit var input: EditText
@@ -165,12 +200,14 @@ class MainActivity : Activity() {
     private fun dp(value: Int): Int =
         (value * resources.displayMetrics.density + 0.5f).toInt()
 
-    private fun buildUi(): LinearLayout {
+    private fun buildUi(): View {
+        val screen = FrameLayout(this).apply { setBackgroundColor(Color.rgb(13, 17, 23)) }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(12), dp(16), dp(16))
-            setBackgroundColor(Color.rgb(23, 23, 23))
+            setBackgroundColor(Color.rgb(13, 17, 23))
         }
+        screen.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         // Everyday controls stay visible. Diagnostics are available on demand,
         // without removing their underlying functions.
@@ -181,7 +218,7 @@ class MainActivity : Activity() {
         header.addView(
             TextView(this).apply {
                 text = "Jarvis"
-                textSize = 23f
+                textSize = 21f
                 setTextColor(Color.WHITE)
             },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -191,29 +228,40 @@ class MainActivity : Activity() {
         header.addView(settingsButton)
         root.addView(header)
 
+        orb = io.jarvis.mobile.ui.VoiceOrbView(this)
+        root.addView(orb, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(132)))
+        voiceStatus = TextView(this).apply {
+            text = "Готов слушать"
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(203, 215, 221))
+            textSize = 18f
+        }
+        root.addView(voiceStatus)
+        commandStatus = TextView(this).apply {
+            textSize = 13f
+            maxLines = 5
+            setTextColor(Color.rgb(156, 173, 181))
+            setPadding(dp(8), dp(10), dp(8), dp(10))
+            visibility = View.GONE
+            setTextIsSelectable(true)
+        }
+        root.addView(commandStatus)
         val voiceRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(0, dp(12), 0, dp(8))
         }
         val voiceToggle = button("Голосовой режим") { toggleVoiceMode() }
         voiceToggle.contentDescription = "Включить или выключить голосовой режим"
         voiceModeButton = voiceToggle
         voiceRow.addView(voiceToggle)
-        voiceStatus = TextView(this).apply {
-            text = "Нажмите для голосового общения"
-            setTextColor(Color.LTGRAY)
-            textSize = 12f
-            setPadding(dp(10), 0, 0, 0)
-        }
-        voiceRow.addView(
-            voiceStatus,
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        )
+        voiceRow.addView(button("Стоп") { stopCurrentCommand() }.apply {
+            contentDescription = "Отменить команду и остановить голос"
+        })
         root.addView(voiceRow)
 
         val settingsPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
             setPadding(0, dp(12), 0, dp(12))
         }
         settingsPanel.addView(TextView(this).apply {
@@ -324,11 +372,35 @@ class MainActivity : Activity() {
         settingsPanel.addView(modelRow)
 
 
-        root.addView(settingsPanel)
+        val settingsScreen = ScrollView(this).apply {
+            visibility = View.GONE
+            isFillViewport = true
+            setPadding(dp(16), dp(12), dp(16), dp(16))
+            addView(settingsPanel)
+        }
+        val backButton = button("‹ Назад") { closeSettings?.invoke() }
+        settingsPanel.addView(backButton, 0)
+        screen.addView(settingsScreen, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        closeSettings = {
+            settingsScreen.visibility = View.GONE
+            root.visibility = View.VISIBLE
+            settingsOpen = false
+            unregisterSettingsBack()
+        }
         settingsButton.setOnClickListener {
-            settingsPanel.visibility =
-                if (settingsPanel.visibility == View.VISIBLE) View.GONE
-                else View.VISIBLE
+            if (settingsScreen.visibility == View.VISIBLE) closeSettings?.invoke()
+            else {
+                root.visibility = View.GONE
+                settingsScreen.visibility = View.VISIBLE
+                settingsOpen = true
+                if (android.os.Build.VERSION.SDK_INT >= 33) {
+                    val callback = android.window.OnBackInvokedCallback { closeSettings?.invoke() }
+                    settingsBackCallback = callback
+                    onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                        android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback)
+                }
+                updateRuntimeInfo()
+            }
         }
 
         attachmentStatus = TextView(this).apply {
@@ -370,7 +442,7 @@ class MainActivity : Activity() {
         )
         emptyChatHint = TextView(this).apply {
             text = "Чем могу помочь?"
-            textSize = 25f
+            textSize = 22f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             setPadding(dp(20), 0, dp(20), 0)
@@ -407,12 +479,12 @@ class MainActivity : Activity() {
             setTextColor(Color.WHITE)
             setHintTextColor(Color.GRAY)
             setSingleLine(false)
-            minLines = 2
-            maxLines = 8
+            minLines = 1
+            maxLines = 4
             textSize = 16f
             gravity = Gravity.TOP or Gravity.START
             setPadding(dp(16), dp(12), dp(16), dp(12))
-            minHeight = dp(64)
+            minHeight = dp(48)
             overScrollMode = View.OVER_SCROLL_NEVER
             background = GradientDrawable().apply {
                 cornerRadius = dp(24).toFloat()
@@ -436,7 +508,7 @@ class MainActivity : Activity() {
                 } else {
                     voice.listen()
                 }
-            }.apply { contentDescription = "Продиктовать сообщение" }
+            }.apply { contentDescription = "Продиктовать сообщение"; microphoneButton = this }
         )
 
         row.addView(
@@ -447,7 +519,7 @@ class MainActivity : Activity() {
 
         root.addView(row)
 
-        return root
+        return screen
     }
 
     private fun button(text: String, click: () -> Unit): Button = Button(this).apply {
@@ -455,6 +527,8 @@ class MainActivity : Activity() {
         isAllCaps = false
         textSize = 13f
         setTextColor(Color.WHITE)
+        minWidth = dp(44)
+        minimumWidth = dp(44)
         minHeight = dp(44)
         minimumHeight = dp(44)
         setPadding(dp(12), dp(8), dp(12), dp(8))
@@ -602,11 +676,13 @@ class MainActivity : Activity() {
     }
 
     private fun newConversation() {
+        stopCurrentCommand()
         commandGeneration.incrementAndGet()
         attachmentGeneration.incrementAndGet()
         // Revoke cross-channel approvals and in-flight results from the old chat.
         // This also prevents a slow voice worker from minting a late ticket.
         AgentCommandCancellation.cancel()
+        io.jarvis.mobile.ui.RuntimePresentation.reset()
         conversationStore.clear()
         ConfirmationTicketGate.discard(pendingConfirmationTicket)
         pendingConfirmationTicket = null
@@ -846,6 +922,8 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        presentationHandler.removeCallbacks(renderPresentation)
+        presentationHandler.post(renderPresentation)
         val active = VoiceForegroundService.serviceRunning
         if (active) voiceModeStartRequested = false
         if (voiceModeStopPending) {
@@ -976,6 +1054,7 @@ class MainActivity : Activity() {
         // Cancellation must work while the agent gate is busy and without
         // requiring a new OpenAI request or a fresh authenticated session.
         if (attachment == null && VoiceStopPhrases.matches(command)) {
+            stopCurrentCommand()
             AgentCommandCancellation.cancel()
             commandGeneration.incrementAndGet()
             ConfirmationTicketGate.discard(pendingConfirmationTicket)
@@ -988,7 +1067,7 @@ class MainActivity : Activity() {
                 )
             }
             append("SYSTEM: Команда отменена; уже отправленное Android-действие нельзя отозвать")
-            voice.speak("Отменено")
+
             return
         }
 
@@ -1354,6 +1433,8 @@ class MainActivity : Activity() {
         }
 
         rememberCopyableError(line)
+        if (line.startsWith("ERROR:") || line.startsWith("ACTION ERROR:") || line.startsWith("SECURITY:"))
+            io.jarvis.mobile.ui.RuntimePresentation.error(line.substringAfter(":").trim())
 
         val kind = when {
             line.startsWith("YOU: ") ->
@@ -1483,10 +1564,56 @@ class MainActivity : Activity() {
         if (wanted.isNotEmpty()) requestPermissions(wanted.toTypedArray(), 10)
     }
 
+    override fun onPause() {
+        presentationHandler.removeCallbacks(renderPresentation)
+        super.onPause()
+    }
+
+    // API 33+ uses OnBackInvokedDispatcher above. This override is solely the API 26–32 fallback.
+    @android.annotation.SuppressLint("GestureBackNavigation")
+    @Deprecated("Legacy fallback for API 26–32")
+    override fun onBackPressed() {
+        if (settingsOpen) closeSettings?.invoke() else super.onBackPressed()
+    }
+
+    private fun unregisterSettingsBack() {
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            settingsBackCallback?.let { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it) }
+        }
+        settingsBackCallback = null
+    }
+
+    private fun stopCurrentCommand() {
+        AgentCommandCancellation.cancel()
+        commandGeneration.incrementAndGet()
+        ConfirmationTicketGate.discard(pendingConfirmationTicket)
+        pendingConfirmationTicket = null
+        pendingConfirmation = null
+        voice.cancelListening()
+        io.jarvis.mobile.accessibility.JarvisAccessibilityService.instance?.clearGestureIndicator()
+        io.jarvis.mobile.ui.RuntimePresentation.stop()
+        if (VoiceForegroundService.serviceRunning || voiceModeStartRequested) {
+            voiceModeStopPending = true
+            voiceModeStartRequested = false
+            runCatching { startService(Intent(this, VoiceForegroundService::class.java)
+                .setAction(VoiceForegroundService.ACTION_STOP)) }
+                .onSuccess { waitForVoiceModeStop(16) }
+                .onFailure {
+                    voiceModeStopPending = false
+                    voiceModeButton?.text = if (VoiceForegroundService.serviceRunning) "Остановить голос" else "Голосовой режим"
+                    io.jarvis.mobile.ui.RuntimePresentation.error("Остановка голосового сервиса не подтверждена")
+                    append("VOICE MODE ERROR: Остановка сервиса не подтверждена")
+                }
+        }
+    }
+
     override fun onDestroy() {
         commandGeneration.incrementAndGet()
         attachmentGeneration.incrementAndGet()
         voiceModeStopPending = false
+        presentationHandler.removeCallbacks(renderPresentation)
+        unregisterSettingsBack()
+        closeSettings = null
         voice.destroy()
         super.onDestroy()
     }

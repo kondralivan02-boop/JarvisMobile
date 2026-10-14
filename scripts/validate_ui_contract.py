@@ -18,14 +18,16 @@ require(
 )
 require(
     'button("Настройки")' in text
-    and 'settingsPanel.visibility =' in text
+    and 'settingsScreen.visibility = View.VISIBLE' in text
+    and 'root.visibility = View.GONE' in text
+    and 'settingsScreen.visibility = View.GONE' in text
     and 'visibility = View.GONE' in text,
-    "Advanced settings must be collapsed by default and user-toggleable",
+    "Settings must open as a separate screen and hide the main interface",
 )
 require(
     'settingsPanel.addView(controlsScroll)' in text
     and 'settingsPanel.addView(modelRow)' in text
-    and 'button("Self-test")' in text
+    and 'button("Диагностика")' in text
     and 'button("Accessibility")' in text,
     "Diagnostics and manual model choice must remain in advanced settings",
 )

@@ -14,7 +14,8 @@ class AgentOrchestrator {
     var calls = 0
     var lastDiagnosticVoiceTaskId: Long? = null
     var lastCameraCaptureConfirmed = false
-    data class Outcome(val reply: String = "", val results: List<String> = emptyList(), val openAiRequestCount: Int = 0)
+    data class Outcome(val reply: String = "", val results: List<String> = emptyList(), val openAiRequestCount: Int = 0,
+        val pendingConfirmation: Action? = null, val confirmationText: String? = null)
     fun executeConfirmed(action: Action, allowAndroidActions: Boolean, cameraCaptureConfirmed: Boolean = false): Result<String> {
         calls++
         lastCameraCaptureConfirmed = cameraCaptureConfirmed
@@ -67,6 +68,7 @@ kotlinc \
   "$src/agent/runtime/CompletionVerifier.kt" \
   "$src/diagnostics/VoiceTaskTrace.kt" \
   "$src/diagnostics/LocalActionEvidence.kt" \
+  "$src/ui/RuntimePresentation.kt" \
   "$tmp/OrchestratorStub.kt" \
   "$tmp/MetricsStub.kt" \
   "$tmp/OpenAiSessionStub.kt" \

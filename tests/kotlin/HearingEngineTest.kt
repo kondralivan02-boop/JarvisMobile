@@ -14,6 +14,19 @@ fun main() {
   override fun reset(){}
   override fun close(){closed=true}
  }
+ test("speech indicator follows backend evidence and clears before decoding") {
+  val done=CountDownLatch(1);val activity=mutableListOf<Boolean>();var recognizing=false
+  val engine=HearingEngine({object:PcmSource{
+   override fun start(){}
+   override fun read(buffer:ShortArray):Int{buffer.fill(1);return buffer.size}
+   override fun stop(){}
+   override fun close(){}
+  }},{object:HearingBackend by Backend(){
+   override fun speechActive()=true
+   override fun decode(segment:ShortArray):String{check(activity.last()==false && recognizing);return "тест"}
+  }},onSpeechActivity={activity+=it},onRecognizing={recognizing=true})
+  engine.start{check(activity==listOf(true,false));done.countDown()};await(done);engine.close()
+ }
  test("bounded neural segmentation, silence and max utterance discard") {
   val gate=NeuralSpeechSegments();val frame=ShortArray(512){2000}
   repeat(20){check(gate.accept(frame,0f)==null)}

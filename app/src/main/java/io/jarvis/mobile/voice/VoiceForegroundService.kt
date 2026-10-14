@@ -85,11 +85,25 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     @Volatile
     private var activeUtteranceId: String? = null
     private var usingOnDeviceRecognizer = false
+    @Volatile private var activeHearingUiEpoch = 0L
     private val hearingCapture = io.jarvis.mobile.hearing.HearingEngine(
         { io.jarvis.mobile.hearing.AndroidPcmSource(this) },
         { Class.forName("io.jarvis.mobile.hearing.LabHearingBackend")
             .getConstructor(android.content.Context::class.java).newInstance(this)
-            as io.jarvis.mobile.hearing.HearingBackend })
+            as io.jarvis.mobile.hearing.HearingBackend },
+        onSpeechActivity = { active ->
+            val epoch = activeHearingUiEpoch
+            mainHandler.post {
+                if (running && !shuttingDown && hearingEpoch == epoch)
+                    io.jarvis.mobile.ui.RuntimePresentation.userSpeech(active)
+            }
+        }, onRecognizing = {
+            val epoch = activeHearingUiEpoch
+            mainHandler.post {
+                if (running && !shuttingDown && hearingEpoch == epoch)
+                    io.jarvis.mobile.ui.RuntimePresentation.recognizing()
+            }
+        })
     private var hearingFailed = false
     private var deliveringLocalHearing = false
     private var hearingDeferredSpeech: String? = null
@@ -118,10 +132,16 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
 
         tts = TextToSpeech(this, this).apply {
             setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(utteranceId: String?) = Unit
+                override fun onStart(utteranceId: String?) { mainHandler.post {
+                    if (running && !shuttingDown && utteranceId != null && utteranceId == activeUtteranceId) io.jarvis.mobile.ui.RuntimePresentation.tts(true)
+                } }
+                override fun onStop(utteranceId: String?, interrupted: Boolean) { mainHandler.post {
+                    if (utteranceId != null && utteranceId == activeUtteranceId) io.jarvis.mobile.ui.RuntimePresentation.tts(false)
+                } }
                 override fun onError(utteranceId: String?) {
                     mainHandler.post {
-                        if (running && utteranceId == activeUtteranceId) {
+                        if (running && utteranceId != null && utteranceId == activeUtteranceId) {
+                            io.jarvis.mobile.ui.RuntimePresentation.tts(false)
                             activeUtteranceId = null
                             scheduleListen(700L)
                         }
@@ -129,8 +149,9 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 }
                 override fun onDone(utteranceId: String?) {
                     mainHandler.post {
-                        if (running && utteranceId == activeUtteranceId) {
+                        if (running && utteranceId != null && utteranceId == activeUtteranceId) {
                             activeUtteranceId = null
+                            io.jarvis.mobile.ui.RuntimePresentation.tts(false)
                             scheduleListen(500L)
                         }
                     }
@@ -158,6 +179,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             }
 
             ACTION_STOP -> {
+                io.jarvis.mobile.ui.RuntimePresentation.stop()
+                io.jarvis.mobile.accessibility.JarvisAccessibilityService.instance?.clearGestureIndicator()
                 hearingEpoch += 1
                 hearingDeferredSpeech = null
                 shuttingDown = true
@@ -200,6 +223,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        io.jarvis.mobile.ui.RuntimePresentation.userSpeech(false)
+        io.jarvis.mobile.ui.RuntimePresentation.tts(false)
         hearingEpoch += 1
         hearingDeferredSpeech = null
         hearingCapture.close()
@@ -221,6 +246,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         mainHandler.removeCallbacksAndMessages(null)
         runCatching { recognizer.cancel() }
         recognizer.destroy()
+        io.jarvis.mobile.ui.RuntimePresentation.tts(false)
         tts.stop()
         tts.shutdown()
         super.onDestroy()
@@ -246,6 +272,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
 
     override fun onReadyForSpeech(params: android.os.Bundle?) {
         if (!running || !recognitionActive) return
+        io.jarvis.mobile.ui.RuntimePresentation.listening()
         updateNotification(
             if (processing.get()) "Слушаю «Стоп, Джарвис»"
             else "Слушаю wake-phrase «Джарвис»"
@@ -254,6 +281,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
 
     override fun onBeginningOfSpeech() {
         if (!running || !recognitionActive) return
+        io.jarvis.mobile.ui.RuntimePresentation.userSpeech(true)
         updateNotification("Слышу речь…")
     }
 
@@ -262,6 +290,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
 
     override fun onEndOfSpeech() {
         if (!running || !recognitionActive) return
+        io.jarvis.mobile.ui.RuntimePresentation.recognizing()
         updateNotification("Распознаю…")
     }
 
@@ -272,6 +301,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             return
         }
         recognitionActive = false
+        io.jarvis.mobile.ui.RuntimePresentation.userSpeech(false)
         diagnostics.recordVoiceError(error)
         VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.STT_ERROR, code = error)
         if (error == SpeechRecognizer.ERROR_TOO_MANY_REQUESTS) {
@@ -393,6 +423,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         consecutiveNoMatch = 0
         diagnostics.recordVoiceSuccess()
         VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.STT_RESULT)
+        io.jarvis.mobile.ui.RuntimePresentation.recognized(text)
         if (VoiceStopPhrases.matches(text)) {
             VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.STOP_PHRASE)
             cancelCurrentCommand()
@@ -618,6 +649,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     }
 
     private fun cancelCurrentCommand() {
+        io.jarvis.mobile.ui.RuntimePresentation.stop()
+        io.jarvis.mobile.accessibility.JarvisAccessibilityService.instance?.clearGestureIndicator()
         hearingEpoch += 1
         hearingDeferredSpeech = null
         hearingCapture.cancel()
@@ -635,6 +668,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         activeUtteranceId = null
         mainHandler.post {
             if (!running) return@post
+            io.jarvis.mobile.ui.RuntimePresentation.tts(false)
             runCatching { tts.stop() }
             updateNotification("Команда отменена")
             // Cancellation invalidates the current work immediately, but
@@ -671,6 +705,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         if (localMatch == null && isVoiceLocalOnly()) {
             VoiceTaskTrace.note(traceId, VoiceTaskTrace.Event.CLOUD_DISABLED, VoiceTaskTrace.Evidence.BLOCKED)
             TaskEvidenceLedger.blocked(traceId)
+            io.jarvis.mobile.ui.RuntimePresentation.error("Облачные команды отключены")
             speak("Это не локальная команда. Облачный запрос отключён.")
             return
         }
@@ -824,6 +859,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                         "Нет подключения к интернету"
                     else -> "Не удалось выполнить команду"
                 }
+                io.jarvis.mobile.ui.RuntimePresentation.error(message)
                 speakIfActive(message, commandIsActive)
             } finally {
                 if (!commandIsActive()) {
@@ -954,7 +990,9 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         if (localEnabled && !hearingFailed) {
             val epoch = hearingEpoch
             val commandEpoch = AgentCommandCancellation.snapshot()
+            io.jarvis.mobile.ui.RuntimePresentation.listening()
             updateNotification("Локальный слух: русский, «Джарвис»")
+            activeHearingUiEpoch = epoch
             val started = hearingCapture.start { result ->
                 mainHandler.post {
                     if (!running || shuttingDown || hearingEpoch != epoch) return@post
@@ -1035,6 +1073,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     }
 
     private fun stopListening() {
+        io.jarvis.mobile.ui.RuntimePresentation.userSpeech(false)
         hearingEpoch += 1
         hearingCapture.cancel()
         recognitionActive = false
@@ -1100,6 +1139,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         val utteranceId =
             "jarvis_voice_service_reply_" +
                 speechGeneration.incrementAndGet()
+        io.jarvis.mobile.ui.RuntimePresentation.tts(false)
         activeUtteranceId = utteranceId
         val result = tts.speak(
             clean,
@@ -1108,6 +1148,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             utteranceId
         )
         if (result == TextToSpeech.ERROR) {
+            io.jarvis.mobile.ui.RuntimePresentation.tts(false)
             activeUtteranceId = null
             scheduleListen(700L)
         }

@@ -30,13 +30,29 @@ class VoiceController(
     private var consecutiveNoMatch = 0
     @Volatile private var destroyed = false
     private var ttsReady = false
+    private var utteranceGeneration = 0L
+    private var activeUtterance: String? = null
     private var pendingSpeech: String? = null
+    init {
+        tts.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) { mainHandler.post {
+                if (!destroyed && utteranceId != null && utteranceId == activeUtterance) io.jarvis.mobile.ui.RuntimePresentation.tts(true)
+            } }
+            override fun onDone(utteranceId: String?) { finish(utteranceId) }
+            override fun onError(utteranceId: String?) { finish(utteranceId) }
+            override fun onStop(utteranceId: String?, interrupted: Boolean) { finish(utteranceId) }
+            private fun finish(id: String?) { mainHandler.post {
+                if (!destroyed && id != null && id == activeUtterance) { activeUtterance = null; io.jarvis.mobile.ui.RuntimePresentation.tts(false) }
+            } }
+        })
+    }
 
     fun listen() {
         if (recognitionActive || destroyed) return
         mainHandler.removeCallbacks(retryListening)
         consecutiveNoMatch = 0
         onStatus("Слушаю…")
+        io.jarvis.mobile.ui.RuntimePresentation.listening()
         startRecognition()
     }
 
@@ -64,6 +80,9 @@ class VoiceController(
         if (destroyed) return
         mainHandler.removeCallbacks(retryListening)
         recognitionActive = false
+        activeUtterance = null
+        io.jarvis.mobile.ui.RuntimePresentation.userSpeech(false)
+        io.jarvis.mobile.ui.RuntimePresentation.tts(false)
         consecutiveNoMatch = 0
         runCatching { recognizer.cancel() }
         pendingSpeech = null
@@ -97,7 +116,11 @@ class VoiceController(
             pendingSpeech = clean
             return
         }
-        tts.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "jarvis_reply")
+        activeUtterance = "jarvis_reply_${++utteranceGeneration}"
+        if (tts.speak(clean, TextToSpeech.QUEUE_FLUSH, null, activeUtterance) == TextToSpeech.ERROR) {
+            activeUtterance = null
+            io.jarvis.mobile.ui.RuntimePresentation.tts(false)
+        }
     }
 
     fun destroy() {
@@ -106,6 +129,8 @@ class VoiceController(
         pendingSpeech = null
         mainHandler.removeCallbacks(retryListening)
         recognizer.destroy()
+        activeUtterance = null
+        if (!VoiceForegroundService.serviceRunning) { io.jarvis.mobile.ui.RuntimePresentation.tts(false); io.jarvis.mobile.ui.RuntimePresentation.userSpeech(false) }
         tts.shutdown()
     }
 
@@ -122,17 +147,18 @@ class VoiceController(
         }
     }
 
-    override fun onReadyForSpeech(params: Bundle?) = Unit
-    override fun onBeginningOfSpeech() = Unit
+    override fun onReadyForSpeech(params: Bundle?) { if (recognitionActive && !destroyed) io.jarvis.mobile.ui.RuntimePresentation.listening() }
+    override fun onBeginningOfSpeech() { if (recognitionActive && !destroyed) io.jarvis.mobile.ui.RuntimePresentation.userSpeech(true) }
     override fun onRmsChanged(rmsdB: Float) = Unit
     override fun onBufferReceived(buffer: ByteArray?) = Unit
     override fun onEndOfSpeech() {
-        if (recognitionActive && !destroyed) onStatus("Обрабатываю…")
+        if (recognitionActive && !destroyed) { io.jarvis.mobile.ui.RuntimePresentation.recognizing(); onStatus("Обрабатываю…") }
     }
     override fun onError(error: Int) {
         // Android may deliver an error callback after cancel/destroy.
         if (!recognitionActive || destroyed) return
         recognitionActive = false
+        io.jarvis.mobile.ui.RuntimePresentation.userSpeech(false)
         diagnostics.recordVoiceError(error)
         if (error == SpeechRecognizer.ERROR_NO_MATCH) {
             // One-shot dictation must not retry forever when no speech is detected.
@@ -172,6 +198,7 @@ class VoiceController(
         if (text.isBlank()) return
         consecutiveNoMatch = 0
         diagnostics.recordVoiceSuccess()
+        io.jarvis.mobile.ui.RuntimePresentation.recognized(text)
         onText(text)
     }
 }

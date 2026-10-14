@@ -33,11 +33,14 @@ class ActionEngine(private val context: Context) {
 
     private val contactResolver by lazy { ContactResolver(context) }
 
-    fun execute(action: Action, cameraCaptureConfirmed: Boolean = false): Result<String> = runCatching {
+    fun execute(action: Action, cameraCaptureConfirmed: Boolean = false): Result<String> {
+        val presentationEpoch = AgentCommandCancellation.snapshot()
+        return runCatching {
         // Observe again at dispatch time: the UI may have changed since planning.
         if (!ActionSafetyPolicy.canDispatch(action, actionTargetDescriptor(action), cameraCaptureConfirmed)) {
             throw SecurityException("Camera shutter requires separate confirmation")
         }
+        io.jarvis.mobile.ui.RuntimePresentation.executing(io.jarvis.mobile.ui.ActionLabel.describe(action), presentationEpoch)
         when (action) {
             is Action.OpenApp -> openApp(action.appName)
             Action.Home -> requireService().global(AccessibilityService.GLOBAL_ACTION_HOME)
@@ -101,6 +104,10 @@ class ActionEngine(private val context: Context) {
             is Action.ComposeSmsNumber -> composeSmsNumber(action.number, action.text)
             is Action.CallContact -> callContact(action.name)
             is Action.CallNumber -> callNumber(action.number)
+        }
+    }.also { execution ->
+        io.jarvis.mobile.ui.RuntimePresentation.actionReturned(
+            io.jarvis.mobile.diagnostics.LocalActionEvidence.classify(action, execution), presentationEpoch)
         }
     }
 

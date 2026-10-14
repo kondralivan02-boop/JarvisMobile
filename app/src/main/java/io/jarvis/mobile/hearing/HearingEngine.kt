@@ -8,12 +8,14 @@ import java.util.concurrent.atomic.AtomicLong
 interface HearingBackend : AutoCloseable {
     fun begin()
     fun accept(frame: ShortArray): ShortArray?
+    fun speechActive(): Boolean = false
     fun decode(segment: ShortArray): String
     fun reset()
 }
 
 /** One bounded utterance per turn; native models are reused until service destruction. */
-class HearingEngine(private val sourceFactory: () -> PcmSource, private val backendFactory: () -> HearingBackend) : AutoCloseable {
+class HearingEngine(private val sourceFactory: () -> PcmSource, private val backendFactory: () -> HearingBackend,
+    private val onSpeechActivity: (Boolean) -> Unit = {}, private val onRecognizing: () -> Unit = {}) : AutoCloseable {
     data class Result(val text: String, val error: Boolean, val cancelled: Boolean,
         val samples: Int, val loadMs: Long, val decodeMs: Long)
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "jarvis-local-asr").apply { isDaemon=true } }
@@ -33,6 +35,7 @@ class HearingEngine(private val sourceFactory: () -> PcmSource, private val back
         worker.execute {
             var samples=0;var failed=false;var loadMs=0L;var decodeMs=0L;var text=""
             var segment:ShortArray?=null
+            var reportedSpeech=false
             val frame=ShortArray(512)
             var timer:java.util.concurrent.ScheduledFuture<*>?=null
             try {
@@ -62,6 +65,10 @@ class HearingEngine(private val sourceFactory: () -> PcmSource, private val back
                                 chunk.copyInto(frame,filled,0,n);filled+=n;samples+=n
                                 if(filled==512 && generation.get()==epoch) {
                                     segment=decoder.accept(frame);frame.fill(0);filled=0
+                                    if(generation.get()==epoch) {
+                                        val active=decoder.speechActive()
+                                        if(active!=reportedSpeech) { reportedSpeech=active;onSpeechActivity(active) }
+                                    }
                                 }
                             } finally { chunk.fill(0) }
                         }
@@ -74,10 +81,12 @@ class HearingEngine(private val sourceFactory: () -> PcmSource, private val back
                 source?.let { runCatching { it.stop() };runCatching { it.close() } }
                 source=null;frame.fill(0)
                 PcmCapture.releaseMicrophone()
+                onSpeechActivity(false)
             }
             // The capture is released before potentially expensive decoding, TTS or fallback.
             try {
                 if(!failed && generation.get()==epoch && segment!=null) {
+                    onRecognizing()
                     val start=System.nanoTime()
                     text=checkNotNull(backend).decode(segment!!).trim()
                     decodeMs=(System.nanoTime()-start)/1_000_000
