@@ -20,7 +20,7 @@ fun main(args: Array<String>) {
         }
         override fun remove() { Files.deleteIfExists(file) }
     }
-    val suite = ProcessRecoveryChecks(directory, keys, UUID.randomUUID().toString())
+    val suite = ProcessRecoveryChecks(directory, keys, UUID.randomUUID().toString(), if (args[2] == "timeout") 100L else 180_000L)
     when (args[1]) {
         "prepare" -> {
             println(suite.prepare(RecoveryMode.valueOf(args[2])))
@@ -41,6 +41,16 @@ fun main(args: Array<String>) {
                     check(runCatching { suite.prepare(RecoveryMode.READ) }.isFailure)
                 }
                 "no_checkpoint" -> check(runCatching { suite.verify(RecoveryMode.READ) }.isFailure)
+                "timeout" -> {
+                    suite.prepare(RecoveryMode.INTERRUPTED)
+                    val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5)
+                    while (suite.inspect() != CheckpointState.EXPIRED) {
+                        check(System.nanoTime() < deadline); Thread.sleep(10)
+                    }
+                    check(Files.isRegularFile(directory.resolve("records.cel")))
+                    check(!Files.exists(directory.resolve("records.cel.tmp")))
+                    check(runCatching { suite.verify(RecoveryMode.INTERRUPTED) }.isFailure)
+                }
                 else -> error("Unknown case")
             }
             suite.cleanup(); println("HOST NEGATIVE PASS")

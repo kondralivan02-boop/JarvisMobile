@@ -9,8 +9,8 @@ android {
         applicationId = "io.jarvis.cell07.storagegate"
         minSdk = 26
         targetSdk = 37
-        versionCode = 2
-        versionName = "0.2-cell-07.2"
+        versionCode = 3
+        versionName = "0.3-cell-07.2-manual"
         val sourceRef = System.getenv("CELL_GATE_BUILD_REF") ?: "unknown"
         require(sourceRef == "unknown" || Regex("[0-9a-f]{40}").matches(sourceRef))
         buildConfigField("String", "GATE_BUILD_REF", "\"$sourceRef\"")

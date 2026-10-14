@@ -89,11 +89,44 @@ The script installs ONLY this gate/test APK with `-r`, runs the registered
 StorageInstrumentation with mode/phase arguments, force-stops ONLY this gate,
 then starts separate verify instrumentation (twice) and explicit cleanup.
 Zero/multiple authorized devices -> BLOCKED before installation. No Jarvis install,
-force-stop, permissions or OwnerGate operations. APK UI's ordinary suite is 07.1
-same-process testing and must NOT be reported as the recovery test.
+force-stop, permissions or OwnerGate operations. Version 0.2 UI was only 07.1 same-process testing. Version 0.3 adds the manual
+recovery UI described below; instrumentation remains supported.
 
 A checkpoint can be explicitly cleared with the same runner's `phase=cleanup`,
 `mode=<mode>`. Do not clear failed evidence blindly. Process termination is not
 power-loss; no fsync/durable power-loss guarantee. The interruption tests one exact
 window, not every partial-write/rename/ack race. Multi-process concurrent writers,
 trusted human confirmation, epoch persistence/migrations/expiry remain outside gate.
+
+## CELL-07.2 manual gate (no ADB)
+
+Version 0.3 / versionCode 3, SAME applicationId and debug certificate.
+Russian UI selects READ/OFF/DELETE/WIPE/INTERRUPTED/TAMPERED/MISSING_KEY and offers
+prepare, verify recovery, explicit cleanup and SAF report export. No additional
+permissions, applications or computer required for manual runtime testing.
+
+1. Select mode, prepare, wait for saved-checkpoint instruction.
+2. Android Settings → Apps → CELL-07.2 Storage Gate → Force stop (NOT clear data).
+3. Open the app again, select the SAME mode, verify recovery, export report.
+4. Export before cleanup. Cleanup preserves reports, erases only synthetic mode
+   checkpoint/key. Repeat for other modes. Existing checkpoints are not overwritten.
+
+Prepare/cleanup/same-process verification are NOT RUN, never recovery PASS.
+Successful verification requires changed processToken and all core assertions.
+Saved PASS refers only to its timestamp/run. Report and selected mode survive
+Activity recreation and force-stop; rotation/backgrounding never satisfies death.
+Reports contain bounded timestamps/stages/status/error class/API/build/scenario,
+not contents, ciphertext, key, transcript, device fingerprint or account identity.
+Seven bounded per-mode reports survive checkpoint cleanup; SAF exports frozen text.
+Report errors retain current UI text when persistence/export fails.
+
+One process-owned bounded worker, Activity-independent execution, lifecycle polling
+only while visible, bounded export worker, no main-thread key/IO/latch waits.
+INTERRUPTED waits up to 8 seconds for the actual pause off UI. A 3-minute watchdog
+aborts/releases the paused writer if the user does not stop the app; checkpoint
+and committed baseline remain, expiry is recorded, verification cannot PASS.
+Kill the app within 3 minutes for this mode. Timeout does not auto-erase evidence.
+Host regression adds timeout/resource-release coverage to previous 10 cases.
+
+Manual force-stop covers process death, NOT battery/power loss or every crash window.
+Phone runtime and UI correctness remain unverified until actual user testing.

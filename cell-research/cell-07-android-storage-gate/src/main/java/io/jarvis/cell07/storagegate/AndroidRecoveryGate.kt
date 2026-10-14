@@ -38,6 +38,7 @@ class AndroidRecoveryGate(private val context: Context) {
         }
         val checks = sessions.getOrPut(mode) { ProcessRecoveryChecks(root, keys, processToken) }
         when (phase) {
+            "inspect" -> checks.inspect().name
             "prepare" -> checks.prepare(mode)
             "verify" -> checks.verify(mode)
             "cleanup" -> { checks.cleanup(); sessions.remove(mode); "CELL072_CLEANED ${mode.name}" }

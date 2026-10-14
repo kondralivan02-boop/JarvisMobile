@@ -35,7 +35,7 @@ for mode in ['READ', 'OFF', 'DELETE', 'WIPE', 'INTERRUPTED', 'TAMPERED', 'MISSIN
         if process.poll() is None:
             process.kill(); process.communicate(timeout=5)
         subprocess.run(command('cleanup', mode), check=True, capture_output=True, text=True, timeout=15)
-for case in ['same_process', 'prepare_collision', 'no_checkpoint']:
+for case in ['same_process', 'prepare_collision', 'no_checkpoint', 'timeout']:
     result = subprocess.run(command('negative', case), capture_output=True, text=True, timeout=15)
     assert result.returncode == 0, result.stdout + result.stderr
     assert 'HOST NEGATIVE PASS' in result.stdout
