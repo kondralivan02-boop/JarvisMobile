@@ -22,6 +22,9 @@ class MemoryBridgeValidator(
             return false
         }
 
-        return policy.allow(record)
+        return record.status == MemoryStatus.CONFIRMED &&
+            policy.canExpose(record) &&
+            lifecycle.isContextAvailable() &&
+            requestGeneration == lifecycle.currentGeneration()
     }
 }

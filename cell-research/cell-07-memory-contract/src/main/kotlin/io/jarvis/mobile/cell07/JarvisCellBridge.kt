@@ -19,3 +19,6 @@ data class ContextResponse(
     val status: MemoryResultStatus,
     val records: List<MemoryRecord> = emptyList()
 )
+
+/** Availability only; never an execution authorization. */
+enum class MemoryResultStatus { AVAILABLE, EMPTY, OFF, UNAVAILABLE }

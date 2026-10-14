@@ -9,6 +9,3 @@ interface MemoryBridgeContract {
     suspend fun requestContext(query: MemoryQuery): MemoryResult
 }
 
-interface MemoryBridgePolicy {
-    fun allow(record: MemoryRecord): Boolean
-}

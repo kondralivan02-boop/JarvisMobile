@@ -13,7 +13,8 @@ interface MemoryConfirmation {
         scope: MemoryScope
     ): MemoryCandidate
 
-    suspend fun confirm(candidateId: String): MemoryRecord
+    /** Called only by a trusted user adapter; implementations reject version mismatch. */
+    suspend fun confirm(candidateId: String, expectedVersion: Long): MemoryRecord
 
     suspend fun revoke(recordId: String)
 }
