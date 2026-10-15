@@ -17,7 +17,7 @@ object VoiceStopPhrases {
         "стоп", "остановить", "отмена", "отмени", "прекрати", "stop", "cancel"
     )
 
-    fun matches(raw: String): Boolean {
+    fun matches(raw: String, customName: String? = null): Boolean {
         val phrase = raw.lowercase(Locale.ROOT)
             .replace('ё', 'е')
             .replace(separators, " ")
@@ -25,7 +25,7 @@ object VoiceStopPhrases {
         if (phrase in commands) return true
         // Optional greeting must use the same strict wake grammar as normal commands.
         // Cancel only when the entire remainder is a recognized stop request.
-        val command = VoiceWakePhrase.commandAfterWake(raw) ?: return false
+        val command = VoiceWakePhrase.commandAfterWake(raw, customName) ?: return false
         val normalizedCommand = command.lowercase(Locale.ROOT)
             .replace('ё', 'е')
             .replace(separators, " ")
