@@ -36,6 +36,11 @@ class ActionEngine(private val context: Context) {
     fun execute(action: Action, cameraCaptureConfirmed: Boolean = false): Result<String> {
         val presentationEpoch = AgentCommandCancellation.snapshot()
         return runCatching {
+        // Spoken commands or generic confirmations never authorize protected UI.
+        if (SensitiveUiActionPolicy.isUiAutomation(action) &&
+            JarvisAccessibilityService.instance?.isSensitiveWindowActive() != false) {
+            throw SecurityException("Sensitive Android screen requires manual user control")
+        }
         // Observe again at dispatch time: the UI may have changed since planning.
         if (!ActionSafetyPolicy.canDispatch(action, actionTargetDescriptor(action), cameraCaptureConfirmed)) {
             throw SecurityException("Camera shutter requires separate confirmation")
@@ -118,7 +123,8 @@ class ActionEngine(private val context: Context) {
         screenSummary: String,
         previousResult: String?
     ): Boolean {
-        if (ScreenCaptureService.instance == null) {
+        if (JarvisAccessibilityService.instance?.isSensitiveWindowActive() != false ||
+            ScreenCaptureService.instance == null) {
             return false
         }
 
@@ -131,8 +137,8 @@ class ActionEngine(private val context: Context) {
     }
 
     fun captureVisionFrame(): String? =
-        ScreenCaptureService.instance
-            ?.captureJpegBase64()
+        if (JarvisAccessibilityService.instance?.isSensitiveWindowActive() != false) null
+        else ScreenCaptureService.instance?.captureJpegBase64()
 
     fun preflightConfirmation(action: Action): Result<String?> =
         runCatching {
