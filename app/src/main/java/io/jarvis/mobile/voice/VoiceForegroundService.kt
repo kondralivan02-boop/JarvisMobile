@@ -109,6 +109,9 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     private var hearingDeferredSpeech: String? = null
     private var hearingDeferredEpoch = 0L
     private var hearingEpoch = 0L
+    private fun selectedWakeName(): String? = VoiceWakeNameStore.selectedName(this)
+    private fun wakeLabel(): String = VoiceWakeNameStore.displayName(this)
+
     private var awaitingCommand = false
     private var commandDeadlineMs = 0L
 
@@ -212,7 +215,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 hearingFailed = false
                 running = true
                 serviceRunning = true
-                startAsForeground("Слушаю wake-phrase «Джарвис»")
+                startAsForeground("Слушаю «" + wakeLabel() + "»")
                 scheduleListen(250L)
             }
         }
@@ -274,8 +277,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         if (!running || !recognitionActive) return
         io.jarvis.mobile.ui.RuntimePresentation.listening()
         updateNotification(
-            if (processing.get()) "Слушаю «Стоп, Джарвис»"
-            else "Слушаю wake-phrase «Джарвис»"
+            if (processing.get()) "Слушаю «Стоп» или «" + wakeLabel() + "»"
+            else "Слушаю «" + wakeLabel() + "»"
         )
     }
 
@@ -424,7 +427,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         diagnostics.recordVoiceSuccess()
         VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.STT_RESULT)
         io.jarvis.mobile.ui.RuntimePresentation.recognized(text)
-        if (VoiceStopPhrases.matches(text)) {
+        if (VoiceStopPhrases.matches(text, selectedWakeName())) {
             VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.STOP_PHRASE)
             cancelCurrentCommand()
         } else if (processing.get()) {
@@ -452,7 +455,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             if (stillValid && raw.isNotBlank()) {
                 VoiceDiagnosticSession.recordStage(VoiceDiagnosticSession.Stage.WAKE_WINDOW)
                 VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.WAKE_WINDOW)
-                val followUp = VoiceWakePhrase.commandWithinWakeWindow(raw)
+                val followUp = VoiceWakePhrase.commandWithinWakeWindow(raw, selectedWakeName())
                 if (followUp.isBlank()) {
                     // Repeated "Джарвис" must never become an empty cloud task.
                     VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.WAKE_ONLY)
@@ -588,7 +591,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         }
 
         if (pending != null) {
-            val replacementCommand = VoiceWakePhrase.commandAfterWake(raw)
+            val replacementCommand = VoiceWakePhrase.commandAfterWake(raw, selectedWakeName())
             if (replacementCommand == null) {
                 VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.WAKE_MISSING)
                 scheduleListen(350L)
@@ -612,7 +615,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             return
         }
 
-        val command = VoiceWakePhrase.commandAfterWake(raw) ?: run {
+        val command = VoiceWakePhrase.commandAfterWake(raw, selectedWakeName()) ?: run {
             VoiceDiagnosticSession.recordStage(VoiceDiagnosticSession.Stage.WAKE_MISSING)
             VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.WAKE_MISSING)
             scheduleListen(350L)
