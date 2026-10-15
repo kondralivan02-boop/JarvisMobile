@@ -64,6 +64,31 @@ fun main() {
     }
     // After expiry VoiceForegroundService must instead require a fresh wake.
     check(VoiceWakePhrase.commandAfterWake("выключи фонарик") == null)
+    // User-selected name replaces Jarvis without changing the assistant's permissions.
+    check(VoiceWakePhrase.validateCustomName(" Рико ") == "Рико")
+    check(VoiceWakePhrase.validateCustomName("AI") == "AI")
+    check(VoiceWakePhrase.validateCustomName("а") == null)
+    check(VoiceWakePhrase.validateCustomName("стоп") == null)
+    check(VoiceWakePhrase.validateCustomName("привет") == null)
+    check(VoiceWakePhrase.validateCustomName("Рико!") == null)
+    check(VoiceWakePhrase.validateCustomName("два слова") == null)
+    check(VoiceWakePhrase.commandAfterWake("Рико, включи фонарик", "Рико") == "включи фонарик")
+    check(VoiceWakePhrase.commandAfterWake("Эй, Рико!", "Рико") == "")
+    check(VoiceWakePhrase.commandAfterWake("Riko open calendar", "Riko") == "open calendar")
+    check(VoiceWakePhrase.commandAfterWake("AI, stop", "AI") == "stop")
+    check(VoiceWakePhrase.commandAfterWake("Рикошет включи фонарик", "Рико") == null)
+    check(VoiceWakePhrase.commandAfterWake("я сказал Рико, включи фонарик", "Рико") == null)
+    check(VoiceWakePhrase.commandAfterWake("Джарвис, включи фонарик", "Рико") == null)
+    check(VoiceWakePhrase.commandAfterWake("Рико, включи фонарик") == null)
+    check(VoiceWakePhrase.commandAfterWake("Jarvis open calendar", "Jarvis") == "open calendar")
+    check(VoiceWakePhrase.commandWithinWakeWindow("Рико", "Рико") == "")
+    check(VoiceWakePhrase.commandWithinWakeWindow("выключи фонарик", "Рико") == "выключи фонарик")
+    check(VoiceStopPhrases.matches("Рико, стоп", "Рико"))
+    check(VoiceStopPhrases.matches("Рико, отмена", "Рико"))
+    check(VoiceStopPhrases.matches("стоп", "Рико"))
+    check(!VoiceStopPhrases.matches("Рико, стоп музыку", "Рико"))
+    check(!VoiceStopPhrases.matches("слово Рико стоп", "Рико"))
+    println("CUSTOM WAKE JVM: PASS; assertions=23")
     println("VOICE WAKE JVM: PASS; valid=${accepted.size}; invalid=${rejected.size}; window=${followUpWindow.size}")
     // Regression: "Jarvis, cancel" must cancel, not become a new cloud/local command.
     val stopAccepted = listOf(
