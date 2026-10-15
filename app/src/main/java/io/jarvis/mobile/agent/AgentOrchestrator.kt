@@ -3,6 +3,8 @@ package io.jarvis.mobile.agent
 import io.jarvis.mobile.openai.OpenAiClient
 import io.jarvis.mobile.diagnostics.VoiceDiagnosticSession
 import io.jarvis.mobile.diagnostics.LocalActionEvidence
+import io.jarvis.mobile.diagnostics.AgentStepTelemetry
+import io.jarvis.mobile.diagnostics.VoiceTaskTrace
 import io.jarvis.mobile.agent.runtime.TaskEvidenceLedger
 import io.jarvis.mobile.agent.intent.IntentClassifier
 import io.jarvis.mobile.agent.intent.IntentActionGuard
@@ -50,6 +52,8 @@ class AgentOrchestrator(
         shouldContinue: () -> Boolean = { true }
     ): Outcome {
         val presentationEpoch = AgentCommandCancellation.snapshot()
+        // Per-call flight-recorder ID is independent of voice task IDs.
+        val timingRunId = AgentStepTelemetry.beginRun()
         val commandIntent = IntentClassifier.classify(userText)
         if (commandIntent.ambiguousCapture) {
             return Outcome(
@@ -121,24 +125,54 @@ class AgentOrchestrator(
                 }
             }
 
-            val screenSummary =
+            val screenSummary = AgentStepTelemetry.measure(
+                timingRunId, round + 1, executedActions,
+                AgentStepTelemetry.Stage.SCREEN_OBSERVATION
+            ) {
                 observeScreenAfterTransition(
                     previousAction = previousAction,
                     previousResult = previousResult,
                     shouldContinue = shouldContinue
                 )
+            }
+            // Package observation confirms only foreground transition, not
+            // success of the original multi-step user request.
+            val transitionObserved = when {
+                previousAction is Action.OpenApp &&
+                    previousResult?.startsWith("App launch request sent for ") == true ->
+                    appLaunchVerified(previousResult, screenSummary)
+                previousAction is Action.OpenNotification &&
+                    previousResult?.startsWith("Notification open request sent for ") == true ->
+                    notificationOpenVerified(previousResult, screenSummary)
+                else -> null
+            }
+            if (transitionObserved != null) {
+                AgentStepTelemetry.record(
+                    timingRunId, round + 1, executedActions,
+                    AgentStepTelemetry.Stage.TRANSITION_CHECK, 0L,
+                    if (transitionObserved) AgentStepTelemetry.Outcome.TARGET_OBSERVED
+                    else AgentStepTelemetry.Outcome.TARGET_NOT_OBSERVED
+                )
+            }
             val screenImage = if (
                 engine.shouldUseVision(
                     screenSummary,
                     previousResult
                 )
             ) {
-                engine.captureVisionFrame()
+                AgentStepTelemetry.measure(
+                    timingRunId, round + 1, executedActions,
+                    AgentStepTelemetry.Stage.VISION_CAPTURE
+                ) { engine.captureVisionFrame() }
             } else {
                 null
             }
 
             val raw = try {
+                AgentStepTelemetry.measure(
+                    timingRunId, round + 1, executedActions,
+                    AgentStepTelemetry.Stage.CLOUD_REQUEST
+                ) {
                 if (screenImage != null) {
                     runCatching {
                         client.askForActionPlan(
@@ -182,7 +216,7 @@ class AgentOrchestrator(
                         onHttpAttempt = recordOpenAiRequest
                     )
                 }
-
+                }
             } catch (error: OpenAiHttpException) {
                 if (error.statusCode == 429) {
                     val retryAfter =
@@ -578,13 +612,29 @@ class AgentOrchestrator(
                 VoiceDiagnosticSession.Stage.ACTION_DISPATCH,
                 "task=$diagnosticVoiceTaskId action=$diagnosticActionType number=${executedActions + 1}"
             )
-            val execution = executeConfirmed(action, allowAndroidActions = allowAndroidActions)
+            val execution = AgentStepTelemetry.measure(
+                timingRunId, round + 1, executedActions + 1,
+                AgentStepTelemetry.Stage.ACTION_DISPATCH
+            ) { executeConfirmed(action, allowAndroidActions = allowAndroidActions) }
+            val typedEvidence = LocalActionEvidence.classify(action, execution)
+            AgentStepTelemetry.record(
+                timingRunId, round + 1, executedActions + 1,
+                AgentStepTelemetry.Stage.ACTION_EVIDENCE, 0L,
+                when (typedEvidence) {
+                    VoiceTaskTrace.Evidence.STATE_CONFIRMED -> AgentStepTelemetry.Outcome.STATE_CONFIRMED
+                    VoiceTaskTrace.Evidence.RETURNED_UNVERIFIED -> AgentStepTelemetry.Outcome.RETURNED_UNVERIFIED
+                    VoiceTaskTrace.Evidence.FAILED -> AgentStepTelemetry.Outcome.FAILED
+                    VoiceTaskTrace.Evidence.BLOCKED -> AgentStepTelemetry.Outcome.BLOCKED
+                    VoiceTaskTrace.Evidence.CANCELLED -> AgentStepTelemetry.Outcome.CANCELLED
+                    VoiceTaskTrace.Evidence.NONE -> AgentStepTelemetry.Outcome.RETURNED_UNVERIFIED
+                }
+            )
             if (diagnosticVoiceTaskId != null) {
                 TaskEvidenceLedger.recordActionResult(diagnosticVoiceTaskId, action, execution)
             }
             if (diagnosticVoiceTaskId != null) VoiceDiagnosticSession.recordStage(
                 VoiceDiagnosticSession.Stage.ACTION_RESULT,
-                "task=$diagnosticVoiceTaskId action=$diagnosticActionType evidence=${LocalActionEvidence.classify(action, execution).name}"
+                "task=$diagnosticVoiceTaskId action=$diagnosticActionType evidence=${typedEvidence.name}"
             )
             val resultText = execution.fold(
                 onSuccess = { it },
@@ -608,13 +658,15 @@ class AgentOrchestrator(
                 explicitPhotoCapturesRemaining -= 1
             }
 
-            Thread.sleep(
-                if (execution.isFailure) {
-                    FAILURE_SETTLE_DELAY_MS
-                } else {
-                    UI_SETTLE_DELAY_MS
-                }
-            )
+            AgentStepTelemetry.measure(
+                timingRunId, round + 1, executedActions,
+                AgentStepTelemetry.Stage.UI_SETTLE
+            ) {
+                Thread.sleep(
+                    if (execution.isFailure) FAILURE_SETTLE_DELAY_MS
+                    else UI_SETTLE_DELAY_MS
+                )
+            }
         }
 
         results += "STOPPED: maximum planner rounds reached"

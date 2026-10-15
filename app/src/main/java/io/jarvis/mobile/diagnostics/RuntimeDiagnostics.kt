@@ -134,6 +134,13 @@ class RuntimeDiagnostics(private val context: Context) {
             TaskEvidenceLedger.latencyDiagnostic()
         )
 
+        val stepEntries = AgentStepTelemetry.recent()
+        results += Result(
+            if (stepEntries.isEmpty()) Status.NOT_CONFIGURED else Status.PASS,
+            "Cloud step timing",
+            "events=" + stepEntries.size + " scope=process-local; see extended journal"
+        )
+
         val openAiMetrics =
             OpenAiCommandMetrics.snapshot()
         results += Result(
@@ -219,6 +226,11 @@ class RuntimeDiagnostics(private val context: Context) {
         appendLine()
         appendLine("[TASK EVIDENCE TIMELINE]")
         appendLine(TaskEvidenceLedger.detailedDiagnostic())
+        appendLine()
+        appendLine("[CLOUD STEP TIMING]")
+        appendLine(AgentStepTelemetry.detailedDiagnostic())
+        appendLine("NOTE: CLOUD_REQUEST includes network, model latency and optional vision fallback.")
+        appendLine("NOTE: TARGET_OBSERVED verifies a foreground package only, not the whole task.")
         appendLine()
         appendLine("[NOT MEASURED]")
         appendLine("actual speech transcript; STT alternatives/confidence; cloud plan details;")
