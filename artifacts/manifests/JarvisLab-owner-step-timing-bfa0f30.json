@@ -21,13 +21,16 @@
   "required_destinations": {
     "github": {
       "required": true,
-      "status": "BLOCKED_BINARY_UPLOAD",
-      "binary_uploaded": false,
+      "status": "VERIFIED",
+      "binary_uploaded": true,
       "repository": "kondralivan02-boop/JarvisMobile",
-      "target_branch": "artifact/lab-step-timing-bfa0f30",
+      "target_branch": "artifact/lab-owner-6a9e9a9",
       "target_path": "downloads/JarvisLab-owner-step-timing-bfa0f30.apk",
-      "binary_url": null,
-      "reason": "GitHub connector accepts text content only; no authenticated GitHub binary transport available in this session"
+      "binary_url": "https://github.com/kondralivan02-boop/JarvisMobile/blob/f38abbbba3ecfab145b7ba7a0502f8eb6aa5ca43/downloads/JarvisLab-owner-step-timing-bfa0f30.apk",
+      "commit_sha": "f38abbbba3ecfab145b7ba7a0502f8eb6aa5ca43",
+      "git_blob_sha1": "570ba2fc6002fb18ac199d67b90f0451110900a7",
+      "byte_integrity_evidence": "Remote Git tree blob SHA-1 exactly matches Git blob SHA-1 computed from the locally SHA-256-verified 53,065,990-byte APK",
+      "remote_binary_downloaded_back": false
     },
     "google_drive": {
       "required": true,
@@ -40,7 +43,7 @@
       "downloaded_back_and_rehashed": false
     }
   },
-  "aggregate_status": "PARTIAL",
+  "aggregate_status": "PUBLISHED_PENDING_DRIVE_HASH_READBACK",
   "archive_rule": "Additive destinations only. Never move, delete, rename or overwrite earlier source revisions or APKs without explicit owner authorization.",
   "safety": {
     "no_github_actions": true,
@@ -49,5 +52,6 @@
     "keep_owner_gate": true,
     "do_not_uninstall_installed_lab": true,
     "do_not_store_secrets": true
-  }
+  },
+  "verification_notes": "Both required destinations contain the APK. GitHub object identity verified against local bytes; Drive upload metadata and size verified but Drive download/readback SHA-256 not performed."
 }
