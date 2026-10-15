@@ -58,7 +58,9 @@ object AgentStepTelemetry {
         try {
             return block()
         } catch (error: Throwable) {
-            outcome = Outcome.FAILED
+            outcome = if (error is InterruptedException ||
+                error is java.util.concurrent.CancellationException) Outcome.CANCELLED
+            else Outcome.FAILED
             throw error
         } finally {
             record(runId, round, step, stage,

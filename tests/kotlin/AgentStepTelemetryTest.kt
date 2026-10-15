@@ -14,6 +14,12 @@ fun main() {
     }
     check(failure.isFailure)
     check(AgentStepTelemetry.recent().last().outcome == AgentStepTelemetry.Outcome.FAILED)
+    runCatching {
+        AgentStepTelemetry.measure(id, 1, 1, AgentStepTelemetry.Stage.UI_SETTLE) {
+            throw InterruptedException("STOPPED")
+        }
+    }
+    check(AgentStepTelemetry.recent().last().outcome == AgentStepTelemetry.Outcome.CANCELLED)
     AgentStepTelemetry.record(id, 2, 1, AgentStepTelemetry.Stage.TRANSITION_CHECK,
         -100, AgentStepTelemetry.Outcome.TARGET_NOT_OBSERVED)
     check(AgentStepTelemetry.recent().last().durationMs == 0L)
