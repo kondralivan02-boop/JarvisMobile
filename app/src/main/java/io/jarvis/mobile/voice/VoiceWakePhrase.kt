@@ -1,30 +1,49 @@
 package io.jarvis.mobile.voice
 
+import java.util.Locale
+
 /**
- * Accepts a direct address to Jarvis at the start of the utterance,
- * optionally preceded by a short greeting. Never search the middle of speech:
- * a quoted name or part of another word is not an activation.
- *
- * A null result means no valid wake address. An empty string is wake-only,
- * so VoiceForegroundService can preserve its existing follow-up window.
+ * Accept a wake address only at the start of a recognized utterance.
+ * Custom names replace (not expand) the default Jarvis/Jarvis aliases.
+ * ASR text is a hypothesis; matching it does not authenticate a user.
  */
 object VoiceWakePhrase {
-    private val invocation = Regex(
+    const val DEFAULT_NAME = "Джарвис"
+    private val defaultInvocation = Regex(
         """^(?:(?:привет|эй|hello|hey)[\s,.:;!?\-–—]+)?(?:джарвис|jarvis)(?=$|[\s,.:;!?\-–—])""",
         RegexOption.IGNORE_CASE
     )
+    private val forbiddenNames = setOf(
+        "привет", "эй", "hello", "hey",
+        "стоп", "отмена", "отмени", "остановить", "прекрати",
+        "stop", "cancel"
+    )
 
-    /**
-     * The wake word is optional only while a previously opened follow-up window
-     * is still valid. Repeated direct address must be removed before exact local
-     * routing; a second wake-only utterance returns an empty command.
-     */
-    fun commandWithinWakeWindow(raw: String): String =
-        commandAfterWake(raw) ?: raw.trim()
+    /** One word, 2-16 letters; never accept regex syntax or commands as a wake name. */
+    fun validateCustomName(raw: String): String? {
+        val name = raw.trim()
+        if (name.length !in 2..16 || !name.all { it.isLetter() }) return null
+        if (name.lowercase(Locale.ROOT) in forbiddenNames) return null
+        return name
+    }
 
-    fun commandAfterWake(raw: String): String? {
+    private fun invocation(customName: String?): Regex {
+        val name = customName?.let(::validateCustomName) ?: return defaultInvocation
+        if (name.equals(DEFAULT_NAME, ignoreCase = true) ||
+            name.equals("Jarvis", ignoreCase = true)) return defaultInvocation
+        return Regex(
+            """^(?:(?:привет|эй|hello|hey)[\s,.:;!?\-–—]+)?(?:${Regex.escape(name)})(?=$|[\s,.:;!?\-–—])""",
+            RegexOption.IGNORE_CASE
+        )
+    }
+
+    fun commandWithinWakeWindow(raw: String, customName: String? = null): String =
+        commandAfterWake(raw, customName) ?: raw.trim()
+
+    /** Null: not addressed; empty: wake-only; otherwise a command. */
+    fun commandAfterWake(raw: String, customName: String? = null): String? {
         val text = raw.trim()
-        val prefix = invocation.find(text) ?: return null
+        val prefix = invocation(customName).find(text) ?: return null
         return text.substring(prefix.value.length)
             .trim(' ', '\t', '\n', '\r', ',', '.', ':', ';', '-', '!', '?', '–', '—')
     }
