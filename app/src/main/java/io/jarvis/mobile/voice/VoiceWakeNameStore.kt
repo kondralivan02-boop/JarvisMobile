@@ -4,8 +4,8 @@ import android.content.Context
 import io.jarvis.mobile.BuildConfig
 
 /**
- * User-visible voice preference. Never used as an OwnerGate identity,
- * permission, confirmation, or CELL memory record.
+ * User-visible Lab voice preference. This value is only a wake-word label;
+ * it does not authorize commands, grant permissions, or represent identity.
  */
 object VoiceWakeNameStore {
     private const val PREFS = "voice_wake_name"
