@@ -260,7 +260,7 @@ require(
     and "ownerGate.canExecuteAndroidActions(" in voice,
     "Voice confirmation must re-check owner authorization",
 )
-replacement_start = voice.index("val replacementCommand = VoiceWakePhrase.commandAfterWake(raw)")
+replacement_start = voice.index("val replacementCommand = VoiceWakePhrase.commandAfterWake(raw, selectedWakeName())")
 replacement_end = voice.index("executeCommand(replacementCommand)", replacement_start)
 replacement_flow = voice[replacement_start:replacement_end]
 require(

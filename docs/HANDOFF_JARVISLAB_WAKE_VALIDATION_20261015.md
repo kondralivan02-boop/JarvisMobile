@@ -8,7 +8,7 @@ name followed by STOP could reach normal planning instead of cancelling before
 authentication/busy checks. The UI now passes VoiceWakeNameStore.selectedName,
 matching the foreground service. Non-Lab returns null and retains its grammar.
 
-Three old validators required exact pre-custom-name signatures. Updated them
+Four old validators required exact pre-custom-name signatures. Updated them
 to require the actual selected-name argument and preserved ordering checks.
 The UI cancellation guard now explicitly rejects a missing matcher (index -1).
 validate_user_wake_name.py includes a regression for the one-shot/UI call site;
