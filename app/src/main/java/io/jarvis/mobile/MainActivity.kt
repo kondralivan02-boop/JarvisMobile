@@ -46,6 +46,7 @@ import io.jarvis.mobile.storage.ConversationStore
 import io.jarvis.mobile.storage.ConversationUpdateGate
 import io.jarvis.mobile.voice.VoiceController
 import io.jarvis.mobile.voice.VoiceForegroundService
+import io.jarvis.mobile.voice.VoiceWakeNameStore
 import io.jarvis.mobile.voice.VoiceStopPhrases
 import io.jarvis.mobile.vision.ScreenCaptureService
 
@@ -215,12 +216,14 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
+        val assistantTitle = TextView(this).apply {
+            text = if (BuildConfig.APPLICATION_ID.endsWith(".lab"))
+                VoiceWakeNameStore.displayName(this@MainActivity) else "Jarvis"
+            textSize = 21f
+            setTextColor(Color.WHITE)
+        }
         header.addView(
-            TextView(this).apply {
-                text = "Jarvis"
-                textSize = 21f
-                setTextColor(Color.WHITE)
-            },
+            assistantTitle,
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         )
         header.addView(button("Новый чат") { newConversation() })
@@ -288,6 +291,52 @@ class MainActivity : Activity() {
             addView(controls)
         }
         settingsPanel.addView(controlsScroll)
+        if (BuildConfig.APPLICATION_ID.endsWith(".lab")) {
+            settingsPanel.addView(TextView(this).apply {
+                text = "Как ко мне обращаться?"
+                textSize = 16f
+                setTextColor(Color.WHITE)
+            })
+            val wakeNameInput = EditText(this).apply {
+                setSingleLine(true)
+                inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                    android.text.InputType.TYPE_TEXT_FLAG_CAP_WORDS
+                filters = arrayOf(android.text.InputFilter.LengthFilter(16))
+                hint = "Имя для голосового обращения"
+                setText(VoiceWakeNameStore.displayName(this@MainActivity))
+            }
+            settingsPanel.addView(wakeNameInput)
+            val wakeNameHint = TextView(this).apply {
+                text = "Одно слово, 2–16 букв. Слишком короткое имя может распознаваться неверно."
+                textSize = 12f
+                setTextColor(Color.LTGRAY)
+            }
+            val wakeNameControls = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+            }
+            wakeNameControls.addView(button("Сохранить имя") {
+                if (VoiceWakeNameStore.save(this, wakeNameInput.text.toString())) {
+                    val selected = VoiceWakeNameStore.displayName(this)
+                    assistantTitle.text = selected
+                    wakeNameInput.setText(selected)
+                    wakeNameHint.text = "Имя сохранено: «" + selected + "». Произнеси его в начале команды."
+                } else {
+                    wakeNameHint.text = "Не удалось сохранить. Используй одно слово из 2–16 букв, не команду «Стоп»."
+                }
+            })
+            wakeNameControls.addView(button("Сбросить") {
+                if (VoiceWakeNameStore.reset(this)) {
+                    val current = VoiceWakeNameStore.displayName(this)
+                    assistantTitle.text = current
+                    wakeNameInput.setText(current)
+                    wakeNameHint.text = "Имя сброшено. Голосовой вызов: «" + current + "»."
+                } else {
+                    wakeNameHint.text = "Не удалось сохранить сброс имени."
+                }
+            })
+            settingsPanel.addView(wakeNameControls)
+            settingsPanel.addView(wakeNameHint)
+        }
         io.jarvis.mobile.cell.CellSettings.attach(this, settingsPanel)
         if (io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab")) {
             settingsPanel.addView(android.widget.Switch(this).apply {
@@ -504,7 +553,7 @@ class MainActivity : Activity() {
         row.addView(
             button("🎙") {
                 if (VoiceForegroundService.serviceRunning || voiceModeStartRequested || voiceModeStopPending) {
-                    voiceStatus?.text = "Голосовой режим уже слушает. Скажите «Джарвис»."
+                    voiceStatus?.text = "Голосовой режим уже слушает. Скажите «" + VoiceWakeNameStore.displayName(this) + "»."
                 } else {
                     voice.listen()
                 }
@@ -891,7 +940,7 @@ class MainActivity : Activity() {
                 VoiceForegroundService.serviceRunning -> {
                     voiceModeStartRequested = false
                     voiceModeButton?.text = "Остановить голос"
-                    voiceStatus?.text = "Слушаю «Джарвис»"
+                    voiceStatus?.text = "Слушаю «" + VoiceWakeNameStore.displayName(this) + "»"
                 }
                 remainingChecks == 0 -> {
                     voiceModeStartRequested = false
@@ -935,7 +984,7 @@ class MainActivity : Activity() {
             if (active || voiceModeStartRequested) "Остановить голос"
             else "Голосовой режим"
         voiceStatus?.text = when {
-            active -> "Слушаю «Джарвис»"
+            active -> "Слушаю «" + VoiceWakeNameStore.displayName(this) + "»"
             voiceModeStartRequested -> "Запускаю голосовой режим…"
             else -> "Голосовой режим выключен"
         }
