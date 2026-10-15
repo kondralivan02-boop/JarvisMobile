@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "record_date": "2026-10-15",
+  "artifact": "JarvisLab-owner-step-timing-bfa0f30.apk",
+  "artifact_kind": "owner-bound Android APK",
+  "source": {
+    "repository": "kondralivan02-boop/JarvisMobile",
+    "branch": "feature/lab-step-timing-20261015",
+    "build_commit": "bfa0f30aa7e61d3fc3c8fbe7999dd13be87124c6",
+    "source_status": "VERIFIED_IN_GITHUB"
+  },
+  "binary": {
+    "bytes": 53065990,
+    "sha256": "59a43734288bc191ff81e58cccdb5d7b94b29207788fc4594b7aab8027789a5e",
+    "sha256_status": "VERIFIED_LOCAL_BYTES",
+    "package_id": "io.jarvis.mobile.lab",
+    "version_code": 7,
+    "signer_certificate_sha256": "50f25d94e40cfb0ff27e8012a50c723ed9f8c01cef7c1287a44cbff51d026610",
+    "certificate_status": "EXTRACTED_FROM_APK_V2_SIGNING_BLOCK"
+  },
+  "required_destinations": {
+    "github": {
+      "required": true,
+      "status": "BLOCKED_BINARY_UPLOAD",
+      "binary_uploaded": false,
+      "repository": "kondralivan02-boop/JarvisMobile",
+      "target_branch": "artifact/lab-step-timing-bfa0f30",
+      "target_path": "downloads/JarvisLab-owner-step-timing-bfa0f30.apk",
+      "binary_url": null,
+      "reason": "GitHub connector accepts text content only; no authenticated GitHub binary transport available in this session"
+    },
+    "google_drive": {
+      "required": true,
+      "status": "UPLOADED_METADATA_ONLY",
+      "binary_uploaded": true,
+      "file_id": "1upbBBG_Dt73ZNZ3wzUBYMEO00dMUGjvc",
+      "url": "https://drive.google.com/file/d/1upbBBG_Dt73ZNZ3wzUBYMEO00dMUGjvc/view?usp=drivesdk",
+      "folder_id": "1OBJN3j0mPmJtghawMQ1efDGf5a5S5hKt",
+      "size_bytes_verified": 53065990,
+      "downloaded_back_and_rehashed": false
+    }
+  },
+  "aggregate_status": "PARTIAL",
+  "archive_rule": "Additive destinations only. Never move, delete, rename or overwrite earlier source revisions or APKs without explicit owner authorization.",
+  "safety": {
+    "no_github_actions": true,
+    "no_main_changes": true,
+    "cell": "OFF/HOLD",
+    "keep_owner_gate": true,
+    "do_not_uninstall_installed_lab": true,
+    "do_not_store_secrets": true
+  }
+}

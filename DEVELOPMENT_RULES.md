@@ -83,3 +83,9 @@ Before changing auth/scopes/endpoints or relying on new Android restrictions:
 
 - check current official documentation;
 - record the source/decision in repo docs when material.
+
+## Versioned artifact storage and additive mirrors
+
+- Follow [the JarvisLab artifact storage policy](docs/ARTIFACT_STORAGE_POLICY.md) when publishing source archives, APK files, reports or new storage mirrors.
+- New storage targets add copies; they never replace existing mandatory destinations or change old URLs. Keep each APK version independently, verify per-destination SHA-256 and publish an honest PARTIAL status if any destination failed.
+- Never overwrite/delete old artifacts, weaken OwnerGate, run GitHub Actions or touch `main` just to publish a binary. A text-only GitHub manifest does not count as a GitHub APK upload.
