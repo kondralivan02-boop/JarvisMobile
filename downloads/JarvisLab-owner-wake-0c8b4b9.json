@@ -1,0 +1,29 @@
+{
+  "build_ref": "0c8b4b9f33935eb46a04124abc08b8c42d56f9be",
+  "source_branch": "feature/lab-user-wake-name-20261015",
+  "filename": "JarvisLab-owner-wake-0c8b4b9.apk",
+  "size_bytes": 53159483,
+  "sha256": "7c1483043f6da5f3cd91b776c71f3097ec4e12304a03550fb9b25e9ba7a0cd00",
+  "application_id": "io.jarvis.mobile.lab",
+  "version_code": 7,
+  "owner_mode": "LOCKED",
+  "signer_certificate_sha256": "50f25d94e40cfb0ff27e8012a50c723ed9f8c01cef7c1287a44cbff51d026610",
+  "signature_v2": "PASS",
+  "update_compatibility": "PASS (compared with bfa0f30 Lab)",
+  "assembleLab": "PASS",
+  "lintLab": "PASS",
+  "device_test": "NOT RUN",
+  "mirrors": {
+    "github": {
+      "status": "VERIFIED",
+      "verification": "binary readback and SHA-256",
+      "url": "https://github.com/kondralivan02-boop/JarvisMobile/blob/artifact/lab-owner-6a9e9a9/downloads/JarvisLab-owner-wake-0c8b4b9.apk"
+    },
+    "google_drive": {
+      "status": "BLOCKED",
+      "folder_id": "1OBJN3j0mPmJtghawMQ1efDGf5a5S5hKt",
+      "reason": "No Google Drive connector/upload capability exposed in this cloud session"
+    }
+  },
+  "overall_status": "PARTIAL"
+}
