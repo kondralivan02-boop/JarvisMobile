@@ -41,9 +41,11 @@ require("AgentCommandCancellation.cancel()" in cancel,
         "Voice cancellation must invalidate the shared epoch")
 require("commandGeneration.incrementAndGet()" in cancel,
         "Voice cancellation must invalidate the local command generation")
-require("VoiceStopPhrases.matches(text)" in results,
+voice_stop = "VoiceStopPhrases.matches(text, selectedWakeName())"
+ui_stop = "VoiceStopPhrases.matches(command, VoiceWakeNameStore.selectedName(this))"
+require(voice_stop in results,
         "Stop phrase must be recognized from final speech results")
-require(results.find("VoiceStopPhrases.matches(text)") < results.find("processing.get()"),
+require(0 <= results.find(voice_stop) < results.find("processing.get()"),
         "Stop phrase must be handled before busy results are ignored")
 require("processing.get()" not in listen.split("if (!running", 1)[-1].split("return", 1)[0],
         "Recognizer must be startable during processing")
@@ -57,9 +59,9 @@ require("AgentCommandCancellation.isActive(cancellationEpoch)" in voice and
 require("AgentCommandCancellation.isActive(cancellationEpoch)" in send and
         send.count("AgentCommandCancellation.isActive(cancellationEpoch)") == 3,
         "All three UI worker paths must check shared cancellation epoch")
-require(send.find("VoiceStopPhrases.matches(command)") < send.find("val s = session"),
+require(0 <= send.find(ui_stop) < send.find("val s = session"),
         "UI cancellation must not wait for login")
-require(send.find("VoiceStopPhrases.matches(command)") < send.find("AgentExecutionGate.tryAcquire()"),
+require(0 <= send.find(ui_stop) < send.find("AgentExecutionGate.tryAcquire()"),
         "UI cancellation must bypass the busy execution gate")
 require("VoiceForegroundService.ACTION_CANCEL_COMMAND" in send,
         "UI cancellation must reach running voice mode")
@@ -69,7 +71,7 @@ require("ACTION_CANCEL_COMMAND" in voice and "ACTION_STOP" in voice,
         "Stop current command and stop voice service must remain separate actions")
 require("AtomicLong" in gate and "fun snapshot()" in gate and "fun cancel()" in gate,
         "Cancellation epoch must be atomic")
-require("fun matches(raw: String)" in phrases,
+require("fun matches(raw: String, customName: String? = null)" in phrases,
         "Shared exact stop phrase matcher must exist")
 require(phrases.rstrip().endswith("}\n}"),
         "VoiceStopPhrases object must be closed: regression from unbuilt code")

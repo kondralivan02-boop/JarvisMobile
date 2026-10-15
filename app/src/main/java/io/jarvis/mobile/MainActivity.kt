@@ -1102,7 +1102,7 @@ class MainActivity : Activity() {
 
         // Cancellation must work while the agent gate is busy and without
         // requiring a new OpenAI request or a fresh authenticated session.
-        if (attachment == null && VoiceStopPhrases.matches(command)) {
+        if (attachment == null && VoiceStopPhrases.matches(command, VoiceWakeNameStore.selectedName(this))) {
             stopCurrentCommand()
             AgentCommandCancellation.cancel()
             commandGeneration.incrementAndGet()

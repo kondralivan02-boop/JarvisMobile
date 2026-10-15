@@ -23,6 +23,9 @@ checks = {
         and "VoiceWakeNameStore.reset(this)" in activity,
     "no voice name authority": "OwnerGate" not in prefs and "CELL" not in wake
 }
+checks["one-shot and typed cancellation use selected name"] = (
+    "VoiceStopPhrases.matches(command, VoiceWakeNameStore.selectedName(this))" in activity
+)
 for name, passed in checks.items():
     print(("PASS" if passed else "FAIL") + " | " + name)
 if not all(checks.values()):

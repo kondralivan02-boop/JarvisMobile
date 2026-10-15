@@ -13,7 +13,7 @@ controller=(r/'app/src/main/java/io/jarvis/mobile/voice/VoiceController.kt').rea
 assert 'VoiceForegroundService.ACTION_SPEAK' in controller
 assert 'PcmCapture.anyBusy()' in controller
 final=v[v.index('override fun onResults'):v.index('private fun handleRecognizedText')]
-assert final.index('VoiceStopPhrases.matches(text)') < final.index('processing.get()')
+assert final.index('VoiceStopPhrases.matches(text, selectedWakeName())') < final.index('processing.get()')
 assert 'handleRecognizedText(text)' in final
 assert '!hearingPrefs.getBoolean("system_fallback", true)' in v
 assert 'activeUtteranceId != null' in v[v.index('private fun listenNow'):v.index('private fun stopListening')]
