@@ -1,6 +1,8 @@
 package io.jarvis.mobile.accessibility
 
 import android.accessibilityservice.AccessibilityService
+import android.app.KeyguardManager
+import android.content.Context
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
 import android.graphics.Rect
@@ -9,6 +11,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import io.jarvis.mobile.agent.Action
 import io.jarvis.mobile.agent.ActionSafetyPolicy
+import io.jarvis.mobile.agent.DeviceLockActionPolicy
 import io.jarvis.mobile.agent.SensitiveUiActionPolicy
 
 class JarvisAccessibilityService : AccessibilityService() {
@@ -96,8 +99,18 @@ class JarvisAccessibilityService : AccessibilityService() {
 
     fun global(action: Int): Boolean = performGlobalAction(action)
 
-    /** Fail closed on missing or truncated tree. Allows human manual interaction. */
+    /** Query both Android states; error or missing system service denies UI automation. */
+    private fun isSystemLockActiveOrUnknown(): Boolean = runCatching {
+        val keyguard = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        keyguard == null || DeviceLockActionPolicy.blocksAutomation(
+            keyguard.isDeviceLocked,
+            keyguard.isKeyguardLocked
+        )
+    }.getOrDefault(true)
+
+    /** Fail closed on locked OS, missing or truncated tree. Human touch is unaffected. */
     fun isSensitiveWindowActive(): Boolean {
+        if (isSystemLockActiveOrUnknown()) return true
         val root = rootInActiveWindow ?: return true
         val pkg = root.packageName?.toString()
         if (pkg.isNullOrBlank()) return true
