@@ -88,9 +88,9 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     @Volatile private var activeHearingUiEpoch = 0L
     private val hearingCapture = io.jarvis.mobile.hearing.HearingEngine(
         { io.jarvis.mobile.hearing.AndroidPcmSource(this) },
-        { Class.forName("io.jarvis.mobile.hearing.LabHearingBackend")
-            .getConstructor(android.content.Context::class.java).newInstance(this)
-            as io.jarvis.mobile.hearing.HearingBackend },
+        { io.jarvis.mobile.hearing.HearingBackendWarmup.takeOrCreate {
+            io.jarvis.mobile.hearing.LabHearingBackendFactory.create(applicationContext)
+        } },
         onSpeechActivity = { active ->
             val epoch = activeHearingUiEpoch
             mainHandler.post {
@@ -102,6 +102,11 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             mainHandler.post {
                 if (running && !shuttingDown && hearingEpoch == epoch)
                     io.jarvis.mobile.ui.RuntimePresentation.recognizing()
+            }
+        }, onCaptureReady = {
+            // This fires only after AudioRecord.startRecording() has succeeded.
+            if (running && !shuttingDown) {
+                VoiceStartLatency.listeningReady()
             }
         })
     private var hearingFailed = false
@@ -127,11 +132,11 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         session = auth.existingSession()
         selectedModel = null
 
-        recognizer = createRecognizer().apply {
-            setRecognitionListener(
-                this@VoiceForegroundService
-            )
-        }
+        // Local hearing uses its own AudioRecord/Zipformer and does not need
+        // Android's SpeechRecognizer at cold start. Construct it on fallback.
+        val localEnabled = io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab") &&
+            getSharedPreferences("hearing", MODE_PRIVATE).getBoolean("local_enabled", false)
+        if (!localEnabled) ensureRecognizer()
 
         tts = TextToSpeech(this, this).apply {
             setOnUtteranceProgressListener(object : UtteranceProgressListener() {
@@ -220,8 +225,9 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 hearingFailed = false
                 running = true
                 serviceRunning = true
-                startAsForeground("Слушаю «" + wakeLabel() + "»")
-                scheduleListen(250L)
+                VoiceStartLatency.serviceStarted()
+                startAsForeground("Запускаю локальный слух…")
+                scheduleListen(0L)
             }
         }
 
@@ -252,8 +258,10 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         activeUtteranceId = null
         speechGeneration.incrementAndGet()
         mainHandler.removeCallbacksAndMessages(null)
-        runCatching { recognizer.cancel() }
-        recognizer.destroy()
+        if (::recognizer.isInitialized) {
+            runCatching { recognizer.cancel() }
+            recognizer.destroy()
+        }
         io.jarvis.mobile.ui.RuntimePresentation.tts(false)
         tts.stop()
         tts.shutdown()
@@ -280,6 +288,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
 
     override fun onReadyForSpeech(params: android.os.Bundle?) {
         if (!running || !recognitionActive) return
+        VoiceStartLatency.listeningReady()
         io.jarvis.mobile.ui.RuntimePresentation.listening()
         updateNotification(
             if (processing.get()) "Слушаю «Стоп» или «" + wakeLabel() + "»"
@@ -944,6 +953,14 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         return picked.first
     }
 
+    private fun ensureRecognizer() {
+        if (!::recognizer.isInitialized) {
+            recognizer = createRecognizer().apply {
+                setRecognitionListener(this@VoiceForegroundService)
+            }
+        }
+    }
+
     private fun createRecognizer(): SpeechRecognizer {
         val useOnDevice =
             Build.VERSION.SDK_INT >= 31 &&
@@ -967,11 +984,9 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     }
 
     private fun switchToSystemRecognizer() {
-        runCatching {
-            recognizer.cancel()
-        }
-        runCatching {
-            recognizer.destroy()
+        if (::recognizer.isInitialized) {
+            runCatching { recognizer.cancel() }
+            runCatching { recognizer.destroy() }
         }
 
         usingOnDeviceRecognizer = false
@@ -1089,6 +1104,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         }
 
         runCatching {
+            ensureRecognizer()
             recognitionActive = true
             recognizer.startListening(intent)
         }.onFailure {
@@ -1105,7 +1121,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         hearingCapture.cancel()
         recognitionActive = false
         mainHandler.removeCallbacks(listenRunnable)
-        runCatching { recognizer.cancel() }
+        if (::recognizer.isInitialized) runCatching { recognizer.cancel() }
     }
 
     private fun scheduleListen(delayMs: Long) {
