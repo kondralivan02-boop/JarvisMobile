@@ -1,0 +1,22 @@
+{
+  "exit": 0,
+  "elapsed_seconds": 1.71,
+  "peak_rss_kb": 228420,
+  "runtime": "sherpa-onnx 1.12.14 Linux x64 CPU 2 threads",
+  "device_test": false,
+  "duration_seconds": 15.39,
+  "sample_rate": 22050,
+  "channels": 1,
+  "model": "vits-piper-ru_RU-ruslan-medium",
+  "source": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-ru_RU-ruslan-medium.tar.bz2",
+  "dataset_license_per_model_card": "CC BY-NC-SA 4.0; not approved for commercial integration",
+  "integration": "NONE",
+  "Jarvis-Ruslan-preview.wav": {
+    "bytes": 678630,
+    "sha256": "32b31b1a44e40a5f46db08a5ebe4be142c2ed03ba1cf87dcfb6d995802f70c0b"
+  },
+  "Jarvis-Ruslan-preview.mp3": {
+    "bytes": 123967,
+    "sha256": "62fac31ea60b0072e032a291aa0344db708062457e40df6d8999d4665309e875"
+  }
+}
