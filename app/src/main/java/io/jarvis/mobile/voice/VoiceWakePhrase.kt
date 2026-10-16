@@ -37,6 +37,15 @@ object VoiceWakePhrase {
         )
     }
 
+    /** Secondary ASR hypotheses may wake the assistant, but must never supply an action. */
+    fun wakeOnlyAlternative(hypotheses: List<String>, customName: String? = null): String? {
+        if (hypotheses.isEmpty()) return null
+        if (commandAfterWake(hypotheses.first(), customName) != null) return null
+        return hypotheses.drop(1).take(2).firstOrNull { candidate ->
+            candidate.isNotBlank() && commandAfterWake(candidate, customName) == ""
+        }?.trim()
+    }
+
     fun commandWithinWakeWindow(raw: String, customName: String? = null): String =
         commandAfterWake(raw, customName) ?: raw.trim()
 
