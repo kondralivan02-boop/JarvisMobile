@@ -150,7 +150,14 @@ class JarvisAccessibilityService : AccessibilityService() {
             inspected++
             if (node.isPassword) return true
             for (index in 0 until node.childCount) {
+                // Stop parent loops as well: limiting recursive visits alone
+                // would still fetch every remaining sibling through Binder.
+                if (inspected >= MAX_SENSITIVE_WINDOW_NODES) {
+                    truncated = true
+                    return false
+                }
                 if (hasPassword(node.getChild(index))) return true
+                if (truncated) return false
             }
             return false
         }

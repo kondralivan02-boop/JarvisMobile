@@ -22,6 +22,12 @@ No branch was merged; security sources were compared before adaptation.
 * OwnerGate/auth, action budget, voice/hearing, model files and CELL unchanged.
   No biometrics, providers, identity migration or speculative permissions added.
 
+Follow-up review found a real bound issue in the imported traversal: after the
+512-node limit, parent loops could continue calling getChild for all remaining
+siblings. A source regression was observed FAIL, then fixed by checking budget
+before child IPC and propagating truncation immediately. This bounds child
+lookups as well as recursive visits; real Android Binder/performance NOT RUN.
+
 ## Real checks
 
 * Device lock JVM 9 states; sensitive UI JVM 42 assertions.
