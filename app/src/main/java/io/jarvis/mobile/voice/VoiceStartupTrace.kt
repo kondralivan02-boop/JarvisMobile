@@ -8,6 +8,7 @@ package io.jarvis.mobile.voice
 object VoiceStartupTrace {
     enum class Stage {
         SERVICE_CREATED, FOREGROUND_READY, LISTEN_REQUESTED,
+        ASSETS_VERIFIED, VAD_READY, ASR_READY,
         MODEL_READY, MICROPHONE_STARTED, FIRST_PCM, SYSTEM_READY
     }
 
