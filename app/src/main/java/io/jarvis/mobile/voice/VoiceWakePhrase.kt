@@ -10,7 +10,7 @@ import java.util.Locale
 object VoiceWakePhrase {
     const val DEFAULT_NAME = "Джарвис"
     private val defaultInvocation = Regex(
-        """^(?:(?:привет|эй|hello|hey)[\s,.:;!?\-–—]+)?(?:джарвис|jarvis)(?=$|[\s,.:;!?\-–—])""",
+        """^(?:(?:привет|эй|hello|hey)[\s,.:;!?\-–—]+)?(?:джарвис|дарвис|jarvis)(?=$|[\s,.:;!?\-–—])""",
         RegexOption.IGNORE_CASE
     )
     private val forbiddenNames = setOf(
