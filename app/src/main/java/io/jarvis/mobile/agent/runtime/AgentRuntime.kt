@@ -34,7 +34,9 @@ object AgentRuntime {
     ): Result<String> {
         val result = orchestrator.executeConfirmed(
             action, allowAndroidActions,
-            cameraCaptureConfirmed = confirmationTicket.cameraCaptureAuthorized
+            cameraCaptureConfirmed = confirmationTicket.cameraCaptureAuthorized,
+            confirmationTicket = confirmationTicket,
+            expectedEpoch = confirmationTicket.cancellationEpoch
         )
         if (io.jarvis.mobile.agent.AgentCommandCancellation.isActive(confirmationTicket.cancellationEpoch)) {
             val verdict = CompletionVerifier.local(action, result, result.getOrDefault("Результат подтверждён"))
@@ -62,7 +64,7 @@ object AgentRuntime {
             return LocalOutcome(cancelled, verdict.reply, verdict.evidence)
         }
         io.jarvis.mobile.ui.RuntimePresentation.command(command, presentationEpoch, shouldContinue)
-        val result = orchestrator.executeConfirmed(match.action, allowAndroidActions)
+        val result = orchestrator.executeConfirmed(match.action, allowAndroidActions, expectedEpoch=presentationEpoch)
         val verdict = CompletionVerifier.local(match.action, result, match.successReply)
         val reply = verdict.reply
         if (shouldContinue()) {

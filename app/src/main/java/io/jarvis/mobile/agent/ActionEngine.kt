@@ -34,9 +34,21 @@ class ActionEngine(private val context: Context) {
     private val labSecurityEnabled = io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab")
     private val contactResolver by lazy { ContactResolver(context) }
 
-    fun execute(action: Action, cameraCaptureConfirmed: Boolean = false): Result<String> {
+    fun execute(action: Action, cameraCaptureConfirmed: Boolean = false,
+                confirmationTicket: ConfirmationTicketGate.Ticket? = null,
+                expectedEpoch: Long = AgentCommandCancellation.snapshot()): Result<String> {
+        if (!labSecurityEnabled) return dispatch(action, cameraCaptureConfirmed)
+        return runCatching { canonicalAction(action) }.fold(
+            onSuccess = { canonical -> AndroidOperationAuthority.execute(context,canonical,confirmationTicket,expectedEpoch) {
+                approvedPhoto -> dispatch(canonical,approvedPhoto)
+            } }, onFailure = { Result.failure(it) })
+    }
+
+    /** Caller-supplied booleans cannot reach this native executor in Lab. */
+    private fun dispatch(action: Action, cameraCaptureConfirmed: Boolean): Result<String> {
         val presentationEpoch = AgentCommandCancellation.snapshot()
         return runCatching {
+        AndroidOperationAuthority.requireNativeDispatch(context,action)
         // Spoken commands or generic confirmations never authorize protected UI.
         if (labSecurityEnabled && SensitiveUiActionPolicy.isUiAutomation(action) &&
             JarvisAccessibilityService.instance?.isSensitiveWindowActive() != false) {
@@ -173,11 +185,36 @@ class ActionEngine(private val context: Context) {
     ): String? {
         val target = actionTargetDescriptor(action)
 
+        if (labSecurityEnabled) return AndroidOperationAuthority.confirmationText(action,target)
+
         return ActionSafetyPolicy.confirmationText(
             action = action,
             targetDescriptor = target,
             cameraCaptureAuthorized = cameraCaptureAuthorized
         )
+    }
+
+    fun canonicalAction(action: Action): Action = if (!labSecurityEnabled) action else when(action) {
+        is Action.OpenApp -> if(action.appName.trim().equals("Настройки",true)) action else Action.OpenApp(resolvePackage(action.appName))
+        is Action.MediaPlayApp -> Action.MediaPlayApp(resolvePackage(action.appName))
+        is Action.CallContact -> Action.CallNumber(ActionCanonicalization.number(contactResolver.resolveUniquePhone(action.name).number))
+        is Action.ComposeSmsContact -> Action.ComposeSmsNumber(ActionCanonicalization.number(contactResolver.resolveUniquePhone(action.name).number),action.text.take(4_000))
+        is Action.CallNumber -> action.copy(number=ActionCanonicalization.number(action.number))
+        is Action.ComposeSmsNumber -> action.copy(number=ActionCanonicalization.number(action.number),text=action.text.take(4_000))
+        else -> action
+    }
+
+    fun operationBinding(action: Action): OperationBinding? =
+        if (labSecurityEnabled) AndroidOperationAuthority.snapshot(context,action) else null
+
+    private fun resolvePackage(name: String): String {
+        val pm = context.packageManager
+        val apps = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0)
+        val exact = apps.filter { it.activityInfo.packageName == name || it.loadLabel(pm).toString().equals(name,true) }
+        val matches = (if(exact.isNotEmpty()) exact else apps.filter { appNameMatches(it.loadLabel(pm).toString(),name) })
+            .map { it.activityInfo.packageName }.distinct()
+        require(matches.size == 1) { "OPERATION_APP_AMBIGUOUS_OR_MISSING" }
+        return matches.single()
     }
 
     private fun actionTargetDescriptor(action: Action): String =
@@ -306,7 +343,7 @@ class ActionEngine(private val context: Context) {
             0
         )
         val match = apps.firstOrNull {
-            appNameMatches(
+            if (labSecurityEnabled) it.activityInfo.packageName == name else appNameMatches(
                 it.loadLabel(pm).toString(),
                 name
             )
@@ -480,7 +517,7 @@ class ActionEngine(private val context: Context) {
             0
         )
         val match = apps.firstOrNull {
-            appNameMatches(
+            if (labSecurityEnabled) it.activityInfo.packageName == name else appNameMatches(
                 it.loadLabel(pm).toString(),
                 name
             )
@@ -651,6 +688,7 @@ class ActionEngine(private val context: Context) {
         require(intent.resolveActivity(context.packageManager) != null) {
             "No messaging app can handle ACTION_SENDTO"
         }
+        AndroidOperationAuthority.pinRecipientIntent(intent)
         context.startActivity(intent)
         return "SMS composer request sent for $cleaned"
     }
@@ -669,6 +707,7 @@ class ActionEngine(private val context: Context) {
         require(intent.resolveActivity(context.packageManager) != null) {
             "No phone app can handle ACTION_CALL"
         }
+        AndroidOperationAuthority.pinRecipientIntent(intent)
         context.startActivity(intent)
         return "Call request sent to $cleaned"
     }

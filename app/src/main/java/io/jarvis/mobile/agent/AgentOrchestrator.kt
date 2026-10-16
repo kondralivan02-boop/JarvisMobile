@@ -21,13 +21,16 @@ class AgentOrchestrator(
         val results: List<String>,
         val pendingConfirmation: Action? = null,
         val confirmationText: String? = null,
-        val openAiRequestCount: Int = 0
+        val openAiRequestCount: Int = 0,
+        val operationBinding: OperationBinding? = null
     )
 
     fun executeConfirmed(
         action: Action,
         allowAndroidActions: Boolean,
-        cameraCaptureConfirmed: Boolean = false
+        cameraCaptureConfirmed: Boolean = false,
+        confirmationTicket: ConfirmationTicketGate.Ticket? = null,
+        expectedEpoch: Long = AgentCommandCancellation.snapshot()
     ): Result<String> {
         if (!allowAndroidActions) {
             return Result.failure(
@@ -36,7 +39,7 @@ class AgentOrchestrator(
                 )
             )
         }
-        return engine.execute(action, cameraCaptureConfirmed)
+        return engine.execute(action, cameraCaptureConfirmed, confirmationTicket, expectedEpoch)
     }
 
     fun run(
@@ -490,13 +493,17 @@ class AgentOrchestrator(
                     openAiRequestCount =
                         openAiRequestCount
                 )
-            val action = parseAction(obj)
+            val parsedAction = parseAction(obj)
                 ?: return Outcome(
                     reply = "Получено неизвестное действие",
                     results = results + "ERROR: unknown planner action",
                     openAiRequestCount =
                         openAiRequestCount
                 )
+
+            val action = try { engine.canonicalAction(parsedAction) } catch (_: Exception) {
+                return Outcome("Не удалось однозначно определить получателя", results + "PREFLIGHT_ERROR: invalid recipient", openAiRequestCount=openAiRequestCount)
+            }
 
             if (
                 isRedundantOpenApp(
@@ -520,8 +527,7 @@ class AgentOrchestrator(
                     reply =
                         "Остановился после максимального числа Android-действий без подтверждённого завершения",
                     results = results,
-                    openAiRequestCount =
-                        openAiRequestCount
+                    openAiRequestCount = openAiRequestCount
                 )
             }
 
@@ -574,6 +580,7 @@ class AgentOrchestrator(
                     openAiRequestCount = openAiRequestCount
                 )
             }
+            val confirmationBinding = engine.operationBinding(action)
             val confirmation = engine.confirmationText(
                 action = action,
                 cameraCaptureAuthorized =
@@ -581,14 +588,18 @@ class AgentOrchestrator(
                         explicitPhotoCapturesRemaining > 0
             )
             if (confirmation != null) {
-                results += "CONFIRMATION_REQUIRED: " + confirmation
+                if (confirmationBinding != engine.operationBinding(action)) {
+                    return Outcome("Контекст изменился до подтверждения. Повтори запрос.",
+                        results + "BLOCKED: confirmation context changed", openAiRequestCount=openAiRequestCount)
+                }
+                results += "CONFIRMATION_REQUIRED"
                 return Outcome(
                     reply = "",
                     results = results,
                     pendingConfirmation = action,
                     confirmationText = confirmation,
-                    openAiRequestCount =
-                        openAiRequestCount
+                    openAiRequestCount = openAiRequestCount,
+                    operationBinding = confirmationBinding
                 )
             }
 
@@ -615,7 +626,7 @@ class AgentOrchestrator(
             val execution = AgentStepTelemetry.measure(
                 timingRunId, round + 1, executedActions + 1,
                 AgentStepTelemetry.Stage.ACTION_DISPATCH
-            ) { executeConfirmed(action, allowAndroidActions = allowAndroidActions) }
+            ) { executeConfirmed(action, allowAndroidActions = allowAndroidActions, expectedEpoch=presentationEpoch) }
             val typedEvidence = LocalActionEvidence.classify(action, execution)
             AgentStepTelemetry.record(
                 timingRunId, round + 1, executedActions + 1,

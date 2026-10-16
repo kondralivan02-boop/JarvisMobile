@@ -39,7 +39,7 @@ for name, source, stage in (
             name + ": approved work must retain the original ticket epoch")
     require("confirmationTicket = confirmationTicket" in source[approval_end:],
             name + ": confirmation execution must carry the consumed camera-scoped ticket")
-    require("ConfirmationTicketGate.issue(it, cancellationEpoch, outcome.confirmationText)" in source,
+    require("ConfirmationTicketGate.issue(it, cancellationEpoch, outcome.confirmationText, outcome.operationBinding)" in source,
             name + ": approval ticket must bind command epoch and actual user prompt")
     require("ConfirmationTicketGate.invalidateAll()" in source,
             name + ": new commands do not supersede old approvals")

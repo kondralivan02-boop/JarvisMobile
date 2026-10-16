@@ -18,7 +18,7 @@ No branch was merged; security sources were compared before adaptation.
   an image and before/after encoding. No second classification system.
 * Window state/windows-change and service interrupt/unbind/destroy invalidate
   existing pending ConfirmationTicketGate approvals. They do not cancel normal
-  planner runs; consumed approvals still require the next architecture step.
+  planner runs. Accepted approvals are now revalidated by the follow-up gate.
 * OwnerGate/auth, action budget, voice/hearing, model files and CELL unchanged.
   No biometrics, providers, identity migration or speculative permissions added.
 
@@ -45,26 +45,14 @@ this fix; actual Android event delivery remains NOT RUN.
 * Actual Android SDK compilation/lint performed; final exact-SHA assemble/lint
   and APK identity/signature results are reported separately after execution.
 
-## Explicit acceptance blocker
+## Operation-bound follow-up
 
-`bash scripts/check_master_authority_gate.sh` is a negative contract probe,
-not a passing regression suite. It exits 2 (BLOCKED) on the current actual
-ticket API: same Action selector is accepted without a screen/recipient input.
-This is a pre-existing missing contract, not a regression caused by these
-guards. No fake Android transition is claimed. The current engine additionally
-checks camera/sensitive UI, but neither makes an immutable operation identity.
-
-Therefore full stage B/C is HOLD. Replacing the existing UI/voice confirmation
-handoff with a biometric success Boolean would leave replay/context gaps or
-lose working confirmations. Do not enable such an experiment.
-
-Next integrated step must carry resolved contact number/package/window/target,
-operation ID, captured cancellation epoch, expiry and risk from issuance through
-consumption to the final executor. ContactResolver must resolve before showing
-the challenge and dispatch must use exactly that resolved target. The read-only
-memory and model/tool observations must not issue that capability. The public
-engine and service bypass surfaces must be closed in the same verified change.
-This is not implemented by this foundation commit.
+The action-only ticket handoff blocker described by this foundation was addressed
+by the subsequent operation-bound gate on the same branch. See
+[OPERATION_AUTHORITY_GATE_20261016.md](OPERATION_AUTHORITY_GATE_20261016.md) for
+implementation, real host tests, Android build evidence and remaining limits.
+The probe now rejects changed context at final dispatch. Biometrics and Android
+runtime acceptance remain HOLD; do not treat this as device/commercial approval.
 
 ## Runtime and commercial blockers
 

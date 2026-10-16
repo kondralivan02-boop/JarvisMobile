@@ -91,8 +91,9 @@ require(
     "Text and view-ID clicks must forward shutter consent into accessibility dispatch",
 )
 require(
-    "clickNodeOrParent(target, Action.ClickText(text), cameraCaptureConfirmed)" in accessibility
-    and "clickNodeOrParent(target, Action.ClickViewId(viewId), cameraCaptureConfirmed)" in accessibility,
+    "clickNodeOrParent(target, Action.ClickText(text)," in accessibility
+    and "clickNodeOrParent(target, Action.ClickViewId(viewId)," in accessibility
+    and accessibility.count("AndroidOperationAuthority.photoAuthorized()") >= 3,
     "Accessibility must validate the selected click target, not only the planner's previous observation",
 )
 click_body = accessibility[
@@ -117,9 +118,9 @@ require('throw SecurityException("Camera shutter requires separate confirmation"
 require("cameraCaptureConfirmed: Boolean = false" in engine
         and "cameraCaptureConfirmed: Boolean = false" in orchestrator,
         "Unconfirmed planner actions must not inherit camera approval")
-require("engine.execute(action, cameraCaptureConfirmed)" in orchestrator,
+require("engine.execute(action, cameraCaptureConfirmed, confirmationTicket, expectedEpoch)" in orchestrator,
         "Confirmed dispatch must forward camera authorization explicitly")
-require("executeConfirmed(action, allowAndroidActions = allowAndroidActions)" in orchestrator,
+require("executeConfirmed(action, allowAndroidActions = allowAndroidActions, expectedEpoch=presentationEpoch)" in orchestrator,
         "Ordinary planner actions must use the default unconfirmed camera policy")
 require("executeConfirmed(action, allowAndroidActions = allowAndroidActions, cameraCaptureConfirmed = true)" not in orchestrator,
         "Planner must not silently grant camera shutter authorization")

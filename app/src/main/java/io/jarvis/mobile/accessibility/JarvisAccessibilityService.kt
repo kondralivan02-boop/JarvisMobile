@@ -120,10 +120,62 @@ class JarvisAccessibilityService : AccessibilityService() {
     }
 
     fun global(action: Int): Boolean =
-        if (io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab") &&
+        if (!authorizeGlobal(action)) false else if (io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab") &&
             (isSystemLockActiveOrUnknown() ||
                 (action == GLOBAL_ACTION_TAKE_SCREENSHOT && isSensitiveWindowActive()))) false
         else performGlobalAction(action)
+
+    private fun authorizeGlobal(action: Int): Boolean {
+        if (!io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab")) return true
+        val typed = when(action) {
+            GLOBAL_ACTION_HOME -> Action.Home
+            GLOBAL_ACTION_BACK -> Action.Back
+            GLOBAL_ACTION_RECENTS -> Action.Recents
+            GLOBAL_ACTION_NOTIFICATIONS -> Action.Notifications
+            GLOBAL_ACTION_QUICK_SETTINGS -> Action.QuickSettings
+            GLOBAL_ACTION_LOCK_SCREEN -> Action.LockScreen
+            GLOBAL_ACTION_POWER_DIALOG -> Action.PowerDialog
+            GLOBAL_ACTION_TAKE_SCREENSHOT -> Action.SystemScreenshot
+            else -> return false
+        }
+        io.jarvis.mobile.agent.AndroidOperationAuthority.requireServiceDispatch(this,typed)
+        return true
+    }
+
+    private fun mayObserve(): Boolean = !io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab") ||
+        runCatching { io.jarvis.mobile.agent.AndroidOperationAuthority.requireOwner(this); true }.getOrDefault(false)
+
+    /** Live root + target fingerprint; observations are data, never authority. */
+    fun operationFingerprint(action: Action): String = operationFingerprintForTarget(action,null)
+
+    private fun operationFingerprintForTarget(action: Action, selected: AccessibilityNodeInfo?): String {
+        check(!isSensitiveWindowActive()) { "OPERATION_SENSITIVE_WINDOW" }
+        val root = rootInActiveWindow ?: error("OPERATION_NO_WINDOW")
+        val identity = root.windowId.toString()+":"+root.packageName.toString()
+        val target = when(action) {
+            is Action.Tap -> describeNodeAt(action.x,action.y)
+            is Action.ClickText -> selected?.let(::describeNodeChain) ?: describeText(action.text)
+            is Action.ClickViewId -> selected?.let(::describeNodeChain) ?: describeViewId(action.viewId)
+            is Action.TypeViewId -> (selected ?: root.findAccessibilityNodeInfosByViewId(action.viewId)
+                .firstOrNull { it.isVisibleToUser && it.isEditable && !it.isPassword })?.let(::describeNodeChain).orEmpty()
+            is Action.TypeText -> (selected ?: root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT))?.let {
+                check(it.isEditable && !it.isPassword); describeNodeChain(it)
+            }.orEmpty()
+            Action.ScrollForward, Action.ScrollBackward -> (selected ?: findScrollableNode(root))?.let(::describeNodeChain).orEmpty()
+            else -> "ROOT"
+        }
+        check(target.isNotBlank()) { "OPERATION_UNKNOWN_TARGET" }
+        val summary = screenSummary(512)
+        val after = rootInActiveWindow ?: error("OPERATION_NO_WINDOW")
+        check(identity == after.windowId.toString()+":"+after.packageName.toString()) { "OPERATION_WINDOW_CHANGED" }
+        return java.security.MessageDigest.getInstance("SHA-256")
+            .digest((identity+"|"+target+"|"+summary).toByteArray()).joinToString("") { "%02x".format(it) }
+    }
+
+    private fun requireSelectedTarget(action: Action, selected: AccessibilityNodeInfo) {
+        if (io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab"))
+            io.jarvis.mobile.agent.AndroidOperationAuthority.requireBoundContext(operationFingerprintForTarget(action,selected))
+    }
 
     /** Query both Android states; error or missing system service denies UI automation. */
     private fun isSystemLockActiveOrUnknown(): Boolean = runCatching {
@@ -174,6 +226,10 @@ class JarvisAccessibilityService : AccessibilityService() {
 
     fun tap(x: Float, y: Float): Boolean {
         if (isSensitiveWindowActive()) return false
+        io.jarvis.mobile.agent.AndroidOperationAuthority.requireServiceDispatch(this,Action.Tap(x,y))
+        if (io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab") &&
+            !ActionSafetyPolicy.canDispatchObservedTap(Action.Tap(x,y),describeNodeAt(x,y),
+                io.jarvis.mobile.agent.AndroidOperationAuthority.photoAuthorized())) return false
         val marker = showGestureIndicator(x, y, x, y, TAP_COMPLETION_TIMEOUT_MS)
         val path = Path().apply {
             moveTo(x, y)
@@ -215,6 +271,7 @@ class JarvisAccessibilityService : AccessibilityService() {
 
     fun swipe(fromX: Float, fromY: Float, toX: Float, toY: Float, durationMs: Long): Boolean {
         if (isSensitiveWindowActive()) return false
+        io.jarvis.mobile.agent.AndroidOperationAuthority.requireServiceDispatch(this,Action.Swipe(fromX,fromY,toX,toY,durationMs))
         val safeDurationMs =
             durationMs.coerceIn(MIN_GESTURE_DURATION_MS, MAX_GESTURE_DURATION_MS)
         val marker = showGestureIndicator(fromX, fromY, toX, toY, safeDurationMs + GESTURE_COMPLETION_MARGIN_MS)
@@ -259,50 +316,66 @@ class JarvisAccessibilityService : AccessibilityService() {
 
     fun clickText(text: String, cameraCaptureConfirmed: Boolean = false): Boolean {
         if (isSensitiveWindowActive()) return false
+        io.jarvis.mobile.agent.AndroidOperationAuthority.requireServiceDispatch(this,Action.ClickText(text))
         val root = rootInActiveWindow ?: return false
         val target = root.findAccessibilityNodeInfosByText(text)
             .firstOrNull { it.isVisibleToUser }
             ?: return false
-        return clickNodeOrParent(target, Action.ClickText(text), cameraCaptureConfirmed)
+        requireSelectedTarget(Action.ClickText(text),target)
+        return clickNodeOrParent(target, Action.ClickText(text),
+            if (io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab"))
+                io.jarvis.mobile.agent.AndroidOperationAuthority.photoAuthorized() else cameraCaptureConfirmed)
     }
 
     fun clickViewId(viewId: String, cameraCaptureConfirmed: Boolean = false): Boolean {
         if (isSensitiveWindowActive()) return false
+        io.jarvis.mobile.agent.AndroidOperationAuthority.requireServiceDispatch(this,Action.ClickViewId(viewId))
         val root = rootInActiveWindow ?: return false
         val target = root.findAccessibilityNodeInfosByViewId(viewId)
             .firstOrNull { it.isVisibleToUser }
             ?: return false
-        return clickNodeOrParent(target, Action.ClickViewId(viewId), cameraCaptureConfirmed)
+        requireSelectedTarget(Action.ClickViewId(viewId),target)
+        return clickNodeOrParent(target, Action.ClickViewId(viewId),
+            if (io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab"))
+                io.jarvis.mobile.agent.AndroidOperationAuthority.photoAuthorized() else cameraCaptureConfirmed)
     }
 
     fun typeText(text: String): Boolean {
         if (isSensitiveWindowActive()) return false
+        io.jarvis.mobile.agent.AndroidOperationAuthority.requireServiceDispatch(this,Action.TypeText(text))
         val root = rootInActiveWindow ?: return false
         val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
         if (focused.isPassword) return false
+        requireSelectedTarget(Action.TypeText(text),focused)
         return setNodeText(focused, text)
     }
 
     fun typeTextByViewId(viewId: String, text: String): Boolean {
         if (isSensitiveWindowActive()) return false
+        io.jarvis.mobile.agent.AndroidOperationAuthority.requireServiceDispatch(this,Action.TypeViewId(viewId,text))
         val root = rootInActiveWindow ?: return false
         val target = root.findAccessibilityNodeInfosByViewId(viewId)
             .firstOrNull { it.isVisibleToUser && it.isEditable && !it.isPassword }
             ?: return false
+        requireSelectedTarget(Action.TypeViewId(viewId,text),target)
         return setNodeText(target, text)
     }
 
-    fun scrollForward(): Boolean =
-        if (isSensitiveWindowActive()) false
-        else findScrollableNode(rootInActiveWindow)
-            ?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
-            ?: false
+    fun scrollForward(): Boolean {
+        if (isSensitiveWindowActive()) return false
+        io.jarvis.mobile.agent.AndroidOperationAuthority.requireServiceDispatch(this,Action.ScrollForward)
+        val selected = findScrollableNode(rootInActiveWindow) ?: return false
+        requireSelectedTarget(Action.ScrollForward,selected)
+        return selected.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+    }
 
-    fun scrollBackward(): Boolean =
-        if (isSensitiveWindowActive()) false
-        else findScrollableNode(rootInActiveWindow)
-            ?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
-            ?: false
+    fun scrollBackward(): Boolean {
+        if (isSensitiveWindowActive()) return false
+        io.jarvis.mobile.agent.AndroidOperationAuthority.requireServiceDispatch(this,Action.ScrollBackward)
+        val selected = findScrollableNode(rootInActiveWindow) ?: return false
+        requireSelectedTarget(Action.ScrollBackward,selected)
+        return selected.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
+    }
 
     private fun setNodeText(node: AccessibilityNodeInfo, text: String): Boolean {
         val args = Bundle().apply {
@@ -329,6 +402,7 @@ class JarvisAccessibilityService : AccessibilityService() {
     }
 
     fun describeText(text: String): String {
+        if (!mayObserve()) return ""
         if (isSensitiveWindowActive()) return ""
         val root = rootInActiveWindow ?: return ""
         val target = root.findAccessibilityNodeInfosByText(text)
@@ -338,6 +412,7 @@ class JarvisAccessibilityService : AccessibilityService() {
     }
 
     fun describeViewId(viewId: String): String {
+        if (!mayObserve()) return ""
         if (isSensitiveWindowActive()) return ""
         val root = rootInActiveWindow ?: return ""
         val target = root.findAccessibilityNodeInfosByViewId(viewId)
@@ -347,6 +422,7 @@ class JarvisAccessibilityService : AccessibilityService() {
     }
 
     fun describeNodeAt(x: Float, y: Float): String {
+        if (!mayObserve()) return ""
         if (isSensitiveWindowActive()) return ""
         val root = rootInActiveWindow ?: return ""
 
@@ -445,6 +521,7 @@ class JarvisAccessibilityService : AccessibilityService() {
     }
 
     fun screenSummary(maxNodes: Int = 160): String {
+        if (!mayObserve()) return "OWNER_ACCESS_DENIED"
         if (isSensitiveWindowActive()) return "SENSITIVE_WINDOW_REDACTED"
         val root = rootInActiveWindow ?: return ""
         val out = StringBuilder()

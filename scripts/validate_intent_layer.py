@@ -17,5 +17,5 @@ assert "IntentClassifier.classify(userText)" in orch
 assert "if (commandIntent.ambiguousCapture)" in orch
 assert "IntentActionGuard.mismatch(" in orch
 assert orch.index("IntentActionGuard.mismatch(") < orch.index("val confirmation = engine.confirmationText(")
-assert orch.index("IntentActionGuard.mismatch(") < orch.index("val execution = executeConfirmed(action")
+assert orch.index("IntentActionGuard.mismatch(") < orch.index("executeConfirmed(action, allowAndroidActions = allowAndroidActions, expectedEpoch=presentationEpoch)")
 print("INTENT LAYER CONTRACT: PASS (source only)")

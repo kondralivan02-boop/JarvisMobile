@@ -116,6 +116,7 @@ class ScreenCaptureService : Service() {
     private fun isCaptureBlocked(): Boolean =
         io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab") &&
             runCatching {
+                io.jarvis.mobile.agent.AndroidOperationAuthority.requireOwner(this)
                 io.jarvis.mobile.accessibility.JarvisAccessibilityService.instance
                     ?.isSensitiveWindowActive() != false
             }.getOrDefault(true)

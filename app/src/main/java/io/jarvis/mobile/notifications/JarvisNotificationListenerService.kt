@@ -8,6 +8,26 @@ import java.util.concurrent.ConcurrentHashMap
 
 class JarvisNotificationListenerService : NotificationListenerService() {
 
+    fun operationFingerprint(query: String?): String {
+        io.jarvis.mobile.agent.AndroidOperationAuthority.requireOwner(this)
+        val targets = if (query == null) activeNotifications.toList() else listOf(findUnique(query))
+        return fingerprint(targets)
+    }
+
+    private fun fingerprint(targets: List<StatusBarNotification>): String {
+        require(targets.size <= 256) { "OPERATION_NOTIFICATION_LIMIT" }
+        val data = targets.sortedBy { it.key }.joinToString("|") {
+            it.key+":"+it.packageName+":"+it.postTime+":"+it.isClearable+":"+
+                it.notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString()+":"+
+                it.notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString()+":"+
+                it.notification.extras.getCharSequence(Notification.EXTRA_SUB_TEXT).toString()+":"+
+                it.notification.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString()+":"+
+                it.notification.contentIntent?.hashCode()
+        }
+        return java.security.MessageDigest.getInstance("SHA-256").digest(data.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+    }
+
     override fun onListenerConnected() {
         removedAtMillis.clear()
         instance = this
@@ -47,9 +67,10 @@ class JarvisNotificationListenerService : NotificationListenerService() {
     }
 
     fun summary(maxItems: Int = 20): String {
-        val items = activeNotifications
-            ?.take(maxItems)
-            .orEmpty()
+        io.jarvis.mobile.agent.AndroidOperationAuthority.requireServiceDispatch(this,io.jarvis.mobile.agent.Action.ReadNotifications)
+        val snapshot = activeNotifications?.toList().orEmpty()
+        io.jarvis.mobile.agent.AndroidOperationAuthority.requireBoundContext(fingerprint(snapshot))
+        val items = snapshot.take(maxItems)
 
         if (items.isEmpty()) return "No active notifications"
 
@@ -80,7 +101,9 @@ class JarvisNotificationListenerService : NotificationListenerService() {
     }
 
     fun openMatching(query: String): String {
+        io.jarvis.mobile.agent.AndroidOperationAuthority.requireServiceDispatch(this,io.jarvis.mobile.agent.Action.OpenNotification(query))
         val target = findUnique(query)
+        io.jarvis.mobile.agent.AndroidOperationAuthority.requireBoundContext(fingerprint(listOf(target)))
         val intent = target.notification.contentIntent
             ?: error("Notification cannot be opened")
         intent.send()
@@ -89,6 +112,7 @@ class JarvisNotificationListenerService : NotificationListenerService() {
     }
 
     fun validateDismissTarget(query: String): String {
+        if (io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab")) io.jarvis.mobile.agent.AndroidOperationAuthority.requireOwner(this)
         val target = findUnique(query)
         require(target.isClearable) {
             "Notification is not clearable: " +
@@ -99,12 +123,14 @@ class JarvisNotificationListenerService : NotificationListenerService() {
     }
 
     fun dismissMatching(query: String): String {
+        io.jarvis.mobile.agent.AndroidOperationAuthority.requireServiceDispatch(this,io.jarvis.mobile.agent.Action.DismissNotification(query))
         val target = findUnique(query)
         require(target.isClearable) {
             "Notification is not clearable: " +
                 target.packageName
         }
 
+        io.jarvis.mobile.agent.AndroidOperationAuthority.requireBoundContext(fingerprint(listOf(target)))
         val key = target.key
         val packageName = target.packageName
         removedAtMillis.remove(key)

@@ -1397,9 +1397,10 @@ class MainActivity : Activity() {
 
                         ConfirmationTicketGate.discard(pendingConfirmationTicket)
                         pendingConfirmationTicket = outcome.pendingConfirmation
-                            ?.let { ConfirmationTicketGate.issue(it, cancellationEpoch, outcome.confirmationText) }
+                            ?.let { ConfirmationTicketGate.issue(it, cancellationEpoch, outcome.confirmationText, outcome.operationBinding) }
                         if (outcome.pendingConfirmation != null && pendingConfirmationTicket == null) {
                             pendingConfirmation = null
+                            append("SYSTEM: Контекст изменился до подтверждения. Повтори запрос.")
                             return@runOnUiThread
                         }
                         pendingConfirmation = outcome.pendingConfirmation

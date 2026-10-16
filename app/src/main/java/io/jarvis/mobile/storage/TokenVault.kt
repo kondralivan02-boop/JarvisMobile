@@ -47,6 +47,8 @@ class TokenVault(context: Context) {
     }
 
     fun clear() = synchronized(SESSION_LOCK) {
+        if (io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab"))
+            io.jarvis.mobile.agent.ConfirmationTicketGate.invalidateAll()
         check(prefs.edit().remove("session").commit()) { "Unable to clear OpenAI session" }
     }
 

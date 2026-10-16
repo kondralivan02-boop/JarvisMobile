@@ -8,7 +8,8 @@ cancel = (root / "agent/AgentCommandCancellation.kt").read_text(encoding="utf-8"
 ui = (root / "MainActivity.kt").read_text(encoding="utf-8")
 voice = (root / "voice/VoiceForegroundService.kt").read_text(encoding="utf-8")
 
-assert "fun issue(action: Action, expectedEpoch: Long, confirmationText: String? = null): Ticket?" in gate
+assert "fun issue(action: Action, expectedEpoch: Long, confirmationText: String? = null," in gate
+assert "operation: OperationBinding? = null" in gate
 assert 'confirmationText == "Подтвердить съёмку фотографии"' in gate
 assert "val cameraCaptureAuthorized: Boolean = false" in gate
 assert "if (!AgentCommandCancellation.isActive(expectedEpoch)) return null" in gate
@@ -20,7 +21,7 @@ assert "pending = null" in gate and "@Synchronized" in gate
 assert "AgentCommandCancellation.isActive(ticket.cancellationEpoch)" in gate
 assert "ConfirmationTicketGate.invalidateAll()" in cancel, "Global cancellation must revoke confirmation"
 for name, source in (("text", ui), ("voice", voice)):
-    assert "ConfirmationTicketGate.issue(it, cancellationEpoch, outcome.confirmationText)" in source, (
+    assert "ConfirmationTicketGate.issue(it, cancellationEpoch, outcome.confirmationText, outcome.operationBinding)" in source, (
         f"{name}: ticket must be bound to the command epoch and actual approval prompt")
     assert "val confirmationTicket = pendingConfirmationTicket" in source
     assert "ConfirmationTicketGate.consume(confirmationTicket, pending)" in source, (
