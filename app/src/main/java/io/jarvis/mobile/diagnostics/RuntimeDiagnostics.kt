@@ -103,6 +103,14 @@ class RuntimeDiagnostics(private val context: Context) {
             "running=" + VoiceForegroundService.serviceRunning
         )
 
+        // Startup timings are fixed monotonic stages only; never capture audio or transcript.
+        val startupReady = io.jarvis.mobile.voice.VoiceStartupTrace.isListeningReady()
+        results += Result(
+            if (startupReady) Status.PASS else Status.NOT_CONFIGURED,
+            "Voice startup timing",
+            io.jarvis.mobile.voice.VoiceStartupTrace.diagnostic()
+        )
+
         val lastAgentFailure = prefs.getString(KEY_LAST_AGENT_FAILURE, null)
         results += Result(
             if (lastAgentFailure == null) Status.NOT_CONFIGURED else Status.PASS,
