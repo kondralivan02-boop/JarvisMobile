@@ -14,7 +14,12 @@ assert 'VoiceForegroundService.ACTION_SPEAK' in controller
 assert 'PcmCapture.anyBusy()' in controller
 final=v[v.index('override fun onResults'):v.index('private fun handleRecognizedText')]
 assert final.index('VoiceStopPhrases.matches(text, selectedWakeName())') < final.index('processing.get()')
-assert 'handleRecognizedText(text)' in final
+assert 'handleRecognizedText(recognizedText)' in final
+assert 'val recognizedText = alternateWake ?: text' in final
+assert final.index('VoiceStopPhrases.matches(text, selectedWakeName())') < final.index('val alternateWake =')
+assert final.index('val alternateWake =') < final.index('if (recognizedText.isBlank())')
+assert 'VoiceWakePhrase.wakeOnlyAlternative(' in final
+assert 'pendingConfirmation == null && !processing.get()' in final
 assert '!hearingPrefs.getBoolean("system_fallback", true)' in v
 assert 'activeUtteranceId != null' in v[v.index('private fun listenNow'):v.index('private fun stopListening')]
 assert e.index('PcmCapture.releaseMicrophone()') < e.index('.decode(segment')
