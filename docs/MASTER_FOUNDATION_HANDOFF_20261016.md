@@ -27,6 +27,11 @@ Follow-up review found a real bound issue in the imported traversal: after the
 siblings. A source regression was observed FAIL, then fixed by checking budget
 before child IPC and propagating truncation immediately. This bounds child
 lookups as well as recursive visits; real Android Binder/performance NOT RUN.
+Integration review also found that the existing XML subscribes only to
+TYPE_WINDOW_STATE_CHANGED. Lab now adds TYPE_WINDOWS_CHANGED through serviceInfo
+at connection; otherwise that new callback branch would never receive events.
+Production XML/subscription is unchanged. The source regression failed before
+this fix; actual Android event delivery remains NOT RUN.
 
 ## Real checks
 

@@ -78,6 +78,13 @@ class JarvisAccessibilityService : AccessibilityService() {
     }
 
     override fun onServiceConnected() {
+        // XML deliberately keeps production's original event subscription.
+        // Lab needs windows-changed as well for pending-confirmation invalidation.
+        if (io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab")) {
+            val info = serviceInfo
+            info.eventTypes = info.eventTypes or AccessibilityEvent.TYPE_WINDOWS_CHANGED
+            serviceInfo = info
+        }
         invalidatePendingLabConfirmation()
         instance = this
     }
