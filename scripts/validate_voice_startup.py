@@ -58,6 +58,7 @@ factory = source("hearing/LabHearingBackendFactory.kt")
 assert "HearingBackendWarmup.prewarm" in main
 assert "maybePrewarmLocalHearing()" in main
 assert "ownerGate.canExecuteAndroidActions(current)" in main
+assert "VoiceForegroundService.serviceRunning || voiceModeStartRequested || voiceModeStopPending" in main
 assert "HearingBackendWarmup.releaseIdle()" in main
 assert "HearingBackendWarmup.takeOrCreate(" in service
 assert "PREWARM_REUSED" in service and "PREWARM_WAITED" in service
