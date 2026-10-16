@@ -986,6 +986,8 @@ class MainActivity : Activity() {
      */
     private fun maybePrewarmLocalHearing() {
         if (!BuildConfig.APPLICATION_ID.endsWith(".lab")) return
+        // The active engine already owns its decoder; never allocate a second one.
+        if (VoiceForegroundService.serviceRunning || voiceModeStartRequested || voiceModeStopPending) return
         if (!getSharedPreferences("hearing", MODE_PRIVATE).getBoolean("local_enabled", false)) return
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
         val current = session ?: return
