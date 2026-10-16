@@ -554,7 +554,9 @@ class MainActivity : Activity() {
         row.addView(
             button("🎙") {
                 if (VoiceForegroundService.serviceRunning || voiceModeStartRequested || voiceModeStopPending) {
-                    voiceStatus?.text = "Голосовой режим уже слушает. Скажите «" + VoiceWakeNameStore.displayName(this) + "»."
+                    voiceStatus?.text = if (VoiceForegroundService.serviceRunning && VoiceStartupTrace.isListeningReady())
+                        "Голосовой режим уже слушает. Скажите «" + VoiceWakeNameStore.displayName(this) + "»."
+                    else "Голосовой режим запускается или останавливается. Подожди готовности микрофона."
                 } else {
                     voice.listen()
                 }
