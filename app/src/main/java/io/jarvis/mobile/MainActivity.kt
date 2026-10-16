@@ -138,6 +138,16 @@ class MainActivity : Activity() {
         setContentView(buildUi())
         requestRuntimePermissions()
         updateRuntimeInfo()
+        // Owner-selected local hearing: warm only the offline decoder, never the microphone.
+        // This work is asynchronous and expires if voice mode is not started.
+        if (BuildConfig.APPLICATION_ID.endsWith(".lab") &&
+            getSharedPreferences("hearing", MODE_PRIVATE).getBoolean("local_enabled", false) &&
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            val appContext = applicationContext
+            io.jarvis.mobile.hearing.HearingBackendWarmup.prewarm {
+                io.jarvis.mobile.hearing.LabHearingBackendFactory.create(appContext)
+            }
+        }
         // Lab local-only voice should not make unsolicited catalog requests on UI startup.
         // Explicit ChatGPT sign-in and text requests retain their usual behavior.
         val labLocalOnly = BuildConfig.APPLICATION_ID.endsWith(".lab") &&
@@ -1009,6 +1019,7 @@ class MainActivity : Activity() {
         val intent = Intent(this, VoiceForegroundService::class.java)
             .setAction(VoiceForegroundService.ACTION_START)
         voiceModeStartRequested = true
+        io.jarvis.mobile.voice.VoiceStartLatency.requested()
         runCatching {
             startForegroundService(intent)
         }.onSuccess {
