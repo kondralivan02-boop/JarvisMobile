@@ -123,5 +123,19 @@ fun main() {
   repeat(3){val done=CountDownLatch(1);check(engine.start{check(!it.error);done.countDown()});await(done)}
   check(models==1 && releases==3);engine.close()
  }
+ test("cold-start callbacks only mark microphone after first real samples") {
+   val events=java.util.Collections.synchronizedList(mutableListOf<String>())
+   val done=CountDownLatch(1)
+   val engine=HearingEngine({object:PcmSource{
+     override fun start(){events+="source-start"}
+     override fun read(buffer:ShortArray):Int{buffer.fill(7);return buffer.size}
+     override fun stop(){}
+     override fun close(){}
+   }},{Backend()},onBackendReady={events+="model-ready"},
+     onCaptureStarted={events+="microphone-started"},
+     onFirstPcmFrame={events+="first-pcm"})
+   check(engine.start {check(events.toList()==listOf("model-ready","source-start","microphone-started","first-pcm"));done.countDown()})
+   await(done);engine.close()
+ }
  println("Hearing engine JVM: $passed scenarios PASS; fake source/backend, not ASR accuracy")
 }
