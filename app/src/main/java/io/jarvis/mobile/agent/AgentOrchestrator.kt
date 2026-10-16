@@ -22,7 +22,8 @@ class AgentOrchestrator(
         val pendingConfirmation: Action? = null,
         val confirmationText: String? = null,
         val openAiRequestCount: Int = 0,
-        val operationBinding: OperationBinding? = null
+        val operationBinding: OperationBinding? = null,
+        val operationPreflightBlocked: Boolean = false
     )
 
     fun executeConfirmed(
@@ -580,18 +581,37 @@ class AgentOrchestrator(
                     openAiRequestCount = openAiRequestCount
                 )
             }
-            val confirmationBinding = engine.operationBinding(action)
-            val confirmation = engine.confirmationText(
-                action = action,
-                cameraCaptureAuthorized =
-                    isCameraCapture &&
-                        explicitPhotoCapturesRemaining > 0
-            )
-            if (confirmation != null) {
-                if (confirmationBinding != engine.operationBinding(action)) {
-                    return Outcome("Контекст изменился до подтверждения. Повтори запрос.",
-                        results + "BLOCKED: confirmation context changed", openAiRequestCount=openAiRequestCount)
+            // A changing, locked or unknown UI target is a refusal, not a worker crash.
+            // Do not mask cancellation, retry an action, or weaken OwnerGate.
+            val preflight = OperationPreflight.inspect(shouldContinue) {
+                val confirmationBinding = engine.operationBinding(action)
+                val confirmation = engine.confirmationText(
+                    action = action,
+                    cameraCaptureAuthorized =
+                        isCameraCapture &&
+                            explicitPhotoCapturesRemaining > 0
+                )
+                // An approval is bound to the same observed screen and exact target.
+                if (confirmation != null && confirmationBinding != engine.operationBinding(action)) {
+                    throw SecurityException("OPERATION_CONTEXT_CHANGED")
                 }
+                confirmationBinding to confirmation
+            }
+            val (confirmationBinding, confirmation) = when (preflight) {
+                is OperationPreflight.Decision.Ready -> preflight.value
+                OperationPreflight.Decision.Cancelled -> return Outcome(
+                    reply = "",
+                    results = results + "CANCELLED: preflight lifecycle ended",
+                    openAiRequestCount = openAiRequestCount
+                )
+                OperationPreflight.Decision.Blocked -> return Outcome(
+                    reply = "Не могу безопасно проверить текущий экран или цель действия. Действие не выполнено.",
+                    results = results + "BLOCKED: operation preflight denied",
+                    openAiRequestCount = openAiRequestCount,
+                    operationPreflightBlocked = true
+                )
+            }
+            if (confirmation != null) {
                 results += "CONFIRMATION_REQUIRED"
                 return Outcome(
                     reply = "",
