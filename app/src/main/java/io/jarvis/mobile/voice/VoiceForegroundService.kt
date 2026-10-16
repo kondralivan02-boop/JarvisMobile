@@ -104,9 +104,16 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                     io.jarvis.mobile.ui.RuntimePresentation.recognizing()
             }
         }, onCaptureReady = {
-            // This fires only after AudioRecord.startRecording() has succeeded.
-            if (running && !shuttingDown) {
+            // Mark readiness only after AudioRecord.startRecording() succeeded.
+            val epoch = activeHearingUiEpoch
+            if (running && !shuttingDown && hearingEpoch == epoch) {
                 VoiceStartLatency.listeningReady()
+                mainHandler.post {
+                    if (running && !shuttingDown && hearingEpoch == epoch) {
+                        io.jarvis.mobile.ui.RuntimePresentation.listening()
+                        updateNotification("Локальный слух готов: «" + wakeLabel() + "»")
+                    }
+                }
             }
         })
     private var hearingFailed = false
@@ -226,7 +233,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 running = true
                 serviceRunning = true
                 VoiceStartLatency.serviceStarted()
-                startAsForeground("Запускаю локальный слух…")
+                startAsForeground("Запускаю голосовой режим…")
                 scheduleListen(0L)
             }
         }
@@ -1032,8 +1039,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         if (localEnabled && !hearingFailed) {
             val epoch = hearingEpoch
             val commandEpoch = AgentCommandCancellation.snapshot()
-            io.jarvis.mobile.ui.RuntimePresentation.listening()
-            updateNotification("Локальный слух: русский, «Джарвис»")
+            updateNotification("Готовлю локальный слух…")
             activeHearingUiEpoch = epoch
             val started = hearingCapture.start { result ->
                 mainHandler.post {
