@@ -23,7 +23,7 @@ class AgentOrchestrator(
         val confirmationText: String? = null,
         val openAiRequestCount: Int = 0,
         val operationBinding: OperationBinding? = null,
-        val operationPreflightBlocked: Boolean = false
+        val operationPreflightDenied: OperationPreflight.Denial? = null
     )
 
     fun executeConfirmed(
@@ -608,7 +608,7 @@ class AgentOrchestrator(
                     reply = "Не могу безопасно проверить текущий экран или цель действия. Действие не выполнено.",
                     results = results + "BLOCKED: operation preflight denied",
                     openAiRequestCount = openAiRequestCount,
-                    operationPreflightBlocked = true
+                    operationPreflightDenied = preflight.denial
                 )
             }
             if (confirmation != null) {
