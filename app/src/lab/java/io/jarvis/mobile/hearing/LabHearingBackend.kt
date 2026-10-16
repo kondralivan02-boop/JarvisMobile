@@ -1,17 +1,24 @@
 package io.jarvis.mobile.hearing
 
 import android.content.Context
+import io.jarvis.mobile.voice.VoiceStartupTrace
 import com.k2fsa.sherpa.onnx.*
 
 /** Official sherpa-onnx / Silero v5.1 / Russian Vosk Zipformer INT8. Worker-only. */
 class LabHearingBackend(context: Context) : HearingBackend {
     private var speech = false
     override fun speechActive() = speech
-    init { context.assets?.let { manager -> HearingModelIntegrity.verify { manager.open(it) } } }
+    init {
+        context.assets?.let { manager ->
+            HearingModelIntegrity.verify { manager.open(it) }
+            VoiceStartupTrace.mark(VoiceStartupTrace.Stage.ASSETS_VERIFIED)
+        }
+    }
     private val segments=NeuralSpeechSegments()
     private val vadContext=FloatArray(64)
     private val vad=Vad(context.assets,VadModelConfig(
         sileroVadModelConfig=SileroVadModelConfig(model="hearing/silero_vad.onnx"),numThreads=1))
+    init { VoiceStartupTrace.mark(VoiceStartupTrace.Stage.VAD_READY) }
     private val recognizer:OnlineRecognizer
     init {
         try {
@@ -21,6 +28,7 @@ class LabHearingBackend(context: Context) : HearingBackend {
                         encoder="hearing/encoder.int8.onnx",decoder="hearing/decoder.onnx",joiner="hearing/joiner.int8.onnx"),
                     tokens="hearing/tokens.txt",numThreads=2,debug=false,provider="cpu",modelType="zipformer2"),
                 enableEndpoint=false))
+            VoiceStartupTrace.mark(VoiceStartupTrace.Stage.ASR_READY)
         } catch(t:Throwable) { vad.release();throw t }
     }
     override fun begin() = reset()
