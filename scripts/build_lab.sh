@@ -37,6 +37,7 @@ if command -v kotlinc >/dev/null 2>&1 && command -v java >/dev/null 2>&1; then
     bash scripts/test_confirmation_ticket_gate.sh
     bash scripts/test_voice_wake_phrase.sh
     bash scripts/test_operation_failure_diagnostic.sh
+    bash scripts/test_operation_preflight.sh
 else
     echo "SKIP: host Kotlin/JVM regression suites (kotlinc/java unavailable); Android Gradle compilation still required"
 fi
