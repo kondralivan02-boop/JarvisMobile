@@ -12,6 +12,14 @@ hearing = source("hearing/HearingEngine.kt")
 pcm = source("hearing/AndroidPcmSource.kt")
 trace = source("voice/VoiceStartupTrace.kt")
 diagnostics = source("diagnostics/RuntimeDiagnostics.kt")
+lab = (root / "app/src/lab/java/io/jarvis/mobile/hearing/LabHearingBackend.kt").read_text()
+assert "VoiceStartupTrace.Stage.ASSETS_VERIFIED" in lab
+assert "VoiceStartupTrace.Stage.VAD_READY" in lab
+assert "VoiceStartupTrace.Stage.ASR_READY" in lab
+assert lab.index("HearingModelIntegrity.verify") < lab.index("VoiceStartupTrace.Stage.ASSETS_VERIFIED")
+assert lab.index("Vad(") < lab.index("VoiceStartupTrace.Stage.VAD_READY")
+assert lab.index("OnlineRecognizer(") < lab.index("VoiceStartupTrace.Stage.ASR_READY")
+assert trace.index("ASSETS_VERIFIED") < trace.index("VAD_READY") < trace.index("ASR_READY") < trace.index("MODEL_READY")
 
 assert "VoiceStartupTrace.begin()" in main
 assert "waitForVoiceModeStart(50)" in main
