@@ -155,6 +155,11 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                         if (running && utteranceId != null && utteranceId == activeUtteranceId) {
                             activeUtteranceId = null
                             io.jarvis.mobile.ui.RuntimePresentation.tts(false)
+                            // The follow-up window starts after "Слушаю" finishes:
+                            // recognition is deliberately stopped during TTS.
+                            if (awaitingCommand) {
+                                commandDeadlineMs = SystemClock.elapsedRealtime() + COMMAND_WINDOW_MS
+                            }
                             scheduleListen(500L)
                         }
                     }
