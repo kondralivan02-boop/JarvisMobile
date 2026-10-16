@@ -36,9 +36,12 @@ assert 'if (!isActive()) return Decision.Cancelled' in preflight
 assert '"OPERATION_NO_WINDOW" -> Denial.NO_WINDOW' in preflight and 'else -> Denial.OTHER' in preflight
 assert 'catch (_: CancellationException)' in preflight
 assert 'catch (_: SecurityException)' in preflight
-assert 'catch (_: IllegalStateException)' in preflight
+assert 'catch (error: IllegalStateException)' in preflight
 assert 'Decision.Blocked' in preflight and 'Decision.Cancelled' in preflight and 'enum class Denial(val traceCode: Int)' in preflight
-assert 'error.message' not in preflight and 'error.toString()' not in preflight
+assert 'val denial = when (error.message)' in preflight and 'else -> Denial.OTHER' in preflight
+assert 'error.toString()' not in preflight and 'error.stackTrace' not in preflight
+# Only exact allowlisted exception messages are mapped to fixed codes; none are persisted.
+assert 'Decision.Blocked(denial)' in preflight
 voice=read('voice/VoiceForegroundService.kt')
 trace=read('diagnostics/VoiceTaskTrace.kt')
 assert 'outcome.operationPreflightDenied' in voice and 'TaskEvidenceLedger.blocked(traceId)' in voice
