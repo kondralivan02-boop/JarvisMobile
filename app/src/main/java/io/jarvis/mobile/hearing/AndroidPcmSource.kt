@@ -23,6 +23,7 @@ class AndroidPcmSource(private val context: android.content.Context) : PcmSource
         if(context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
             throw SecurityException("Microphone permission required")
         record.startRecording()
+        check(record.recordingState==AudioRecord.RECORDSTATE_RECORDING) { "AudioRecord did not enter recording state" }
     }
     override fun read(buffer: ShortArray): Int = record.read(buffer,0,buffer.size,AudioRecord.READ_BLOCKING)
     override fun stop() { if(record.recordingState==AudioRecord.RECORDSTATE_RECORDING)record.stop() }
