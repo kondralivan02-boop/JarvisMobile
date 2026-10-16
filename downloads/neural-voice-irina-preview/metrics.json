@@ -1,0 +1,21 @@
+{
+  "model": "vits-piper-ru_RU-irina-medium",
+  "source": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-ru_RU-irina-medium.tar.bz2",
+  "runtime": "sherpa-onnx 1.12.14 Linux CPU 2 threads",
+  "length_scale": 1.05,
+  "duration_seconds": 18.54,
+  "sample_rate": 22050,
+  "synthesis_seconds": 2.08,
+  "integration": "NONE",
+  "dataset_license_per_model_card": "Unknown; not approved for product distribution or commercial integration",
+  "voice_identity": "Irina; not Sol and not a clone of Sol",
+  "device_test": false,
+  "Jarvis-Irina-preview.wav": {
+    "bytes": 817752,
+    "sha256": "1bcf2125d211e42fb92f9b32c4b344c5e230c1bc40a2bb2aef7ba7a4a9d4896e"
+  },
+  "Jarvis-Irina-preview.mp3": {
+    "bytes": 149045,
+    "sha256": "f41fe3f3d2ae8a9e60f184ca22e65019c7e84c351be578ebd6a9b1626d0b1599"
+  }
+}
