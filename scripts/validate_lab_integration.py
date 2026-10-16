@@ -95,4 +95,19 @@ require(
     "Voice cancellation JVM compiler must include wake and stop parser sources",
 )
 
+# The model can return a no-action plan with an empty reply. Lab must never
+# synthesize an unverified "Готово" for that case. Stable Mobile behavior
+# is not changed by this isolated Lab correction.
+orchestrator = (agent / "AgentOrchestrator.kt").read_text(encoding="utf-8")
+empty_policy = (agent / "CloudNoActionReply.kt").read_text(encoding="utf-8")
+require("CloudNoActionReply.resolve(" in orchestrator,
+        "Missing no-action empty-reply truthfulness gate")
+require('APPLICATION_ID.endsWith(".lab")' in orchestrator,
+        "No-action fallback must be gated to JarvisLab")
+require('Ответ модели пустой. Выполнение команды не подтверждено.' in empty_policy,
+        "Missing explicit unverified Lab reply")
+require(build_script.count("bash scripts/test_cloud_no_action_reply.sh") == 1 and
+        build_script.index("bash scripts/test_cloud_no_action_reply.sh") < gradle_start,
+        "Lab build must test empty cloud reply before Android assemble")
+
 print("LAB CROSS-PR INTEGRATION CONTRACT: PASS (static source checks only)")

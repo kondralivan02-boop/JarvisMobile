@@ -392,7 +392,10 @@ class AgentOrchestrator(
                         dispatchOnlyReply
 
                     else ->
-                        plannedReply.ifBlank { "Готово" }
+                        CloudNoActionReply.resolve(
+                            plannedReply = plannedReply,
+                            labPackage = io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab")
+                        )
                 }
 
                 return Outcome(
