@@ -27,14 +27,14 @@ def method(source, name):
     return ''
 
 for name, sink in [('VoiceController', 'onText(text)'),
-                   ('VoiceForegroundService', 'handleRecognizedText(text)')]:
+                   ('VoiceForegroundService', 'handleRecognizedText(recognizedText)')]:
     source = (root / f'app/src/main/java/io/jarvis/mobile/voice/{name}.kt').read_text()
     partial = method(source, 'onPartialResults')
     final = method(source, 'onResults')
     error = method(source, 'onError')
     require(partial == '= Unit', f'{name}: ignore partial results, including blank partials')
     require('.trim()' in final, f'{name}: trim final result')
-    blank = final.find('text.isBlank()')
+    blank = final.find('recognizedText.isBlank()' if name == 'VoiceForegroundService' else 'text.isBlank()')
     success = final.find('diagnostics.recordVoiceSuccess()')
     require(0 <= blank < success < final.find(sink), f'{name}: blank final must return before success and dispatch')
     require(final.count(sink) == 1 and final.count('recordVoiceSuccess()') == 1,
@@ -219,9 +219,16 @@ window_sets = re.findall(
     service,
 )
 require(
-    len(window_checks) == 3 and len(window_sets) == 3
+    len(window_checks) == 3 and len(window_sets) == 4
     and 'System.currentTimeMillis()' not in service,
     'All wake follow-up deadline reads and writes must use monotonic elapsedRealtime',
+)
+require(
+    'override fun onDone(utteranceId: String?)' in service
+    and 'if (awaitingCommand) {' in service[service.find('override fun onDone(utteranceId: String?)'):service.find('override fun onStartCommand(')]
+    and 'commandDeadlineMs = SystemClock.elapsedRealtime() + COMMAND_WINDOW_MS' in
+        service[service.find('override fun onDone(utteranceId: String?)'):service.find('override fun onStartCommand(')],
+    'TTS completion must refresh the wake follow-up timeout before listening resumes',
 )
 
 # A confirmed action can throw outside a Result<>: the worker must catch
