@@ -421,8 +421,16 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             onDevice = deliveringLocalHearing || usingOnDeviceRecognizer
         )
         val text = hypotheses?.firstOrNull()?.trim().orEmpty()
+        // A STOP in the highest-ranked result always wins. Lower-ranked
+        // results can only provide a wake-only prompt, never an action.
+        val stopRequested = VoiceStopPhrases.matches(text, selectedWakeName())
+        val alternateWake = if (!stopRequested && !awaitingCommand &&
+            pendingConfirmation == null && !processing.get()) {
+            VoiceWakePhrase.wakeOnlyAlternative(hypotheses?.toList().orEmpty(), selectedWakeName())
+        } else null
+        val recognizedText = alternateWake ?: text
 
-        if (text.isBlank()) {
+        if (recognizedText.isBlank()) {
             VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.STT_EMPTY)
             scheduleListen(750L)
             return
@@ -431,8 +439,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         consecutiveNoMatch = 0
         diagnostics.recordVoiceSuccess()
         VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.STT_RESULT)
-        io.jarvis.mobile.ui.RuntimePresentation.recognized(text)
-        if (VoiceStopPhrases.matches(text, selectedWakeName())) {
+        io.jarvis.mobile.ui.RuntimePresentation.recognized(recognizedText)
+        if (stopRequested) {
             VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.STOP_PHRASE)
             cancelCurrentCommand()
         } else if (processing.get()) {
@@ -440,12 +448,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.BUSY, VoiceTaskTrace.Evidence.BLOCKED)
             scheduleListen(350L)
         } else {
-            // Alternate ASR transcripts can only open a wake-only follow-up window.
-            // Never execute an action from a lower-ranked transcript.
-            val alternateWake = if (!awaitingCommand && pendingConfirmation == null) {
-                VoiceWakePhrase.wakeOnlyAlternative(hypotheses?.toList().orEmpty(), selectedWakeName())
-            } else null
-            handleRecognizedText(alternateWake ?: text)
+            handleRecognizedText(recognizedText)
         }
     }
 
