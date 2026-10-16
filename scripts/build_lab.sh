@@ -18,6 +18,7 @@ python3 scripts/validate_runtime_diagnostics.py
 python3 scripts/validate_camera_flow.py
 python3 scripts/validate_build_doctor.py
 python3 scripts/validate_security_contract.py
+python3 scripts/validate_operation_authority.py
 python3 scripts/validate_action_contract.py
 python3 scripts/validate_voice_lifecycle.py
 python3 scripts/validate_user_wake_name.py
