@@ -4,14 +4,11 @@ package io.jarvis.mobile.agent
 fun main() {
     val action = Action.ClickViewId("org.example:id/primary")
     val epoch = AgentCommandCancellation.snapshot()
-    val ticket = checkNotNull(ConfirmationTicketGate.issue(action, epoch, "Synthetic UI confirmation"))
-    // Actual confirmation API has no argument for a changed window/package or
-    // resolved recipient. Reusing the selector is still accepted by that API.
-    val acceptedWithoutContext = ConfirmationTicketGate.consume(ticket, action)
-    if (acceptedWithoutContext) {
-        println("BLOCKED MASTER B: existing ticket accepts action equality without a window/recipient binding")
-        println("HOST CONTRACT ONLY: no Android side effect attempted; downstream policy/device behavior not simulated")
-        kotlin.system.exitProcess(2)
-    }
-    error("Unexpected probe behavior: inspect the changed confirmation contract before claiming master acceptance")
+    val bound = OperationBinding(action,"owner/session","old window and target","permissions",ConfirmationTicketGate.contextRevision())
+    val ticket = checkNotNull(ConfirmationTicketGate.issue(action, epoch, "Synthetic UI confirmation",bound))
+    check(ConfirmationTicketGate.consume(ticket, action))
+    check(!ConfirmationTicketGate.takeForDispatch(ticket,bound.copy(context="different window/target")))
+    check(!ConfirmationTicketGate.takeForDispatch(ticket,bound))
+    println("MASTER AUTHORITY HOST GATE: PASS; changed context denied and accepted ticket burned")
+    println("HOST CONTRACT ONLY: no Android side effect attempted; device behavior NOT RUN")
 }

@@ -1,5 +1,15 @@
 package io.jarvis.mobile.agent
 
+/** Process-only operation snapshot, never parsed from model output or persisted. */
+data class OperationBinding(
+    val action: Action,
+    val principal: String,
+    val context: String,
+    val permissions: String,
+    val revision: Long,
+    val targetPackage: String? = null
+)
+
 /**
  * Process-local, one-time authorization for a specific pending Android action.
  *
@@ -12,7 +22,8 @@ object ConfirmationTicketGate {
         val id: Long,
         val cancellationEpoch: Long,
         val issuedAtNanos: Long,
-        val cameraCaptureAuthorized: Boolean = false
+        val cameraCaptureAuthorized: Boolean = false,
+        val operation: OperationBinding? = null
     )
 
     private data class Pending(val ticket: Ticket, val action: Action)
@@ -21,19 +32,26 @@ object ConfirmationTicketGate {
 
     private var nextId = 0L
     private var pending: Pending? = null
+    private var accepted: Pending? = null
+    private var revision = 0L
+
+    @Synchronized fun contextRevision(): Long = revision
 
     /**
      * The requester MUST supply the epoch captured when its command began.
      * A slow/stale model result cannot issue a valid ticket after cancellation.
      */
     @Synchronized
-    fun issue(action: Action, expectedEpoch: Long, confirmationText: String? = null): Ticket? {
+    fun issue(action: Action, expectedEpoch: Long, confirmationText: String? = null,
+              operation: OperationBinding? = null): Ticket? {
         if (!AgentCommandCancellation.isActive(expectedEpoch)) return null
+        if (operation != null && (operation.action != action || operation.revision != revision)) return null
         nextId += 1L
         // Generic approvals never grant camera capture. A shutter-specific prompt
         // must be the one actually issued to the user.
         val photoApproved = confirmationText == "Подтвердить съёмку фотографии"
-        val ticket = Ticket(nextId, expectedEpoch, System.nanoTime(), photoApproved)
+        val ticket = Ticket(nextId, expectedEpoch, System.nanoTime(), photoApproved, operation)
+        accepted = null
         pending = Pending(ticket, action)
         return ticket
     }
@@ -58,23 +76,47 @@ object ConfirmationTicketGate {
         }
         pending = null
         val age = nowNanos - ticket.issuedAtNanos
-        return age >= 0L && age < TICKET_TTL_NANOS &&
+        val valid = age >= 0L && age < TICKET_TTL_NANOS &&
             AgentCommandCancellation.isActive(ticket.cancellationEpoch)
+        if (valid) accepted = current
+        return valid
+    }
+
+    /** Final one-use handoff; UI acceptance alone is never an execution permit. */
+    @Synchronized fun takeForDispatch(ticket: Ticket?, operation: OperationBinding): Boolean =
+        takeAt(ticket,operation,System.nanoTime())
+
+    @Synchronized internal fun takeAtForTest(ticket: Ticket?, operation: OperationBinding, nowNanos: Long): Boolean =
+        takeAt(ticket,operation,nowNanos)
+
+    private fun takeAt(ticket: Ticket?, operation: OperationBinding, nowNanos: Long): Boolean {
+        val current = accepted ?: return false
+        accepted = null
+        if (ticket == null || current.ticket !== ticket || ticket.operation == null ||
+            current.action != operation.action || ticket.operation != operation ||
+            operation.revision != revision) return false
+        val age = nowNanos - ticket.issuedAtNanos
+        return age in 0 until TICKET_TTL_NANOS && AgentCommandCancellation.isActive(ticket.cancellationEpoch)
     }
 
     @Synchronized
     fun discard(ticket: Ticket?) {
         if (pending?.ticket == ticket) pending = null
+        if (accepted?.ticket == ticket) accepted = null
     }
 
     @Synchronized
     fun invalidateAll() {
         pending = null
+        accepted = null
+        revision++
     }
 
     @Synchronized
     internal fun resetForTest() {
         nextId = 0L
         pending = null
+        accepted = null
+        revision = 0L
     }
 }

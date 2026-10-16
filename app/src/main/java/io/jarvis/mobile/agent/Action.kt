@@ -51,3 +51,13 @@ sealed interface Action {
     data class CallContact(val name: String) : Action
     data class CallNumber(val number: String) : Action
 }
+
+/** No silent removal of letters, USSD or a second '+' from a recipient. */
+object ActionCanonicalization {
+    fun number(raw: String): String {
+        require(raw.all { it in '0'..'9' || it in "+ -()." }) { "OPERATION_INVALID_RECIPIENT" }
+        val value = raw.filter { it in '0'..'9' || it == '+' }
+        require(Regex("\\+?[0-9]{3,15}").matches(value)) { "OPERATION_INVALID_RECIPIENT" }
+        return value
+    }
+}
