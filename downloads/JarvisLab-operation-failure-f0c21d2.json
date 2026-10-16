@@ -1,0 +1,48 @@
+{
+  "build_status": "PASS",
+  "publication_status": "PARTIAL",
+  "source_branch": "fix/lab-operation-failure-code-20261016",
+  "source_head": "f0c21d2136261a0ca58fa82eee0af00d20f0fe2a",
+  "base_head": "32e1bbd27c1ae21a7cb3950eff4e2b2105cfdce1",
+  "fix": "Rename the first preflight local to actionPreflight; preserve both preflight checks and resolve Kotlin conflicting declarations in AgentOrchestrator.run",
+  "apk_filename": "JarvisLab-operation-failure-f0c21d2.apk",
+  "application_id": "io.jarvis.mobile.lab",
+  "version_code": 7,
+  "version_name": "0.7.0-dev-lab",
+  "build_ref": "f0c21d2136261a0ca58fa82eee0af00d20f0fe2a",
+  "build_ref_verified_in_apk": true,
+  "owner_mode": "LOCKED",
+  "protected_owner_bindings_match_apk": true,
+  "size_bytes": 53087012,
+  "sha256": "0f2c8ea7f49a2df8c0789127756cb29a20ddc4ccabbc32b535d9a62723fcdb8f",
+  "signature_v2": "PASS",
+  "signer_certificate_sha256": "50f25d94e40cfb0ff27e8012a50c723ed9f8c01cef7c1287a44cbff51d026610",
+  "previous_lab_sha256": "20ed6c68292ae3d6fed0b8bb128e85f05afce1ca58e17e6c6e51196fd737e8e6",
+  "previous_lab_version_code": 7,
+  "update_compatibility": "PASS: same applicationId and signing certificate; versionCode 7 -> 7. Actual installed device state not queried",
+  "gradle": "BUILD SUCCESSFUL: scripts/build_lab.sh; assembleLab and lintLab independently exit 0",
+  "lint_errors": 0,
+  "lint_warnings": 29,
+  "operation_failure_diagnostic_assertions_pass": 9,
+  "operation_preflight_assertions_pass": 21,
+  "intent_layer_scenarios_pass": 31,
+  "confirmation_ticket_scenarios_pass": 35,
+  "camera_safety_assertions_pass": 61,
+  "other_required_checks": "Entry-point cancellation, wake matching, TaskEvidenceLedger and source validators passed; no voice stress loop run",
+  "android_runtime": "NOT RUN: no Samsung session or installation performed",
+  "destinations": {
+    "github": {
+      "status": "VERIFIED",
+      "branch": "artifact/lab-operation-failure-f0c21d2",
+      "binary_commit": "7bd6691c75986572ebac40006b37ed82ef7d7452",
+      "path": "downloads/JarvisLab-operation-failure-f0c21d2.apk",
+      "verification": "APK fetched into a separate bare Git repository from GitHub; SHA-256, byte count and cmp matched the local build",
+      "url": "https://github.com/kondralivan02-boop/JarvisMobile/raw/7bd6691c75986572ebac40006b37ed82ef7d7452/downloads/JarvisLab-operation-failure-f0c21d2.apk"
+    },
+    "google_drive": {
+      "status": "BLOCKED",
+      "reason": "No Google Drive upload connector or upload tool is available in this session",
+      "folder_url": "https://drive.google.com/drive/folders/1OBJN3j0mPmJtghawMQ1efDGf5a5S5hKt"
+    }
+  }
+}
