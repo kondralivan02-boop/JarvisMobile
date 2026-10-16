@@ -440,7 +440,12 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.BUSY, VoiceTaskTrace.Evidence.BLOCKED)
             scheduleListen(350L)
         } else {
-            handleRecognizedText(text)
+            // Alternate ASR transcripts can only open a wake-only follow-up window.
+            // Never execute an action from a lower-ranked transcript.
+            val alternateWake = if (!awaitingCommand && pendingConfirmation == null) {
+                VoiceWakePhrase.wakeOnlyAlternative(hypotheses?.toList().orEmpty(), selectedWakeName())
+            } else null
+            handleRecognizedText(alternateWake ?: text)
         }
     }
 
