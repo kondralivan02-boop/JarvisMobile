@@ -832,12 +832,14 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                     return@Thread
                 }
 
+                val preflightDenied = outcome.operationPreflightDenied
                 VoiceTaskTrace.note(
                     traceId,
-                    if (outcome.operationPreflightBlocked) VoiceTaskTrace.Event.PREFLIGHT_BLOCKED
+                    if (preflightDenied != null) VoiceTaskTrace.Event.PREFLIGHT_BLOCKED
                     else VoiceTaskTrace.Event.MODEL_RETURNED,
-                    if (outcome.operationPreflightBlocked) VoiceTaskTrace.Evidence.BLOCKED
-                    else VoiceTaskTrace.Evidence.RETURNED_UNVERIFIED
+                    if (preflightDenied != null) VoiceTaskTrace.Evidence.BLOCKED
+                    else VoiceTaskTrace.Evidence.RETURNED_UNVERIFIED,
+                    code = preflightDenied?.traceCode ?: 0
                 )
                 ConfirmationTicketGate.discard(pendingConfirmationTicket)
                 pendingConfirmationTicket = outcome.pendingConfirmation
@@ -852,7 +854,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                     TaskEvidenceLedger.pendingConfirmation(traceId)
                     pendingTaskId = traceId
                     VoiceTaskTrace.note(traceId, VoiceTaskTrace.Event.CONFIRMATION_REQUIRED)
-                } else if (outcome.operationPreflightBlocked) {
+                } else if (preflightDenied != null) {
                     TaskEvidenceLedger.blocked(traceId)
                 } else {
                     TaskEvidenceLedger.modelReturned(traceId)
