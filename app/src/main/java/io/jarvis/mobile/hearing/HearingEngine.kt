@@ -15,7 +15,8 @@ interface HearingBackend : AutoCloseable {
 
 /** One bounded utterance per turn; native models are reused until service destruction. */
 class HearingEngine(private val sourceFactory: () -> PcmSource, private val backendFactory: () -> HearingBackend,
-    private val onSpeechActivity: (Boolean) -> Unit = {}, private val onRecognizing: () -> Unit = {}) : AutoCloseable {
+    private val onSpeechActivity: (Boolean) -> Unit = {}, private val onRecognizing: () -> Unit = {},
+    private val onCaptureReady: () -> Unit = {}) : AutoCloseable {
     data class Result(val text: String, val error: Boolean, val cancelled: Boolean,
         val samples: Int, val loadMs: Long, val decodeMs: Long)
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "jarvis-local-asr").apply { isDaemon=true } }
@@ -48,6 +49,7 @@ class HearingEngine(private val sourceFactory: () -> PcmSource, private val back
                     val s=sourceFactory();source=s
                     if(generation.get()==epoch) {
                         s.start()
+                        onCaptureReady()
                         timer=stopper.schedule({
                             generation.compareAndSet(epoch,epoch+1)
                             runCatching { s.stop() }
