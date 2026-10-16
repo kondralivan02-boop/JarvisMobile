@@ -544,12 +544,12 @@ class AgentOrchestrator(
                 )
             }
 
-            val preflight =
+            val actionPreflight =
                 engine.preflightConfirmation(action)
 
-            if (preflight.isFailure) {
+            if (actionPreflight.isFailure) {
                 val message =
-                    preflight.exceptionOrNull()
+                    actionPreflight.exceptionOrNull()
                         ?.message
                         .orEmpty()
                 results +=
