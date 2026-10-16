@@ -15,7 +15,9 @@ interface HearingBackend : AutoCloseable {
 
 /** One bounded utterance per turn; native models are reused until service destruction. */
 class HearingEngine(private val sourceFactory: () -> PcmSource, private val backendFactory: () -> HearingBackend,
-    private val onSpeechActivity: (Boolean) -> Unit = {}, private val onRecognizing: () -> Unit = {}) : AutoCloseable {
+    private val onSpeechActivity: (Boolean) -> Unit = {}, private val onRecognizing: () -> Unit = {},
+    private val onBackendReady: () -> Unit = {}, private val onCaptureStarted: () -> Unit = {},
+    private val onFirstPcmFrame: () -> Unit = {}) : AutoCloseable {
     data class Result(val text: String, val error: Boolean, val cancelled: Boolean,
         val samples: Int, val loadMs: Long, val decodeMs: Long)
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "jarvis-local-asr").apply { isDaemon=true } }
@@ -45,9 +47,11 @@ class HearingEngine(private val sourceFactory: () -> PcmSource, private val back
                 if(generation.get()==epoch) {
                     val decoder=checkNotNull(backend)
                     decoder.begin()
+                    if(generation.get()==epoch) onBackendReady()
                     val s=sourceFactory();source=s
                     if(generation.get()==epoch) {
                         s.start()
+                        if(generation.get()==epoch) onCaptureStarted()
                         timer=stopper.schedule({
                             generation.compareAndSet(epoch,epoch+1)
                             runCatching { s.stop() }
@@ -62,6 +66,7 @@ class HearingEngine(private val sourceFactory: () -> PcmSource, private val back
                                     if(generation.get()==epoch) failed=true
                                     break
                                 }
+                                if(samples==0 && generation.get()==epoch) onFirstPcmFrame()
                                 chunk.copyInto(frame,filled,0,n);filled+=n;samples+=n
                                 if(filled==512 && generation.get()==epoch) {
                                     segment=decoder.accept(frame);frame.fill(0);filled=0
