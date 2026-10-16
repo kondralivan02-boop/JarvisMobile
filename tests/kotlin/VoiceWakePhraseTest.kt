@@ -54,13 +54,16 @@ fun main() {
     // Only a secondary wake-only transcript may open a follow-up window.
     check(VoiceWakePhrase.wakeOnlyAlternative(listOf("дорвис", "Джарвис")) == "Джарвис")
     check(VoiceWakePhrase.wakeOnlyAlternative(listOf("не понял", "Дарвис")) == "Дарвис")
+    check(VoiceWakePhrase.wakeOnlyAlternative(listOf("", "Джарвис")) == "Джарвис")
+    check(VoiceWakePhrase.wakeOnlyAlternative(listOf("", "Джарвис, включи свет")) == null)
+    check(VoiceWakePhrase.wakeOnlyAlternative(listOf("", "не понял", "Джарвис")) == "Джарвис")
     check(VoiceWakePhrase.wakeOnlyAlternative(listOf("не понял", "Джарвис, включи фонарик")) == null)
     check(VoiceWakePhrase.wakeOnlyAlternative(listOf("Джарвис, включи фонарик", "Джарвис")) == null)
     check(VoiceWakePhrase.wakeOnlyAlternative(listOf("не понял", "я сказал Джарвис")) == null)
     check(VoiceWakePhrase.wakeOnlyAlternative(listOf("не понял", "Джарвис"), "Рико") == null)
     check(VoiceWakePhrase.wakeOnlyAlternative(listOf("не понял", "Рико"), "Рико") == "Рико")
     check(VoiceWakePhrase.wakeOnlyAlternative(listOf("не понял", "нет", "нет", "Джарвис")) == null)
-    println("WAKE-ONLY ASR FALLBACK JVM: PASS; assertions=8")
+    println("WAKE-ONLY ASR FALLBACK JVM: PASS; assertions=11")
     // Regression for the real foreground awaitingCommand branch.
     val followUpWindow = mapOf(
         "Джарвис, выключи фонарик" to "выключи фонарик",
