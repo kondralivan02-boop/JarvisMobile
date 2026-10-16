@@ -43,6 +43,15 @@ require("fun recordAgentFailure(" in diagnostics and "error.stackTrace.firstOrNu
 require("prefs.edit().putString(KEY_LAST_AGENT_FAILURE" in diagnostics
         and "error.message" not in diagnostics and "error.toString()" not in diagnostics,
         "Agent diagnostic must never persist exception messages, which may contain private data")
+safe_operation = read("app/src/main/java/io/jarvis/mobile/diagnostics/OperationFailureDiagnostic.kt")
+require("OperationFailureDiagnostic.safeMarker(error, frame)" in diagnostics
+        and "frame.methodName != \"operationFingerprintForTarget\"" in safe_operation
+        and 'else -> "OTHER"' in safe_operation
+        and '"OPERATION_SENSITIVE_WINDOW"' in safe_operation
+        and '"OPERATION_NO_WINDOW"' in safe_operation
+        and '"OPERATION_UNKNOWN_TARGET"' in safe_operation
+        and '"OPERATION_WINDOW_CHANGED"' in safe_operation,
+        "UI operation failure reporting must allowlist fixed reason codes, never raw exception text")
 require("diagnostics.recordAgentFailure(RuntimeDiagnostics.AgentFailureStage.VOICE, error, traceId)" in voice,
         "Voice cloud failures must retain sanitized diagnostics")
 require("RuntimeDiagnostics.AgentFailureStage.TEXT, error" in main,
