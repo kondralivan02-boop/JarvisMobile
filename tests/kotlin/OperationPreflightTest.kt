@@ -4,35 +4,48 @@ import io.jarvis.mobile.agent.OperationPreflight
 import java.util.concurrent.CancellationException
 
 fun main() {
+    var checks = 0
+    fun verify(ok: Boolean) { check(ok); checks++ }
     var count = 0
     val success = OperationPreflight.inspect({ true }) { count++; "bound-target" }
-    check(success is OperationPreflight.Decision.Ready && success.value == "bound-target")
-    check(count == 1)
+    verify(success is OperationPreflight.Decision.Ready && success.value == "bound-target")
+    verify(count == 1)
 
     var invoked = false
-    check(OperationPreflight.inspect({ false }) { invoked = true; "bad" } === OperationPreflight.Decision.Cancelled)
-    check(!invoked)
+    verify(OperationPreflight.inspect({ false }) { invoked = true; "bad" } === OperationPreflight.Decision.Cancelled)
+    verify(!invoked)
 
-    check(OperationPreflight.inspect<String>({ true }) { error("OPERATION_NO_WINDOW") } === OperationPreflight.Decision.Blocked)
-    check(OperationPreflight.inspect<String>({ true }) { throw SecurityException("OPERATION_OWNER_DENIED") } === OperationPreflight.Decision.Blocked)
-    check(OperationPreflight.inspect<String>({ true }) { throw CancellationException("STOP") } === OperationPreflight.Decision.Cancelled)
+    val reasons = mapOf(
+        "OPERATION_SENSITIVE_WINDOW" to OperationPreflight.Denial.SENSITIVE_WINDOW,
+        "OPERATION_NO_WINDOW" to OperationPreflight.Denial.NO_WINDOW,
+        "OPERATION_UNKNOWN_TARGET" to OperationPreflight.Denial.UNKNOWN_TARGET,
+        "OPERATION_WINDOW_CHANGED" to OperationPreflight.Denial.WINDOW_CHANGED
+    )
+    reasons.forEach { (message, expected) ->
+        val result = OperationPreflight.inspect<String>({ true }) { throw IllegalStateException(message) }
+        verify(result is OperationPreflight.Decision.Blocked && result.denial == expected)
+    }
+    val security = OperationPreflight.inspect<String>({ true }) { throw SecurityException("private error") }
+    verify(security is OperationPreflight.Decision.Blocked && security.denial == OperationPreflight.Denial.SECURITY)
+    verify(OperationPreflight.inspect<String>({ true }) { throw CancellationException("STOP") } === OperationPreflight.Decision.Cancelled)
 
     var active = true
-    check(OperationPreflight.inspect({ active }) { active = false; "stale" } === OperationPreflight.Decision.Cancelled)
+    verify(OperationPreflight.inspect({ active }) { active = false; "stale" } === OperationPreflight.Decision.Cancelled)
     active = true
-    check(OperationPreflight.inspect<String>({ active }) { active = false; error("OPERATION_WINDOW_CHANGED") } === OperationPreflight.Decision.Cancelled)
+    verify(OperationPreflight.inspect<String>({ active }) { active = false; error("OPERATION_WINDOW_CHANGED") } === OperationPreflight.Decision.Cancelled)
 
     val confirmation = OperationPreflight.inspect({ true }) { "fingerprint" to "Confirm action" }
-    check(confirmation is OperationPreflight.Decision.Ready && confirmation.value == ("fingerprint" to "Confirm action"))
+    verify(confirmation is OperationPreflight.Decision.Ready && confirmation.value == ("fingerprint" to "Confirm action"))
 
-    val noPrivateData = OperationPreflight.inspect<String>({ true }) { throw IllegalStateException("sensitive name or screen text") }
-    check(noPrivateData === OperationPreflight.Decision.Blocked)
-    check(!noPrivateData.toString().contains("sensitive name or screen text"))
+    val noPrivateData = OperationPreflight.inspect<String>({ true }) { throw IllegalStateException("OPERATION_NO_WINDOW secret UI content") }
+    verify(noPrivateData is OperationPreflight.Decision.Blocked && noPrivateData.denial == OperationPreflight.Denial.OTHER)
+    verify(!noPrivateData.toString().contains("secret UI content"))
+    verify(OperationPreflight.Denial.entries.map { it.traceCode }.toSet().size == OperationPreflight.Denial.entries.size)
 
     var unexpectedRethrown = false
     try { OperationPreflight.inspect<String>({ true }) { throw IllegalArgumentException("unexpected") } }
     catch (_: IllegalArgumentException) { unexpectedRethrown = true }
-    check(unexpectedRethrown)
+    verify(unexpectedRethrown)
 
-    println("OPERATION PREFLIGHT JVM: PASS; assertions=12")
+    println("OPERATION PREFLIGHT JVM: PASS; assertions=$checks")
 }
