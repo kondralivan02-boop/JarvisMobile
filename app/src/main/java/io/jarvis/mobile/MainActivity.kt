@@ -947,7 +947,8 @@ class MainActivity : Activity() {
         voiceModeButton?.postDelayed({
             if (!voiceModeStartRequested || voiceModeStopPending) return@postDelayed
             when {
-                VoiceForegroundService.serviceRunning -> {
+                VoiceForegroundService.serviceRunning &&
+                    io.jarvis.mobile.voice.VoiceStartLatency.hasReadySample() -> {
                     voiceModeStartRequested = false
                     voiceModeButton?.text = "Остановить голос"
                     voiceStatus?.text = "Слушаю «" + VoiceWakeNameStore.displayName(this) + "»"
@@ -994,8 +995,8 @@ class MainActivity : Activity() {
             if (active || voiceModeStartRequested) "Остановить голос"
             else "Голосовой режим"
         voiceStatus?.text = when {
+            voiceModeStartRequested -> "Готовлю распознавание речи…"
             active -> "Слушаю «" + VoiceWakeNameStore.displayName(this) + "»"
-            voiceModeStartRequested -> "Запускаю голосовой режим…"
             else -> "Голосовой режим выключен"
         }
     }
@@ -1025,7 +1026,7 @@ class MainActivity : Activity() {
         }.onSuccess {
             voiceModeButton?.text = "Остановить голос"
             voiceStatus?.text = "Запускаю голосовой режим…"
-            waitForVoiceModeStart(16)
+            waitForVoiceModeStart(30)
         }.onFailure { error ->
             voiceModeStartRequested = false
             voiceModeButton?.text = "Голосовой режим"
