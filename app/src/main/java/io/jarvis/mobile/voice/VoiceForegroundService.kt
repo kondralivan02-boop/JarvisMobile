@@ -88,9 +88,17 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     @Volatile private var activeHearingUiEpoch = 0L
     private val hearingCapture = io.jarvis.mobile.hearing.HearingEngine(
         { io.jarvis.mobile.hearing.AndroidPcmSource(this) },
-        { Class.forName("io.jarvis.mobile.hearing.LabHearingBackend")
-            .getConstructor(android.content.Context::class.java).newInstance(this)
-            as io.jarvis.mobile.hearing.HearingBackend },
+        {
+            io.jarvis.mobile.hearing.HearingBackendWarmup.takeOrCreate(
+                factory = { io.jarvis.mobile.hearing.LabHearingBackendFactory.create(applicationContext) },
+                onWarmupUsed = { ready ->
+                    VoiceStartupTrace.mark(
+                        if (ready) VoiceStartupTrace.Stage.PREWARM_REUSED
+                        else VoiceStartupTrace.Stage.PREWARM_WAITED
+                    )
+                }
+            )
+        },
         onSpeechActivity = { active ->
             val epoch = activeHearingUiEpoch
             mainHandler.post {

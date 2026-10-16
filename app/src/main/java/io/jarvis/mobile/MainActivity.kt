@@ -345,6 +345,8 @@ class MainActivity : Activity() {
                 isChecked = getSharedPreferences("hearing", MODE_PRIVATE).getBoolean("local_enabled", false)
                 setOnCheckedChangeListener { _, enabled ->
                     getSharedPreferences("hearing", MODE_PRIVATE).edit().putBoolean("local_enabled", enabled).apply()
+                    if (enabled) maybePrewarmLocalHearing()
+                    else io.jarvis.mobile.hearing.HearingBackendWarmup.releaseIdle()
                 }
             })
         }
@@ -978,8 +980,25 @@ class MainActivity : Activity() {
         }, 300L)
     }
 
+    /**
+     * Lab-only, opt-in native model warmup before the voice button is pressed.
+     * No AudioRecord is created here. Native resources expire if unused.
+     */
+    private fun maybePrewarmLocalHearing() {
+        if (!BuildConfig.APPLICATION_ID.endsWith(".lab")) return
+        if (!getSharedPreferences("hearing", MODE_PRIVATE).getBoolean("local_enabled", false)) return
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
+        val current = session ?: return
+        if (!ownerGate.canExecuteAndroidActions(current)) return
+        val appContext = applicationContext
+        io.jarvis.mobile.hearing.HearingBackendWarmup.prewarm {
+            io.jarvis.mobile.hearing.LabHearingBackendFactory.create(appContext)
+        }
+    }
+
     override fun onResume() {
         super.onResume()
+        maybePrewarmLocalHearing()
         presentationHandler.removeCallbacks(renderPresentation)
         presentationHandler.post(renderPresentation)
         val active = VoiceForegroundService.serviceRunning
@@ -1670,6 +1689,8 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        if (BuildConfig.APPLICATION_ID.endsWith(".lab"))
+            io.jarvis.mobile.hearing.HearingBackendWarmup.releaseIdle()
         commandGeneration.incrementAndGet()
         attachmentGeneration.incrementAndGet()
         voiceModeStopPending = false

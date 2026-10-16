@@ -53,4 +53,19 @@ assert "tap_to_listening_ms=" in trace
 for unsafe in ["FileOutputStream", "HttpURLConnection", "Log.d(", "Log.i(", "RuntimePermissions", "accessToken", "session.subject"]:
     assert unsafe not in trace, unsafe
 assert "recognitionCooldownUntilMs - SystemClock.elapsedRealtime()" in service
+warmup = source("hearing/HearingBackendWarmup.kt")
+factory = source("hearing/LabHearingBackendFactory.kt")
+assert "HearingBackendWarmup.prewarm" in main
+assert "maybePrewarmLocalHearing()" in main
+assert "ownerGate.canExecuteAndroidActions(current)" in main
+assert "HearingBackendWarmup.releaseIdle()" in main
+assert "HearingBackendWarmup.takeOrCreate(" in service
+assert "PREWARM_REUSED" in service and "PREWARM_WAITED" in service
+assert "PREWARM_REUSED" in trace and "PREWARM_WAITED" in trace
+assert "LAB_PREWARM_DISCARDED" in warmup and "slot.claimed" in warmup
+assert "IDLE_SECONDS = 20L" in warmup and "backend.close()" in warmup
+assert 'APPLICATION_ID.endsWith(".lab")' in factory
+assert "HearingModelIntegrity.verify" in lab
+build_script = (root / "scripts/build_lab.sh").read_text()
+assert build_script.count("bash scripts/test_hearing_warmup.sh") == 1
 print("VOICE STARTUP SOURCE CONTRACT: PASS (static only)")
