@@ -6,6 +6,8 @@ import io.jarvis.mobile.voice.VoiceStopPhrases
 fun main() {
     val accepted = mapOf(
         "Джарвис, включи фонарик" to "включи фонарик",
+        "Дарвис, включи фонарик" to "включи фонарик",
+        "дарвис" to "",
         "  джарвис: открой календарь! " to "открой календарь",
         "Jarvis open calendar" to "open calendar",
         "JARVIS, stop!" to "stop",
@@ -20,6 +22,9 @@ fun main() {
     )
     val rejected = listOf(
         "суперджарвис включи фонарик",
+        "супердарвис включи фонарик",
+        "дарвисов включи фонарик",
+        "я сказал дарвис включи фонарик",
         "superjarvis open settings",
         "Джарвисов открой календарь",
         "JarvisAI run command",
@@ -79,6 +84,7 @@ fun main() {
     check(VoiceWakePhrase.commandAfterWake("Рикошет включи фонарик", "Рико") == null)
     check(VoiceWakePhrase.commandAfterWake("я сказал Рико, включи фонарик", "Рико") == null)
     check(VoiceWakePhrase.commandAfterWake("Джарвис, включи фонарик", "Рико") == null)
+    check(VoiceWakePhrase.commandAfterWake("Дарвис, включи фонарик", "Рико") == null)
     check(VoiceWakePhrase.commandAfterWake("Рико, включи фонарик") == null)
     check(VoiceWakePhrase.commandAfterWake("Jarvis open calendar", "Jarvis") == "open calendar")
     check(VoiceWakePhrase.commandWithinWakeWindow("Рико", "Рико") == "")
