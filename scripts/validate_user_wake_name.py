@@ -21,6 +21,11 @@ checks = {
     "save and reset visible in settings": 'text = "Как ко мне обращаться?"' in activity
         and "VoiceWakeNameStore.save(this," in activity
         and "VoiceWakeNameStore.reset(this)" in activity,
+    "lab local variant is wake-only": 'fun wakeOnlyLocalVariant(raw: String, customName: String?)' in wake
+        and 'token in setOf("соу", "соу!", "соу?", "соу.", "соу,")' in wake
+        and 'VoiceWakePhrase.wakeOnlyLocalVariant(text, selectedWakeName())' in foreground
+        and 'deliveringLocalHearing' in foreground
+        and 'io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab")' in foreground,
     "no voice name authority": "OwnerGate" not in prefs and "CELL" not in wake
 }
 checks["one-shot and typed cancellation use selected name"] = (

@@ -454,7 +454,14 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             pendingConfirmation == null && !processing.get()) {
             VoiceWakePhrase.wakeOnlyAlternative(hypotheses?.toList().orEmpty(), selectedWakeName())
         } else null
-        val recognizedText = alternateWake ?: text
+        // Lab local-ASR only: a strict whole-token short-name variant can
+        // open a wake-only window. It cannot carry a command or permission.
+        val localWakeVariant = if (!stopRequested && deliveringLocalHearing &&
+            io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab") &&
+            !awaitingCommand && pendingConfirmation == null && !processing.get()) {
+            VoiceWakePhrase.wakeOnlyLocalVariant(text, selectedWakeName())
+        } else null
+        val recognizedText = alternateWake ?: localWakeVariant ?: text
 
         if (recognizedText.isBlank()) {
             VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.STT_EMPTY)

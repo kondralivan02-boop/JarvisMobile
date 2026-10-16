@@ -37,6 +37,19 @@ object VoiceWakePhrase {
         )
     }
 
+    /**
+     * Local-ASR-only recovery for one observed short-name substitution.
+     * Restricted to a single, complete wake token. Never accept a following
+     * command, a fuzzy substring, or the common Russian word "соло".
+     * The foreground service additionally gates this to Lab local hearing.
+     */
+    fun wakeOnlyLocalVariant(raw: String, customName: String?): String? {
+        val name = customName?.let(::validateCustomName) ?: return null
+        if (!name.equals("Сол", ignoreCase = true)) return null
+        val token = raw.trim().lowercase(Locale.ROOT)
+        return if (token in setOf("соу", "соу!", "соу?", "соу.", "соу,")) name else null
+    }
+
     /** Secondary ASR hypotheses may wake the assistant, but must never supply an action. */
     fun wakeOnlyAlternative(hypotheses: List<String>, customName: String? = null): String? {
         if (hypotheses.isEmpty()) return null

@@ -107,6 +107,24 @@ fun main() {
     check(VoiceStopPhrases.matches("стоп", "Рико"))
     check(!VoiceStopPhrases.matches("Рико, стоп музыку", "Рико"))
     check(!VoiceStopPhrases.matches("слово Рико стоп", "Рико"))
+    // A52 local ASR occasionally substitutes one short wake-only word.
+    // This correction must never authorize a command or affect another name.
+    for (variant in listOf("соу", "Соу", "соу!", "соу?", "соу.", "соу,")) {
+        check(VoiceWakePhrase.wakeOnlyLocalVariant(variant, "Сол") == "Сол")
+    }
+    for (rejectedVariant in listOf(
+        "соло", "соул", "соу включи фонарик", "соу, включи фонарик",
+        "я сказал соу", "привет соу", "псоу", "соуза", "соу стоп", "", "соу..."
+    )) {
+        check(VoiceWakePhrase.wakeOnlyLocalVariant(rejectedVariant, "Сол") == null)
+    }
+    for (otherName in listOf<String?>(null, "Джарвис", "Рико", "Соло", "Солнце")) {
+        check(VoiceWakePhrase.wakeOnlyLocalVariant("соу", otherName) == null)
+    }
+    check(VoiceWakePhrase.commandAfterWake("соу", "Сол") == null)
+    check(VoiceWakePhrase.commandAfterWake("соу включи фонарик", "Сол") == null)
+    check(!VoiceStopPhrases.matches("соу стоп", "Сол"))
+    println("LAB LOCAL WAKE VARIANT JVM: PASS; strict wake-only and negative controls")
     println("CUSTOM WAKE JVM: PASS; assertions=23")
     println("VOICE WAKE JVM: PASS; valid=${accepted.size}; invalid=${rejected.size}; window=${followUpWindow.size}")
     // Regression: "Jarvis, cancel" must cancel, not become a new cloud/local command.
