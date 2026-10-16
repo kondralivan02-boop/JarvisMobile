@@ -47,5 +47,20 @@ fun main() {
     catch (_: IllegalArgumentException) { unexpectedRethrown = true }
     verify(unexpectedRethrown)
 
+    // Compile-time integration shape: the orchestrator returns early on deny/cancel.
+    fun route(isActive: () -> Boolean, provider: () -> Pair<String, String?>): String {
+        val decision = OperationPreflight.inspect(isActive, provider)
+        val (binding, confirmationText) = when (decision) {
+            is OperationPreflight.Decision.Ready -> decision.value
+            OperationPreflight.Decision.Cancelled -> return "CANCELLED"
+            is OperationPreflight.Decision.Blocked -> return "BLOCKED:${decision.denial.traceCode}"
+        }
+        return "$binding:${confirmationText ?: "none"}"
+    }
+    verify(route({ true }) { "target" to "confirm" } == "target:confirm")
+    verify(route({ false }) { error("must not run") } == "CANCELLED")
+    verify(route({ true }) { throw SecurityException("private") } == "BLOCKED:1")
+    verify(route({ true }) { error("OPERATION_NO_WINDOW") } == "BLOCKED:3")
+
     println("OPERATION PREFLIGHT JVM: PASS; assertions=$checks")
 }
