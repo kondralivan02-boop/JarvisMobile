@@ -30,7 +30,7 @@ assert 'operationPreflightDenied: OperationPreflight.Denial? = null' in orch
 assert 'operationPreflightDenied = preflight.denial' in orch
 assert 'if (confirmation != null && confirmationBinding != engine.operationBinding(action))' in orch
 assert 'OperationPreflight.Decision.Cancelled' in orch
-assert 'OperationPreflight.Decision.Blocked' in orch
+assert 'is OperationPreflight.Decision.Blocked -> return Outcome(' in orch
 preflight=read('agent/OperationPreflight.kt')
 assert 'if (!isActive()) return Decision.Cancelled' in preflight
 assert '"OPERATION_NO_WINDOW" -> Denial.NO_WINDOW' in preflight and 'else -> Denial.OTHER' in preflight
