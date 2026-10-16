@@ -46,6 +46,7 @@ import io.jarvis.mobile.storage.ConversationStore
 import io.jarvis.mobile.storage.ConversationUpdateGate
 import io.jarvis.mobile.voice.VoiceController
 import io.jarvis.mobile.voice.VoiceForegroundService
+import io.jarvis.mobile.voice.VoiceStartupTrace
 import io.jarvis.mobile.voice.VoiceWakeNameStore
 import io.jarvis.mobile.voice.VoiceStopPhrases
 import io.jarvis.mobile.vision.ScreenCaptureService
@@ -937,17 +938,23 @@ class MainActivity : Activity() {
         voiceModeButton?.postDelayed({
             if (!voiceModeStartRequested || voiceModeStopPending) return@postDelayed
             when {
-                VoiceForegroundService.serviceRunning -> {
+                VoiceForegroundService.serviceRunning && VoiceStartupTrace.isListeningReady() -> {
                     voiceModeStartRequested = false
                     voiceModeButton?.text = "Остановить голос"
                     voiceStatus?.text = "Слушаю «" + VoiceWakeNameStore.displayName(this) + "»"
                 }
                 remainingChecks == 0 -> {
                     voiceModeStartRequested = false
-                    voiceModeButton?.text = "Голосовой режим"
-                    voiceStatus?.text = "Запуск голосового режима не подтверждён"
+                    voiceModeButton?.text = if (VoiceForegroundService.serviceRunning) "Остановить голос" else "Голосовой режим"
+                    voiceStatus?.text = if (VoiceForegroundService.serviceRunning)
+                        "Микрофон ещё не готов. Проверь диагностику запуска слуха."
+                    else "Запуск голосового режима не подтверждён"
                 }
-                else -> waitForVoiceModeStart(remainingChecks - 1)
+                else -> {
+                    if (VoiceForegroundService.serviceRunning)
+                        voiceStatus?.text = "Подготавливаю микрофон и локальную модель…"
+                    waitForVoiceModeStart(remainingChecks - 1)
+                }
             }
         }, 300L)
     }
@@ -984,7 +991,8 @@ class MainActivity : Activity() {
             if (active || voiceModeStartRequested) "Остановить голос"
             else "Голосовой режим"
         voiceStatus?.text = when {
-            active -> "Слушаю «" + VoiceWakeNameStore.displayName(this) + "»"
+            active && VoiceStartupTrace.isListeningReady() -> "Слушаю «" + VoiceWakeNameStore.displayName(this) + "»"
+            active -> "Подготавливаю микрофон и локальную модель…"
             voiceModeStartRequested -> "Запускаю голосовой режим…"
             else -> "Голосовой режим выключен"
         }
@@ -1004,6 +1012,8 @@ class MainActivity : Activity() {
             return
         }
 
+        // Measure from the button request, including one-shot microphone release.
+        VoiceStartupTrace.begin()
         // The one-shot dictation recognizer must release the microphone first.
         voice.cancelListening()
         val intent = Intent(this, VoiceForegroundService::class.java)
@@ -1013,8 +1023,8 @@ class MainActivity : Activity() {
             startForegroundService(intent)
         }.onSuccess {
             voiceModeButton?.text = "Остановить голос"
-            voiceStatus?.text = "Запускаю голосовой режим…"
-            waitForVoiceModeStart(16)
+            voiceStatus?.text = "Подготавливаю микрофон и локальную модель…"
+            waitForVoiceModeStart(50)
         }.onFailure { error ->
             voiceModeStartRequested = false
             voiceModeButton?.text = "Голосовой режим"
