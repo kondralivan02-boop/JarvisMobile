@@ -16,6 +16,7 @@ import io.jarvis.mobile.notifications.JarvisNotificationListenerService
 import io.jarvis.mobile.openai.OpenAiAuthManager
 import io.jarvis.mobile.security.OwnerGate
 import io.jarvis.mobile.voice.VoiceForegroundService
+import io.jarvis.mobile.voice.VoiceStartLatency
 import io.jarvis.mobile.agent.runtime.TaskEvidenceLedger
 import io.jarvis.mobile.vision.ScreenCaptureService
 import java.io.File
@@ -101,6 +102,11 @@ class RuntimeDiagnostics(private val context: Context) {
             Status.PASS,
             "Voice mode",
             "running=" + VoiceForegroundService.serviceRunning
+        )
+        results += Result(
+            if (VoiceStartLatency.hasReadySample()) Status.PASS else Status.NOT_CONFIGURED,
+            "Voice startup",
+            VoiceStartLatency.diagnostic()
         )
 
         val lastAgentFailure = prefs.getString(KEY_LAST_AGENT_FAILURE, null)
