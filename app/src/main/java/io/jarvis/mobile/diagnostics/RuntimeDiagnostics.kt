@@ -270,6 +270,7 @@ class RuntimeDiagnostics(private val context: Context) {
         } ?: "external"
         val taskMarker = taskId?.takeIf { it > 0L }?.let { "#$it" }.orEmpty()
         val detail = ("${stage.name}$taskMarker: $types @ $site" +
+            OperationFailureDiagnostic.safeMarker(error, frame) +
             io.jarvis.mobile.openai.OpenAiStreamFailureDiagnostic.safeMarker(error)).take(256)
         prefs.edit().putString(KEY_LAST_AGENT_FAILURE, detail).apply()
     }
