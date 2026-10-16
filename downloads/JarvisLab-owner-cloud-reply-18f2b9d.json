@@ -1,0 +1,44 @@
+{
+  "source_head": "18f2b9db609783a2806d2e37e20e1f80f24f7ae0",
+  "source_branch": "fix/lab-cloud-no-action-reply-20261017",
+  "source_changes": [],
+  "build_status": "PASS",
+  "entrypoint": "bash scripts/build_lab.sh",
+  "application_id": "io.jarvis.mobile.lab",
+  "version_code": 7,
+  "version_name": "0.7.0-dev-lab",
+  "build_ref_verified": true,
+  "owner_mode": "LOCKED",
+  "protected_bindings_match_apk": true,
+  "signature_v2": "PASS",
+  "signer_certificate_sha256": "50f25d94e40cfb0ff27e8012a50c723ed9f8c01cef7c1287a44cbff51d026610",
+  "previous_version_code": 7,
+  "update_compatibility": "PASS package/certificate/version comparison; device installation NOT RUN",
+  "size_bytes": 53041549,
+  "sha256": "b9d034fd08edbf54f5037738084c8557d539f940d767270243506ab1e203255c",
+  "device_runtime": "NOT RUN",
+  "destinations": {
+    "github": {
+      "status": "VERIFIED",
+      "branch": "artifact/lab-cloud-no-action-18f2b9d",
+      "binary_commit": "e989f1a8ea8ef5fa711fcef03566c272c04ec839",
+      "path": "downloads/JarvisLab-owner-cloud-reply-18f2b9d.apk",
+      "url": "https://github.com/kondralivan02-boop/JarvisMobile/raw/e989f1a8ea8ef5fa711fcef03566c272c04ec839/downloads/JarvisLab-owner-cloud-reply-18f2b9d.apk",
+      "verification": "Independent Git download into fresh bare repository; byte size, SHA-256 and cmp match local APK"
+    },
+    "google_drive": {
+      "status": "BLOCKED",
+      "reason": "No Google Drive upload tool/connector in this session"
+    }
+  },
+  "overall_status": "DELIVERY PARTIAL",
+  "lint_status": "PASS",
+  "lint_errors": 0,
+  "lint_warnings": 27,
+  "static_validator_scripts_pass": 15,
+  "host_suite_scripts_pass": 10,
+  "voice_cancellation_contract_and_jvm": "PASS",
+  "cloud_no_action_reply_assertions_pass": 10,
+  "hearing_engine_scenarios_pass": 12,
+  "previous_lab_sha256": "eabb377a87409e12ef596080d6231625dde51c797c57e72a910f406995d0f441"
+}
