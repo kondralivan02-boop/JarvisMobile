@@ -604,7 +604,7 @@ class AgentOrchestrator(
                     results = results + "CANCELLED: preflight lifecycle ended",
                     openAiRequestCount = openAiRequestCount
                 )
-                OperationPreflight.Decision.Blocked -> return Outcome(
+                is OperationPreflight.Decision.Blocked -> return Outcome(
                     reply = "Не могу безопасно проверить текущий экран или цель действия. Действие не выполнено.",
                     results = results + "BLOCKED: operation preflight denied",
                     openAiRequestCount = openAiRequestCount,
