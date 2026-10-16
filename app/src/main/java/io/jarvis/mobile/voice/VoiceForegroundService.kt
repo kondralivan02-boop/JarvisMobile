@@ -832,7 +832,13 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                     return@Thread
                 }
 
-                VoiceTaskTrace.note(traceId, VoiceTaskTrace.Event.MODEL_RETURNED, VoiceTaskTrace.Evidence.RETURNED_UNVERIFIED)
+                VoiceTaskTrace.note(
+                    traceId,
+                    if (outcome.operationPreflightBlocked) VoiceTaskTrace.Event.PREFLIGHT_BLOCKED
+                    else VoiceTaskTrace.Event.MODEL_RETURNED,
+                    if (outcome.operationPreflightBlocked) VoiceTaskTrace.Evidence.BLOCKED
+                    else VoiceTaskTrace.Evidence.RETURNED_UNVERIFIED
+                )
                 ConfirmationTicketGate.discard(pendingConfirmationTicket)
                 pendingConfirmationTicket = outcome.pendingConfirmation
                     ?.let { ConfirmationTicketGate.issue(it, cancellationEpoch, outcome.confirmationText, outcome.operationBinding) }
@@ -846,6 +852,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                     TaskEvidenceLedger.pendingConfirmation(traceId)
                     pendingTaskId = traceId
                     VoiceTaskTrace.note(traceId, VoiceTaskTrace.Event.CONFIRMATION_REQUIRED)
+                } else if (outcome.operationPreflightBlocked) {
+                    TaskEvidenceLedger.blocked(traceId)
                 } else {
                     TaskEvidenceLedger.modelReturned(traceId)
                 }
