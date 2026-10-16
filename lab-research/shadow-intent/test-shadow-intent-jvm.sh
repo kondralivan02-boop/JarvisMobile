@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+command -v kotlinc >/dev/null || { echo 'BLOCKED: kotlinc unavailable' >&2; exit 2; }
+command -v java >/dev/null || { echo 'BLOCKED: Java unavailable' >&2; exit 2; }
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+kotlinc \
+  "$repo_root/app/src/main/java/io/jarvis/mobile/agent/intent/CommandIntent.kt" \
+  "$repo_root/lab-research/shadow-intent/src/ShadowIntentEvaluator.kt" \
+  "$repo_root/lab-research/shadow-intent/tests/ShadowIntentEvaluatorTest.kt" \
+  -include-runtime -d "$tmp/shadow-intent.jar"
+java -jar "$tmp/shadow-intent.jar"
