@@ -67,6 +67,17 @@ object HearingBackendWarmup {
         }
     }
 
+    fun releaseIdle() {
+        val cached = synchronized(lock) {
+            idle?.also {
+                idle = null
+                it.expiry?.cancel(false)
+            }
+        } ?: return
+        val model = cached.future.getNow(null)
+        if (model != null) loader.execute { runCatching { model.close() } }
+    }
+
     private fun expire(slot: Slot) {
         val backend = synchronized(lock) {
             if (idle !== slot || slot.claimed) return
