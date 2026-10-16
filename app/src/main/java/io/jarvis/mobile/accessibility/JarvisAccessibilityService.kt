@@ -1,6 +1,8 @@
 package io.jarvis.mobile.accessibility
 
 import android.accessibilityservice.AccessibilityService
+import android.app.KeyguardManager
+import android.content.Context
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
 import android.graphics.Rect
@@ -9,6 +11,8 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import io.jarvis.mobile.agent.Action
 import io.jarvis.mobile.agent.ActionSafetyPolicy
+import io.jarvis.mobile.agent.DeviceLockActionPolicy
+import io.jarvis.mobile.agent.SensitiveUiActionPolicy
 
 class JarvisAccessibilityService : AccessibilityService() {
     private val indicatorHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -74,28 +78,88 @@ class JarvisAccessibilityService : AccessibilityService() {
     }
 
     override fun onServiceConnected() {
+        invalidatePendingLabConfirmation()
         instance = this
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+            event?.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+            invalidatePendingLabConfirmation()
+        }
+    }
 
-    override fun onInterrupt() { clearGestureIndicator() }
+    /** Invalidates pending approvals only; never cancels an ordinary multi-step run. */
+    private fun invalidatePendingLabConfirmation() {
+        if (io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab")) {
+            io.jarvis.mobile.agent.ConfirmationTicketGate.invalidateAll()
+        }
+    }
+
+    override fun onInterrupt() { invalidatePendingLabConfirmation(); clearGestureIndicator() }
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
+        invalidatePendingLabConfirmation()
         clearGestureIndicator()
         if (instance === this) instance = null
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
+        invalidatePendingLabConfirmation()
         clearGestureIndicator()
         if (instance === this) instance = null
         super.onDestroy()
     }
 
-    fun global(action: Int): Boolean = performGlobalAction(action)
+    fun global(action: Int): Boolean =
+        if (io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab") &&
+            (isSystemLockActiveOrUnknown() ||
+                (action == GLOBAL_ACTION_TAKE_SCREENSHOT && isSensitiveWindowActive()))) false
+        else performGlobalAction(action)
+
+    /** Query both Android states; error or missing system service denies UI automation. */
+    private fun isSystemLockActiveOrUnknown(): Boolean = runCatching {
+        val keyguard = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        keyguard == null || DeviceLockActionPolicy.blocksAutomation(
+            keyguard.isDeviceLocked,
+            keyguard.isKeyguardLocked
+        )
+    }.getOrDefault(true)
+
+    /** Fail closed on locked OS, missing or truncated tree. Human touch is unaffected. */
+    fun isSensitiveWindowActive(): Boolean {
+        if (!io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab")) return false
+        return try { sensitiveWindowActive() } catch (_: Exception) { true }
+    }
+
+    private fun sensitiveWindowActive(): Boolean {
+        if (isSystemLockActiveOrUnknown()) return true
+        val root = rootInActiveWindow ?: return true
+        val pkg = root.packageName?.toString()
+        if (pkg.isNullOrBlank()) return true
+        if (SensitiveUiActionPolicy.isSensitiveWindow(pkg, false)) return true
+        var inspected = 0
+        var truncated = false
+        fun hasPassword(node: AccessibilityNodeInfo?): Boolean {
+            if (node == null) { truncated = true; return false }
+            if (inspected >= MAX_SENSITIVE_WINDOW_NODES) {
+                truncated = true
+                return false
+            }
+            inspected++
+            if (node.isPassword) return true
+            for (index in 0 until node.childCount) {
+                if (hasPassword(node.getChild(index))) return true
+            }
+            return false
+        }
+        val hasPasswordField = hasPassword(root)
+        return truncated || SensitiveUiActionPolicy.isSensitiveWindow(pkg, hasPasswordField)
+    }
 
     fun tap(x: Float, y: Float): Boolean {
+        if (isSensitiveWindowActive()) return false
         val marker = showGestureIndicator(x, y, x, y, TAP_COMPLETION_TIMEOUT_MS)
         val path = Path().apply {
             moveTo(x, y)
@@ -136,6 +200,7 @@ class JarvisAccessibilityService : AccessibilityService() {
     }
 
     fun swipe(fromX: Float, fromY: Float, toX: Float, toY: Float, durationMs: Long): Boolean {
+        if (isSensitiveWindowActive()) return false
         val safeDurationMs =
             durationMs.coerceIn(MIN_GESTURE_DURATION_MS, MAX_GESTURE_DURATION_MS)
         val marker = showGestureIndicator(fromX, fromY, toX, toY, safeDurationMs + GESTURE_COMPLETION_MARGIN_MS)
@@ -179,6 +244,7 @@ class JarvisAccessibilityService : AccessibilityService() {
     }
 
     fun clickText(text: String, cameraCaptureConfirmed: Boolean = false): Boolean {
+        if (isSensitiveWindowActive()) return false
         val root = rootInActiveWindow ?: return false
         val target = root.findAccessibilityNodeInfosByText(text)
             .firstOrNull { it.isVisibleToUser }
@@ -187,6 +253,7 @@ class JarvisAccessibilityService : AccessibilityService() {
     }
 
     fun clickViewId(viewId: String, cameraCaptureConfirmed: Boolean = false): Boolean {
+        if (isSensitiveWindowActive()) return false
         val root = rootInActiveWindow ?: return false
         val target = root.findAccessibilityNodeInfosByViewId(viewId)
             .firstOrNull { it.isVisibleToUser }
@@ -195,6 +262,7 @@ class JarvisAccessibilityService : AccessibilityService() {
     }
 
     fun typeText(text: String): Boolean {
+        if (isSensitiveWindowActive()) return false
         val root = rootInActiveWindow ?: return false
         val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
         if (focused.isPassword) return false
@@ -202,6 +270,7 @@ class JarvisAccessibilityService : AccessibilityService() {
     }
 
     fun typeTextByViewId(viewId: String, text: String): Boolean {
+        if (isSensitiveWindowActive()) return false
         val root = rootInActiveWindow ?: return false
         val target = root.findAccessibilityNodeInfosByViewId(viewId)
             .firstOrNull { it.isVisibleToUser && it.isEditable && !it.isPassword }
@@ -210,12 +279,14 @@ class JarvisAccessibilityService : AccessibilityService() {
     }
 
     fun scrollForward(): Boolean =
-        findScrollableNode(rootInActiveWindow)
+        if (isSensitiveWindowActive()) false
+        else findScrollableNode(rootInActiveWindow)
             ?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
             ?: false
 
     fun scrollBackward(): Boolean =
-        findScrollableNode(rootInActiveWindow)
+        if (isSensitiveWindowActive()) false
+        else findScrollableNode(rootInActiveWindow)
             ?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
             ?: false
 
@@ -244,6 +315,7 @@ class JarvisAccessibilityService : AccessibilityService() {
     }
 
     fun describeText(text: String): String {
+        if (isSensitiveWindowActive()) return ""
         val root = rootInActiveWindow ?: return ""
         val target = root.findAccessibilityNodeInfosByText(text)
             .firstOrNull { it.isVisibleToUser }
@@ -252,6 +324,7 @@ class JarvisAccessibilityService : AccessibilityService() {
     }
 
     fun describeViewId(viewId: String): String {
+        if (isSensitiveWindowActive()) return ""
         val root = rootInActiveWindow ?: return ""
         val target = root.findAccessibilityNodeInfosByViewId(viewId)
             .firstOrNull { it.isVisibleToUser }
@@ -260,6 +333,7 @@ class JarvisAccessibilityService : AccessibilityService() {
     }
 
     fun describeNodeAt(x: Float, y: Float): String {
+        if (isSensitiveWindowActive()) return ""
         val root = rootInActiveWindow ?: return ""
 
         var best: AccessibilityNodeInfo? = null
@@ -357,6 +431,7 @@ class JarvisAccessibilityService : AccessibilityService() {
     }
 
     fun screenSummary(maxNodes: Int = 160): String {
+        if (isSensitiveWindowActive()) return "SENSITIVE_WINDOW_REDACTED"
         val root = rootInActiveWindow ?: return ""
         val out = StringBuilder()
         var seen = 0
@@ -416,6 +491,7 @@ class JarvisAccessibilityService : AccessibilityService() {
         action: Action,
         cameraCaptureConfirmed: Boolean
     ): Boolean {
+        if (isSensitiveWindowActive()) return false
         // The node selected now may differ from the one observed by the planner.
         // Preserve child labels while checking each clickable ancestor.
         val selectedDescription = node?.let { describeNodeChain(it) }.orEmpty()
@@ -435,6 +511,7 @@ class JarvisAccessibilityService : AccessibilityService() {
     }
 
     companion object {
+        private const val MAX_SENSITIVE_WINDOW_NODES = 512
         private const val TAP_COMPLETION_TIMEOUT_MS = 1_000L
         private const val MIN_GESTURE_DURATION_MS = 80L
         private const val MAX_GESTURE_DURATION_MS = 2_000L

@@ -112,19 +112,31 @@ class ScreenCaptureService : Service() {
         super.onDestroy()
     }
 
+    /** Same Lab sensitivity policy as node actions, enforced at the raw API too. */
+    private fun isCaptureBlocked(): Boolean =
+        io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab") &&
+            runCatching {
+                io.jarvis.mobile.accessibility.JarvisAccessibilityService.instance
+                    ?.isSensitiveWindowActive() != false
+            }.getOrDefault(true)
+
     @Synchronized
     fun captureJpegBase64(timeoutMs: Long = 1_200L): String? {
+        if (isCaptureBlocked()) return null
         val reader = imageReader ?: return null
         val deadline = System.currentTimeMillis() + timeoutMs
 
         while (System.currentTimeMillis() < deadline) {
+            if (isCaptureBlocked()) return null
             val image = runCatching {
                 reader.acquireLatestImage()
             }.getOrNull()
 
             if (image != null) {
                 return image.use {
-                    encodeImageToJpegBase64(it)
+                    if (isCaptureBlocked()) null else {
+                        encodeImageToJpegBase64(it).takeUnless { isCaptureBlocked() }
+                    }
                 }
             }
 
