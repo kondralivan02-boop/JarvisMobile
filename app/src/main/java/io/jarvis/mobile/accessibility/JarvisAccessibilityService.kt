@@ -92,14 +92,15 @@ class JarvisAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
             event?.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
-            invalidatePendingLabConfirmation()
+            invalidatePendingLabConfirmation(windowChange=true)
         }
     }
 
     /** Invalidates pending approvals only; never cancels an ordinary multi-step run. */
-    private fun invalidatePendingLabConfirmation() {
+    private fun invalidatePendingLabConfirmation(windowChange: Boolean = false) {
         if (io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab")) {
-            io.jarvis.mobile.agent.ConfirmationTicketGate.invalidateAll()
+            if (windowChange) io.jarvis.mobile.agent.ConfirmationTicketGate.invalidateForWindowChange()
+            else io.jarvis.mobile.agent.ConfirmationTicketGate.invalidateAll()
         }
     }
 
@@ -230,6 +231,8 @@ class JarvisAccessibilityService : AccessibilityService() {
         if (io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab") &&
             !ActionSafetyPolicy.canDispatchObservedTap(Action.Tap(x,y),describeNodeAt(x,y),
                 io.jarvis.mobile.agent.AndroidOperationAuthority.photoAuthorized())) return false
+        if (io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab"))
+            io.jarvis.mobile.agent.AndroidOperationAuthority.requireBoundContext(operationFingerprint(Action.Tap(x,y)))
         val marker = showGestureIndicator(x, y, x, y, TAP_COMPLETION_TIMEOUT_MS)
         val path = Path().apply {
             moveTo(x, y)
@@ -272,6 +275,8 @@ class JarvisAccessibilityService : AccessibilityService() {
     fun swipe(fromX: Float, fromY: Float, toX: Float, toY: Float, durationMs: Long): Boolean {
         if (isSensitiveWindowActive()) return false
         io.jarvis.mobile.agent.AndroidOperationAuthority.requireServiceDispatch(this,Action.Swipe(fromX,fromY,toX,toY,durationMs))
+        if (io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab"))
+            io.jarvis.mobile.agent.AndroidOperationAuthority.requireBoundContext(operationFingerprint(Action.Swipe(fromX,fromY,toX,toY,durationMs)))
         val safeDurationMs =
             durationMs.coerceIn(MIN_GESTURE_DURATION_MS, MAX_GESTURE_DURATION_MS)
         val marker = showGestureIndicator(fromX, fromY, toX, toY, safeDurationMs + GESTURE_COMPLETION_MARGIN_MS)

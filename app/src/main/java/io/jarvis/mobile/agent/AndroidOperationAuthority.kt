@@ -14,7 +14,7 @@ import java.util.concurrent.locks.ReentrantLock
 /** Android adapter for the existing ticket gate. No model, memory or caller Boolean is authority. */
 object AndroidOperationAuthority {
     private val dispatchLock = ReentrantLock()
-    private class Lease(val operation: OperationBinding, val epoch: Long, val photo: Boolean) { var serviceUsed = false }
+    private class Lease(val operation: OperationBinding, val epoch: Long, val photo: Boolean, val confirmed: Boolean, val context: Context) { var serviceUsed = false }
     private val current = ThreadLocal<Lease?>()
     @Volatile private var observing = false
     @Synchronized private fun observeRevocations(context: Context) {
@@ -40,7 +40,7 @@ object AndroidOperationAuthority {
         val session = OpenAiAuthManager(context.applicationContext).existingSession()
             ?: throw SecurityException("OPERATION_NO_OWNER_SESSION")
         val gate = OwnerGate(context.applicationContext)
-        gate.requireAuthorized(session)
+        try { gate.requireAuthorized(session) } catch (e: IllegalArgumentException) { throw SecurityException("OPERATION_OWNER_DENIED",e) }
         return digest(gate.deviceFingerprint()+":"+session.subject+":"+session.clientId+":"+session.idToken)
     }
 
@@ -48,6 +48,7 @@ object AndroidOperationAuthority {
         observeRevocations(context)
         val principal = requireOwner(context)
         val revision = ConfirmationTicketGate.contextRevision()
+        val windowRevision = ConfirmationTicketGate.windowRevision()
         val target = when (action) {
             is Action.Tap, is Action.Swipe, is Action.ClickText, is Action.ClickViewId,
             is Action.TypeText, is Action.TypeViewId, Action.ScrollForward, Action.ScrollBackward,
@@ -80,7 +81,7 @@ object AndroidOperationAuthority {
             it.resolveActivity(context.packageManager)?.flattenToString()
                 ?: throw SecurityException("OPERATION_RECIPIENT_APP_UNAVAILABLE")
         }
-        return OperationBinding(action, principal, target, permissions, revision,component)
+        return OperationBinding(action, principal, target, permissions, revision,component,windowRevision)
     }
 
     private fun requiresUnlocked(action: Action): Boolean = when(action) {
@@ -108,6 +109,7 @@ object AndroidOperationAuthority {
         if (!lab()) return
         val lease = current.get() ?: throw SecurityException("OPERATION_PERMIT_REQUIRED")
         active(lease.epoch)
+        revalidateNative(lease.context)
         authorize(lease.operation.context == fingerprint) { "OPERATION_TARGET_CHANGED" }
     }
 
@@ -133,19 +135,30 @@ object AndroidOperationAuthority {
             } else false
             authorize(!needsConfirmation(action,targetDescriptor(action)) || confirmed) { "OPERATION_CONFIRMATION_REQUIRED" }
             authorize(AgentCommandCancellation.isActive(epoch) && operation == snapshot(context, action)) { "OPERATION_STALE" }
-            current.set(Lease(operation,epoch,confirmed && ticket?.cameraCaptureAuthorized == true))
+            current.set(Lease(operation,epoch,confirmed && ticket?.cameraCaptureAuthorized == true,confirmed,context.applicationContext))
             dispatch(confirmed && ticket?.cameraCaptureAuthorized == true).getOrThrow()
         } finally { current.remove(); dispatchLock.unlock() }
     }.onFailure { ConfirmationTicketGate.discard(ticket) }
+
+    private fun sameLeaseContext(lease: Lease, fresh: OperationBinding): Boolean {
+        val bound = lease.operation
+        if (lease.confirmed || bound.context != "NON_UI") return bound == fresh
+        // A low-risk compound operation may open its own target app before playback.
+        // Only window-event revisions may advance: STOP, logout, lock and disconnect
+        // still invalidate it; owner/permissions/action/recipient must remain exact.
+        return fresh.revision - bound.revision == fresh.windowRevision - bound.windowRevision &&
+            bound.copy(revision=fresh.revision,windowRevision=fresh.windowRevision) == fresh
+    }
 
     /** Raw service APIs cannot be used outside the authorized one-operation dispatch. */
     fun requireServiceDispatch(context: Context, action: Action) {
         if (!lab()) return
         val lease = current.get() ?: throw SecurityException("OPERATION_PERMIT_REQUIRED")
-        authorize(!lease.serviceUsed && lease.operation.action == action && AgentCommandCancellation.isActive(lease.epoch)) {
+        active(lease.epoch)
+        authorize(!lease.serviceUsed && lease.operation.action == action) {
             "OPERATION_SCOPE_OR_REPLAY"
         }
-        authorize(lease.operation == snapshot(context,action)) { "OPERATION_CONTEXT_CHANGED" }
+        authorize(sameLeaseContext(lease,snapshot(context,action))) { "OPERATION_CONTEXT_CHANGED" }
         lease.serviceUsed = true
     }
     fun photoAuthorized(): Boolean = current.get()?.photo == true
@@ -153,8 +166,16 @@ object AndroidOperationAuthority {
     fun requireNativeDispatch(context: Context, action: Action) {
         if (!lab()) return
         val lease = current.get() ?: throw SecurityException("OPERATION_PERMIT_REQUIRED")
-        authorize(lease.operation.action == action && AgentCommandCancellation.isActive(lease.epoch) &&
-            lease.operation == snapshot(context,action)) { "OPERATION_STALE_NATIVE_DISPATCH" }
+        active(lease.epoch)
+        authorize(lease.operation.action == action &&
+            sameLeaseContext(lease,snapshot(context,action))) { "OPERATION_STALE_NATIVE_DISPATCH" }
+    }
+
+    /** Recheck delayed native APIs too (for example playback after waiting for a session). */
+    fun revalidateNative(context: Context) {
+        if (!lab()) return
+        val lease = current.get() ?: throw SecurityException("OPERATION_PERMIT_REQUIRED")
+        requireNativeDispatch(context,lease.operation.action)
     }
 
     fun pinRecipientIntent(intent: android.content.Intent) {

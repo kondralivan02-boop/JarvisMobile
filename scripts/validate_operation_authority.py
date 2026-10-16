@@ -15,6 +15,11 @@ assert engine.count('if (labSecurityEnabled) it.activityInfo.packageName == name
 assert 'private fun dispatch(' in engine and 'AndroidOperationAuthority.execute(' in engine
 assert 'AndroidOperationAuthority.requireNativeDispatch(context,action)' in engine
 assert 'approvedPhoto -> dispatch(canonical,approvedPhoto)' in engine
+# Native APIs reached after preparation/waiting must recheck immediately at their own call site.
+lines=engine.splitlines()
+for i,line in enumerate(lines):
+ if any(token in line for token in ('context.startActivity(', 'clipboard.setPrimaryClip(', 'cameraManager.setTorchMode(', 'audio.setStreamVolume(', '.transportControls.play()', '.transportControls.pause()', 'if (next) target.transportControls.skipToNext()')):
+  assert 'AndroidOperationAuthority.revalidateNative(context)' in lines[i-1], line
 assert 'confirmationTicket = confirmationTicket' in runtime
 assert 'expectedEpoch = confirmationTicket.cancellationEpoch' in runtime
 assert orch.index('val confirmationBinding = engine.operationBinding(action)') < orch.index('val confirmation = engine.confirmationText(')
@@ -30,7 +35,8 @@ assert 'takeForDispatch(ticket, operation)' in authority
 assert 'private val current = ThreadLocal<Lease?>()' in authority
 assert 'current.remove(); dispatchLock.unlock()' in authority
 assert 'lease.serviceUsed = true' in authority
-assert 'lease.operation == snapshot(context,action)' in authority
+assert 'sameLeaseContext(lease,snapshot(context,action))' in authority
+assert 'fresh.revision - bound.revision == fresh.windowRevision - bound.windowRevision' in authority
 assert 'intent.component = ' in authority and 'AndroidOperationAuthority.pinRecipientIntent(intent)' in engine
 assert service.count('AndroidOperationAuthority.requireServiceDispatch(') >= 9
 assert service.count('requireSelectedTarget(') >= 7

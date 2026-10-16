@@ -30,6 +30,12 @@ UI and voice retain the ticket through worker handoff. ActionEngine's Lab path
 rechecks actual OwnerGate, scope, expiry/epoch and context; caller-supplied
 camera booleans are ignored. Native dispatch is private. Its one-operation,
 thread-local lease serializes owned effects and is removed on exceptions.
+Delayed native APIs (including media playback after session discovery) revalidate
+right at their own call site; a root check alone cannot cover the wait.
+For an unconfirmed non-UI compound operation, only window-event revisions may
+advance (opening the selected player itself changes windows). STOP/logout/lock/
+disconnect still revoke it. Confirmed and UI-targeted operations always require
+the exact original revision; none is silently rebound.
 Raw owned Accessibility and notification mutation/read wrappers require that
 lease and exact action arguments. Selected nodes and notification objects are
 checked again before use. A separate photo prompt is still mandatory for a
@@ -49,11 +55,11 @@ voice engine rewrite or biometric implementation is part of this gate.
 - test_operation_authority.sh: 17 JVM scenarios; one-use, owner/context/permission/
   recipient substitution, expiry, cancellation, revocation, clone, process reset,
   two-thread handoff and phone canonicalization.
-- test_android_operation_authority_host.sh: 14 host-stub scenarios compile the
+- test_android_operation_authority_host.sh: 19 host-stub scenarios compile the
   actual AndroidOperationAuthority adapter. Owner/no-session, missing lease,
   confirmation, exact scope/replay, permission/target change, exception cleanup,
   nesting, locked/non-UI behavior, generic/photo approval, STOP and resolved
-  notification substitution. These fixtures are NOT Android runtime.
+  notification substitution, STOP/permission changes before delayed native calls. These fixtures are NOT Android runtime.
 - check_master_authority_gate.sh now verifies denied changed-context handoff;
   the original action-only acceptance gap is no longer its expected result.
 - Existing ticket 35/35, AgentRuntime cancellation 19/19, observed-camera tap 7/7,

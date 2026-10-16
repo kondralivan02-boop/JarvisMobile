@@ -7,7 +7,8 @@ data class OperationBinding(
     val context: String,
     val permissions: String,
     val revision: Long,
-    val targetPackage: String? = null
+    val targetPackage: String? = null,
+    val windowRevision: Long = 0L
 )
 
 /**
@@ -34,8 +35,15 @@ object ConfirmationTicketGate {
     private var pending: Pending? = null
     private var accepted: Pending? = null
     private var revision = 0L
+    private var windowRevision = 0L
 
     @Synchronized fun contextRevision(): Long = revision
+    @Synchronized fun windowRevision(): Long = windowRevision
+
+    @Synchronized fun invalidateForWindowChange() {
+        windowRevision++
+        invalidateAll()
+    }
 
     /**
      * The requester MUST supply the epoch captured when its command began.
@@ -118,5 +126,6 @@ object ConfirmationTicketGate {
         pending = null
         accepted = null
         revision = 0L
+        windowRevision = 0L
     }
 }

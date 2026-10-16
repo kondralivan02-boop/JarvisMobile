@@ -312,6 +312,7 @@ class ActionEngine(private val context: Context) {
     }
 
     private fun openSystemSettings(action: String, label: String): String {
+        AndroidOperationAuthority.revalidateNative(context)
         context.startActivity(
             Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         )
@@ -319,6 +320,7 @@ class ActionEngine(private val context: Context) {
     }
 
     private fun openNotificationAccessSettings(): String {
+        AndroidOperationAuthority.revalidateNative(context)
         context.startActivity(
             Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -334,6 +336,7 @@ class ActionEngine(private val context: Context) {
         // System Settings is not guaranteed to be discoverable via LAUNCHER labels.
         // Route only this exact, benign app target through Android's public settings intent.
         if (name.trim().equals("Настройки", ignoreCase = true)) {
+            AndroidOperationAuthority.revalidateNative(context)
             context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             return "Open request sent for Settings"
         }
@@ -352,6 +355,7 @@ class ActionEngine(private val context: Context) {
         val launch = pm.getLaunchIntentForPackage(match.activityInfo.packageName)
             ?: error("Cannot launch: $name")
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        AndroidOperationAuthority.revalidateNative(context)
         context.startActivity(launch)
         return "App launch request sent for ${match.activityInfo.packageName} | label=${match.loadLabel(pm)}"
     }
@@ -380,6 +384,7 @@ class ActionEngine(private val context: Context) {
             .appendPath("time")
             .appendPath(System.currentTimeMillis().toString())
             .build()
+        AndroidOperationAuthority.revalidateNative(context)
         context.startActivity(
             Intent(Intent.ACTION_VIEW, uri)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -412,6 +417,7 @@ class ActionEngine(private val context: Context) {
             .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, endMs)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
+        AndroidOperationAuthority.revalidateNative(context)
         context.startActivity(intent)
         return "Calendar event editor request sent for " + action.title
     }
@@ -428,6 +434,7 @@ class ActionEngine(private val context: Context) {
         require(intent.resolveActivity(context.packageManager) != null) {
             "No alarm app can handle ACTION_SET_ALARM"
         }
+        AndroidOperationAuthority.revalidateNative(context)
         context.startActivity(intent)
         return String.format("Alarm setup request sent for %02d:%02d", hour, minute)
     }
@@ -442,11 +449,13 @@ class ActionEngine(private val context: Context) {
         require(intent.resolveActivity(context.packageManager) != null) {
             "No alarm app can handle ACTION_SET_TIMER"
         }
+        AndroidOperationAuthority.revalidateNative(context)
         context.startActivity(intent)
         return "Timer start request sent for $seconds seconds"
     }
 
     private fun showAlarmClock(action: String, label: String): String {
+        AndroidOperationAuthority.revalidateNative(context)
         context.startActivity(
             Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         )
@@ -463,6 +472,7 @@ class ActionEngine(private val context: Context) {
 
     private fun setClipboard(text: String): String {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        AndroidOperationAuthority.revalidateNative(context)
         clipboard.setPrimaryClip(ClipData.newPlainText("Jarvis Mobile", text.take(20_000)))
         return "Clipboard updated"
     }
@@ -483,6 +493,7 @@ class ActionEngine(private val context: Context) {
         }
         try {
             cameraManager.registerTorchCallback(callback, Handler(callbackThread.looper))
+            AndroidOperationAuthority.revalidateNative(context)
             cameraManager.setTorchMode(cameraId, enabled)
             check(observed.await(TORCH_VERIFY_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
                 "Flashlight change was not confirmed (enabled=$enabled)"
@@ -499,6 +510,7 @@ class ActionEngine(private val context: Context) {
         val clamped = percent.coerceIn(0, 100)
         val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
         val target = ((max * clamped) / 100.0).toInt().coerceIn(0, max)
+        AndroidOperationAuthority.revalidateNative(context)
         audio.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
         val actual = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
         if (actual != target) {
@@ -544,6 +556,7 @@ class ActionEngine(private val context: Context) {
             val launch = pm.getLaunchIntentForPackage(packageName)
                 ?: error("Cannot launch: $name")
             launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            AndroidOperationAuthority.revalidateNative(context)
             context.startActivity(launch)
 
             val deadline = System.currentTimeMillis() + MEDIA_SESSION_START_TIMEOUT_MS
@@ -563,6 +576,7 @@ class ActionEngine(private val context: Context) {
             return "Media already playing in $appLabel"
         }
 
+        AndroidOperationAuthority.revalidateNative(context)
         active.transportControls.play()
 
         val deadline = System.currentTimeMillis() + MEDIA_PLAY_VERIFY_TIMEOUT_MS
@@ -600,8 +614,10 @@ class ActionEngine(private val context: Context) {
         val packageName = target.packageName
         val beforeState = target.playbackState?.state
         if (beforePlaying != null) {
+            AndroidOperationAuthority.revalidateNative(context)
             target.transportControls.pause()
         } else {
+            AndroidOperationAuthority.revalidateNative(context)
             target.transportControls.play()
         }
 
@@ -648,6 +664,7 @@ class ActionEngine(private val context: Context) {
         val beforeId = target.metadata?.getString(MediaMetadata.METADATA_KEY_MEDIA_ID)
         val beforeTitle = target.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
         val beforePosition = target.playbackState?.position ?: -1L
+        AndroidOperationAuthority.revalidateNative(context)
         if (next) target.transportControls.skipToNext() else target.transportControls.skipToPrevious()
         val deadline = System.currentTimeMillis() + MEDIA_SKIP_VERIFY_TIMEOUT_MS
         while (System.currentTimeMillis() < deadline) {
@@ -689,6 +706,7 @@ class ActionEngine(private val context: Context) {
             "No messaging app can handle ACTION_SENDTO"
         }
         AndroidOperationAuthority.pinRecipientIntent(intent)
+        AndroidOperationAuthority.revalidateNative(context)
         context.startActivity(intent)
         return "SMS composer request sent for $cleaned"
     }
@@ -708,6 +726,7 @@ class ActionEngine(private val context: Context) {
             "No phone app can handle ACTION_CALL"
         }
         AndroidOperationAuthority.pinRecipientIntent(intent)
+        AndroidOperationAuthority.revalidateNative(context)
         context.startActivity(intent)
         return "Call request sent to $cleaned"
     }

@@ -56,9 +56,31 @@ fun main() {
   check(run(Action.Home) { AgentCommandCancellation.cancel()
    check(runCatching { AndroidOperationAuthority.requireServiceDispatch(ctx,Action.Home) }.isFailure);Result.success("sent") }.isSuccess)
  }
+ test("STOP blocks delayed native API after initial authorization") {
+  val result=run(Action.Home) { AgentCommandCancellation.cancel();AndroidOperationAuthority.revalidateNative(ctx);Result.success("sent") }
+  check(result.exceptionOrNull() is java.util.concurrent.CancellationException)
+ }
+ test("permission changes block delayed native API") {
+  check(run(Action.Home) { TestPlatform.permission=false;AndroidOperationAuthority.revalidateNative(ctx);Result.success("sent") }.isFailure)
+ }
  test("resolved notification must match approved object") {
   val a=Action.ReadNotifications;val t=approved(a)
   check(run(a,t) { AndroidOperationAuthority.requireBoundContext("substituted");Result.success("sent") }.isFailure)
+ }
+ test("app launch window event does not cancel an unconfirmed media operation") {
+  check(run(Action.MediaPlayApp("org.synthetic.player")) {
+   ConfirmationTicketGate.invalidateForWindowChange() // expected launch transition, not STOP
+   AndroidOperationAuthority.revalidateNative(ctx);Result.success("sent")
+  }.isSuccess)
+ }
+ test("non-window revocation blocks unconfirmed compound operation") {
+  check(run(Action.MediaPlayApp("org.synthetic.player")) {
+   ConfirmationTicketGate.invalidateAll();AndroidOperationAuthority.revalidateNative(ctx);Result.success("sent")
+  }.isFailure)
+ }
+ test("window event still revokes confirmed operation before native use") {
+  val a=Action.ReadNotifications;val t=approved(a)
+  check(run(a,t) { ConfirmationTicketGate.invalidateAll();AndroidOperationAuthority.revalidateNative(ctx);Result.success("sent") }.isFailure)
  }
  println("ANDROID AUTHORITY HOST STUB: $count PASS; Android runtime NOT RUN")
 }
