@@ -26,22 +26,23 @@ assert orch.index('val confirmationBinding = engine.operationBinding(action)') <
 assert 'confirmationBinding != engine.operationBinding(action)' in orch
 assert 'operationBinding = confirmationBinding' in orch
 assert 'OperationPreflight.inspect(shouldContinue)' in orch
-assert 'operationPreflightBlocked: Boolean = false' in orch
-assert 'operationPreflightBlocked = true' in orch
+assert 'operationPreflightDenied: OperationPreflight.Denial? = null' in orch
+assert 'operationPreflightDenied = preflight.denial' in orch
 assert 'if (confirmation != null && confirmationBinding != engine.operationBinding(action))' in orch
 assert 'OperationPreflight.Decision.Cancelled' in orch
 assert 'OperationPreflight.Decision.Blocked' in orch
 preflight=read('agent/OperationPreflight.kt')
 assert 'if (!isActive()) return Decision.Cancelled' in preflight
+assert '"OPERATION_NO_WINDOW" -> Denial.NO_WINDOW' in preflight and 'else -> Denial.OTHER' in preflight
 assert 'catch (_: CancellationException)' in preflight
 assert 'catch (_: SecurityException)' in preflight
 assert 'catch (_: IllegalStateException)' in preflight
-assert 'Decision.Blocked' in preflight and 'Decision.Cancelled' in preflight
+assert 'Decision.Blocked' in preflight and 'Decision.Cancelled' in preflight and 'enum class Denial(val traceCode: Int)' in preflight
 assert 'error.message' not in preflight and 'error.toString()' not in preflight
 voice=read('voice/VoiceForegroundService.kt')
 trace=read('diagnostics/VoiceTaskTrace.kt')
-assert 'outcome.operationPreflightBlocked' in voice and 'TaskEvidenceLedger.blocked(traceId)' in voice
-assert 'VoiceTaskTrace.Event.PREFLIGHT_BLOCKED' in voice and 'PREFLIGHT_BLOCKED' in trace
+assert 'outcome.operationPreflightDenied' in voice and 'TaskEvidenceLedger.blocked(traceId)' in voice
+assert 'VoiceTaskTrace.Event.PREFLIGHT_BLOCKED' in voice and 'PREFLIGHT_BLOCKED' in trace and 'code = preflightDenied?.traceCode ?: 0' in voice
 assert 'CONFIRMATION_REQUIRED: " + confirmation' not in orch, 'Do not persist prompt arguments'
 for p in ['MainActivity.kt','voice/VoiceForegroundService.kt']:
  assert 'outcome.confirmationText, outcome.operationBinding' in read(p)
