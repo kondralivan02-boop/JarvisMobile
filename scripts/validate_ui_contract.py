@@ -5,6 +5,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 MAIN = ROOT / "app/src/main/java/io/jarvis/mobile/MainActivity.kt"
 text = MAIN.read_text(encoding="utf-8")
+runtime = (ROOT / "app/src/main/java/io/jarvis/mobile/agent/runtime/AgentRuntime.kt").read_text(encoding="utf-8")
 
 errors = []
 
@@ -179,7 +180,8 @@ require(
 )
 require(
     'if (outcome.reply.isNotBlank())' in text
-    and 'conversationStore.append(\n                            "assistant",' in text,
+    and 'AgentRuntime.plan(' in text
+    and 'if (outcome.reply.isNotBlank()) store.append("assistant", outcome.reply)' in runtime,
     "Blank planner replies must not create empty assistant bubbles or history entries",
 )
 

@@ -51,6 +51,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     @Volatile
     private var recognitionActive = false
     private var consecutiveNoMatch = 0
+    private var noMatchRetryUntilMs = 0L
     // The platform can rate-limit recognition. Never shorten its cooldown
     // when command completion or another callback requests a quicker retry.
     private var recognitionCooldownUntilMs = 0L
@@ -257,6 +258,24 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             return
         }
 
+        if (error == SpeechRecognizer.ERROR_NO_MATCH) {
+            // Preserve a live post-wake window, but silence must use the same
+            // backoff while idle, awaiting a command or listening for STOP.
+            if (!awaitingCommand || System.currentTimeMillis() > commandDeadlineMs) {
+                awaitingCommand = false
+                commandDeadlineMs = 0L
+            }
+            consecutiveNoMatch = (consecutiveNoMatch + 1).coerceAtMost(3)
+            val delay = when (consecutiveNoMatch) {
+                1 -> 750L
+                2 -> 1_500L
+                else -> 2_500L
+            }
+            noMatchRetryUntilMs = SystemClock.elapsedRealtime() + delay
+            scheduleListen(delay)
+            return
+        }
+
         if (processing.get()) {
             scheduleListen(750L)
             return
@@ -266,30 +285,6 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             SpeechRecognizer
                 .ERROR_RECOGNIZER_BUSY ->
                 1_200L
-
-            SpeechRecognizer.ERROR_NO_MATCH -> {
-                // A miss while the explicit post-wake command window is still
-                // open must not silently cancel that window. Keep listening
-                // until the original deadline; outside it, retain bounded
-                // backoff so the recognizer cannot spin.
-                val commandWindowOpen =
-                    awaitingCommand &&
-                        System.currentTimeMillis() <= commandDeadlineMs
-                if (commandWindowOpen) {
-                    consecutiveNoMatch = 0
-                    350L
-                } else {
-                    awaitingCommand = false
-                    commandDeadlineMs = 0L
-                    consecutiveNoMatch =
-                        (consecutiveNoMatch + 1).coerceAtMost(3)
-                    when (consecutiveNoMatch) {
-                        1 -> 750L
-                        2 -> 1_500L
-                        else -> 2_500L
-                    }
-                }
-            }
 
             SpeechRecognizer
                 .ERROR_SPEECH_TIMEOUT -> {
@@ -335,6 +330,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         }
 
         consecutiveNoMatch = 0
+        noMatchRetryUntilMs = 0L
         diagnostics.recordVoiceSuccess()
         if (VoiceStopPhrases.matches(text)) {
             cancelCurrentCommand()
@@ -784,6 +780,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         val cooldownRemaining =
             (recognitionCooldownUntilMs - SystemClock.elapsedRealtime())
                 .coerceAtLeast(0L)
+                .coerceAtLeast(noMatchRetryUntilMs - SystemClock.elapsedRealtime())
         mainHandler.removeCallbacks(listenRunnable)
         mainHandler.postDelayed(listenRunnable, maxOf(delayMs, cooldownRemaining))
     }

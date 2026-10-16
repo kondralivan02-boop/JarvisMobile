@@ -10,6 +10,7 @@ orch = (ROOT / "app/src/main/java/io/jarvis/mobile/agent/AgentOrchestrator.kt").
 main = (ROOT / "app/src/main/java/io/jarvis/mobile/MainActivity.kt").read_text(encoding="utf-8")
 voice = (ROOT / "app/src/main/java/io/jarvis/mobile/voice/VoiceForegroundService.kt").read_text(encoding="utf-8")
 metrics = (ROOT / "app/src/main/java/io/jarvis/mobile/diagnostics/OpenAiCommandMetrics.kt").read_text(encoding="utf-8")
+runtime = (ROOT / "app/src/main/java/io/jarvis/mobile/agent/runtime/AgentRuntime.kt").read_text(encoding="utf-8")
 
 errors = []
 
@@ -41,10 +42,13 @@ require("MAX_PLANNER_ROUNDS" in orch and "MAX_ANDROID_ACTIONS + 1" in orch,
 require("SYSTEM: OpenAI requests: " in main, "UI must expose per-command OpenAI request count")
 require("AtomicInteger" in metrics and "AtomicLong" in metrics,
         "OpenAI command metrics must be process-safe")
-require("OpenAiCommandMetrics.record" in main,
-        "UI commands must record OpenAI request counts")
-require("OpenAiCommandMetrics.record" in voice,
-        "Voice commands must record OpenAI request counts")
+for name, source in [("UI", main), ("Voice", voice)]:
+    require("AgentRuntime.plan(" in source and "AgentRuntime.executeLocal(" in source,
+            f"{name} commands must use shared runtime request accounting")
+require("OpenAiCommandMetrics.record" in runtime
+        and "requestCount = outcome.openAiRequestCount" in runtime
+        and "requestCount = 0" in runtime,
+        "Shared runtime must record actual cloud attempts and zero requests for local commands")
 
 if errors:
     print("RATE LIMIT POLICY CONTRACT: FAIL")

@@ -20,6 +20,7 @@ diagnostics = read("app/src/main/java/io/jarvis/mobile/diagnostics/RuntimeDiagno
 voice = read("app/src/main/java/io/jarvis/mobile/voice/VoiceForegroundService.kt")
 controller = read("app/src/main/java/io/jarvis/mobile/voice/VoiceController.kt")
 main = read("app/src/main/java/io/jarvis/mobile/MainActivity.kt")
+runtime = read("app/src/main/java/io/jarvis/mobile/agent/runtime/AgentRuntime.kt")
 
 require("class RuntimeDiagnostics" in diagnostics, "RuntimeDiagnostics must exist")
 for token in ["PASS", "FAIL", "BLOCKED", "NOT_CONFIGURED"]:
@@ -49,10 +50,13 @@ require("AgentExecutionGate.isBusy()" in diagnostics,
         "Self-test must report whether an agent execution is in flight")
 require('"OpenAI telemetry"' in diagnostics and "OpenAiCommandMetrics.snapshot()" in diagnostics,
         "Self-test must report OpenAI request telemetry")
-require("OpenAiCommandMetrics.record" in main,
-        "MainActivity must record per-command OpenAI request metrics")
-require("OpenAiCommandMetrics.record" in voice,
-        "VoiceForegroundService must record per-command OpenAI request metrics")
+for name, source in [("MainActivity", main), ("VoiceForegroundService", voice)]:
+    require("AgentRuntime.plan(" in source and "AgentRuntime.executeLocal(" in source,
+            f"{name} must feed both cloud and local commands through shared metrics")
+require("OpenAiCommandMetrics.record" in runtime
+        and "requestCount = outcome.openAiRequestCount" in runtime
+        and "requestCount = 0" in runtime,
+        "Shared command runtime must preserve per-command OpenAI telemetry")
 require("Self-test" in main or "SELF-TEST" in main, "UI must expose a Self-test control")
 self_test = main.partition("private fun runSelfTest()")[2].partition("private fun newConversation()")[0]
 require("Thread {" in self_test and "RuntimeDiagnostics(this).run()" in self_test,

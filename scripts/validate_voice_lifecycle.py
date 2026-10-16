@@ -101,6 +101,19 @@ require('activeUtteranceId != null' in listen_now,
 # in force even when a command worker or TTS callback requests a faster retry.
 foreground_error = method(service, 'onError')
 schedule = service[service.find('private fun scheduleListen('):service.find('private fun speakIfActive(')]
+no_match_start = foreground_error.find('if (error == SpeechRecognizer.ERROR_NO_MATCH)')
+processing_start = foreground_error.find('if (processing.get())')
+require(
+    0 <= no_match_start < processing_start
+    and 'consecutiveNoMatch = 0' not in foreground_error[no_match_start:processing_start]
+    and 'noMatchRetryUntilMs = SystemClock.elapsedRealtime() + delay' in foreground_error,
+    'NO_MATCH must advance backoff before the processing shortcut and preserve a live wake window',
+)
+require(
+    '.coerceAtLeast(noMatchRetryUntilMs - SystemClock.elapsedRealtime())' in schedule
+    and 'noMatchRetryUntilMs = 0L' in method(service, 'onResults'),
+    'Other callbacks must not shorten NO_MATCH backoff; a successful final clears its deadline',
+)
 require(
     'recognitionCooldownUntilMs = SystemClock.elapsedRealtime() + 5_000L' in foreground_error
     and foreground_error.index('recognitionCooldownUntilMs =') <
