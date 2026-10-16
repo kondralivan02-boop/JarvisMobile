@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 command -v kotlinc >/dev/null || { echo 'BLOCKED: kotlinc unavailable' >&2; exit 2; }
 command -v java >/dev/null || { echo 'BLOCKED: Java unavailable' >&2; exit 2; }
 tmp="$(mktemp -d)"
