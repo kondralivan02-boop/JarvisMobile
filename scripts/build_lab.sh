@@ -24,6 +24,7 @@ python3 scripts/validate_voice_lifecycle.py
 python3 scripts/validate_user_wake_name.py
 python3 scripts/validate_hearing_integration.py
 python3 scripts/validate_voice_startup.py
+python3 scripts/validate_lab_live_microphone.py
 
 # Cancellation integration checks are mandatory even on hosts without kotlinc.
 # Their optional JVM scenario set reports SKIP explicitly if kotlinc is missing.
@@ -43,6 +44,7 @@ if command -v kotlinc >/dev/null 2>&1 && command -v java >/dev/null 2>&1; then
     bash scripts/test_voice_startup_trace.sh
     bash scripts/test_hearing_engine.sh
     bash scripts/test_hearing_warmup.sh
+    bash scripts/test_capture_health_trace_jvm.sh
     bash scripts/test_cloud_no_action_reply.sh
 else
     echo "SKIP: host Kotlin/JVM regression suites (kotlinc/java unavailable); Android Gradle compilation still required"

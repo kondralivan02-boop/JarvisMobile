@@ -32,7 +32,10 @@ fun main() {
     val takeRequested = CountDownLatch(1)
     Thread {
         takeRequested.countDown()
-        reused = HearingBackendWarmup.takeOrCreate({ error("unexpected fallback") }) { readyBefore = it }
+        reused = HearingBackendWarmup.takeOrCreate(
+            { error("unexpected fallback") },
+            onCacheMiss = { error("pending prewarm must not count as a miss") }
+        ) { readyBefore = it }
         taken.countDown()
     }.start()
     await(takeRequested)
@@ -41,7 +44,12 @@ fun main() {
     await(taken)
     check(reused === model && loads.get() == 1 && !readyBefore)
     HearingBackendWarmup.releaseIdle()
-    check(HearingBackendWarmup.takeOrCreate(factory = { loads.incrementAndGet(); FakeBackend() }) !== model)
+    val coldOrder = mutableListOf<String>()
+    check(HearingBackendWarmup.takeOrCreate(
+        factory = { coldOrder += "factory"; loads.incrementAndGet(); FakeBackend() },
+        onCacheMiss = { coldOrder += "miss" }
+    ) !== model)
+    check(coldOrder == listOf("miss", "factory")) { "cache miss must precede native construction" }
     check(loads.get() == 2)
 
     val ready = CountDownLatch(1)
@@ -51,7 +59,10 @@ fun main() {
     await(ready)
     Thread.sleep(50)
     val observed = CountDownLatch(1)
-    val warmTaken = HearingBackendWarmup.takeOrCreate({ error("cache miss") }) { check(it); observed.countDown() }
+    val warmTaken = HearingBackendWarmup.takeOrCreate(
+        { error("cache miss") },
+        onCacheMiss = { error("ready cached backend must not report a miss") }
+    ) { check(it); observed.countDown() }
     await(observed)
     check(warmTaken === cached)
     HearingBackendWarmup.releaseIdle()
@@ -72,5 +83,5 @@ fun main() {
     discardAllowed.countDown()
     await(discardClosed)
     HearingBackendWarmup.takeOrCreate(factory = { FakeBackend() }).close()
-    println("HEARING LAB WARMUP JVM: PASS (pending claim, UI nonblocking, ownership, release, discard)")
+    println("HEARING LAB WARMUP JVM: PASS (cache hit/miss, callback ordering, pending claim, UI nonblocking, ownership, release, discard)")
 }

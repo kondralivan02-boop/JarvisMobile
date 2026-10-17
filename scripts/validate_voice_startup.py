@@ -62,7 +62,11 @@ assert "VoiceForegroundService.serviceRunning || voiceModeStartRequested || voic
 assert "HearingBackendWarmup.releaseIdle()" in main
 assert "HearingBackendWarmup.takeOrCreate(" in service
 assert "PREWARM_REUSED" in service and "PREWARM_WAITED" in service
+assert "PREWARM_MISS" in trace and "PREWARM_MISS" in service
+assert "onCacheMiss = { VoiceStartupTrace.mark(VoiceStartupTrace.Stage.PREWARM_MISS) }" in service
 assert "PREWARM_REUSED" in trace and "PREWARM_WAITED" in trace
+assert "onCacheMiss: () -> Unit = {}" in warmup
+assert warmup.index("onCacheMiss()") < warmup.index("return factory()")
 assert "LAB_PREWARM_DISCARDED" in warmup and "slot.claimed" in warmup
 assert "IDLE_SECONDS = 20L" in warmup and "backend.close()" in warmup
 assert 'APPLICATION_ID.endsWith(".lab")' in factory

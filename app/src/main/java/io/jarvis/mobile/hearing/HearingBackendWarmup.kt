@@ -55,14 +55,24 @@ object HearingBackendWarmup {
     }
 
     /** Runs on HearingEngine's worker. Never wait on the UI thread. */
-    fun takeOrCreate(factory: () -> HearingBackend, onWarmupUsed: (readyBeforeClaim: Boolean) -> Unit = {}): HearingBackend {
+    fun takeOrCreate(
+        factory: () -> HearingBackend,
+        onCacheMiss: () -> Unit = {},
+        onWarmupUsed: (readyBeforeClaim: Boolean) -> Unit = {}
+    ): HearingBackend {
         val slot = synchronized(lock) {
             idle?.also {
                 idle = null
                 it.claimed = true
                 it.expiry?.cancel(false)
             }
-        } ?: return factory()
+        }
+        if (slot == null) {
+            // No idle decoder was available. Record the miss before native loading.
+            // A miss can mean no prewarm, expiry, or prior claim, not a failure.
+            onCacheMiss()
+            return factory()
+        }
         val readyBeforeClaim = slot.future.isDone
         return try {
             slot.future.get().also { onWarmupUsed(readyBeforeClaim) }
