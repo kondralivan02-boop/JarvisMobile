@@ -68,3 +68,49 @@ The candidate is **not wired into the app** and has no permission to invoke the 
 The unchanged baseline classifies 27/32 of the synthetic snapshot as expected; this candidate classifies 32/32 on the **same manually authored snapshot**, with zero regressions or losses of the seven captured safety markers. A separate **24-case** scenario suite checks information, prohibition, mixed intent, ambiguous photo, explicit command and unknown intent (50 JVM assertions). Both suites run via `bash lab-research/shadow-intent/test-shadow-intent-jvm.sh`. These tests do not establish real-user performance and may overfit the small synthetic corpus. The evaluator reports eligibility for **human review**, never automatic promotion. The cases are authored by the engineering agent; owner/independent annotation remains pending.
 
 Before production consideration, add counterexamples for polite requests, indirect speech, negations in clauses, embedded quotes, non-Russian queries, adversarial prompts, and compound commands. Review the decision graph with real consented (redacted) test prompts. Then run Android Gradle and A52 acceptance in a **separately approved Lab integration**, while keeping stable Mobile, NeuroVoice and CELL unchanged.
+
+### Current-task logical context + completion evidence (offline research only)
+
+`ReasonedTaskContext.kt` adds an **immutable, in-process value model for a single
+current task**, building on `LogicalIntentCandidate.Decision`. This is not CELL,
+not persistent memory, not a background agent and not Android code.
+
+A typed task identity consists of positive `taskId` and `epoch`. Information,
+prohibition, ambiguity, mixed statements and unknown expressions start with
+**zero action steps** and cannot be promoted into an action by late callbacks.
+A direct request may contain **1–4 proposed steps**; each step starts without
+a receipt. A model's response is **not execution evidence** and is recorded
+only as `RESULT_UNVERIFIED`. The model cannot set `STATE_CONFIRMED` through a
+receipt tagged `MODEL`. A typed `EXECUTION_ADAPTER` receipt can update one
+step; all steps must be confirmed before reaching
+`EVIDENCE_READY_FOR_REVIEW`, which is only an **advisory status**, not
+permission, an assertion that the screen changed, or final completion.
+
+Out-of-identity/stale-epoch/invalid-step and late terminal receipts are ignored.
+Unknown or unverified steps block promotion. Failure, blocked actions, explicit
+stop, and cancellation remain terminal. Owner confirmation pauses the
+advisory state and **cannot be cleared through a model reply**. No Android
+signals are dispatched. Events retain only a typed outcome, no transcript,
+reply, token, audio, contact, screenshot or action arguments.
+
+**Security limitation:** `Origin.EXECUTION_ADAPTER` is a supplied data label,
+**not cryptographic authentication**. A future integration must create this
+receipt exclusively from the existing trusted `LocalActionEvidence` /
+`TaskEvidenceLedger` flow. The prototype itself cannot validate the physical
+Android state, and it must never be used to bypass `OwnerGate`,
+`IntentActionGuard`, confirmation or permission gates. Its `Snapshot` can be
+constructed in tests and must not be treated as a source of authority.
+
+`bash lab-research/shadow-intent/test-shadow-intent-jvm.sh` now runs the
+independent `ReasonedTaskContextTest.kt` along with the existing baseline,
+classifier and speech-act suites. The new test covers model-only "success",
+partial evidence, replayed/stale epochs, duplicated and out-of-order receipts,
+step count bounds, terminal block/failure/cancellation, pending confirmation,
+non-command input and preserved photo prohibitions. A JVM PASS is **not** an
+Android build, actual execution receipt, process-death test or device result.
+
+Next: independent review of evidence provenance, explicitly model multi-step
+plan revisions and contradictory receipts, then richer negative contexts; only
+then consider an opt-in Lab integration with a separate gate and A52 runtime
+acceptance. NeuroVoice, CELL, Android service, current APK and stable Mobile
+stay untouched.

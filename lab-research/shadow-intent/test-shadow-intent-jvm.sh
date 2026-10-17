@@ -26,3 +26,11 @@ kotlinc \
   "$repo_root/lab-research/shadow-intent/tests/LogicalIntentDecisionTest.kt" \
   -include-runtime -d "$tmp/logical-intent.jar"
 java -jar "$tmp/logical-intent.jar"
+# Typed, immutable task context and evidence-review lifecycle; no Android execution.
+kotlinc \
+  "$repo_root/app/src/main/java/io/jarvis/mobile/agent/intent/CommandIntent.kt" \
+  "$repo_root/lab-research/shadow-intent/src/LogicalIntentCandidate.kt" \
+  "$repo_root/lab-research/shadow-intent/src/ReasonedTaskContext.kt" \
+  "$repo_root/lab-research/shadow-intent/tests/ReasonedTaskContextTest.kt" \
+  -include-runtime -d "$tmp/task-context.jar"
+java -jar "$tmp/task-context.jar"
