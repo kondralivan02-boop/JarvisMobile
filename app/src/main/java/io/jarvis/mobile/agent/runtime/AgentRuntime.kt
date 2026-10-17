@@ -21,6 +21,24 @@ object AgentRuntime {
 
     private val state = AtomicReference(AgentState())
 
+    /** Existing Android routes only. Experimental CG-03 capabilities remain OFF. */
+    private fun stagedInLab() = io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab")
+
+    private fun stageEvidence(evidence: io.jarvis.mobile.diagnostics.VoiceTaskTrace.Evidence): TaskFlowCoordinator.Evidence =
+        when (evidence) {
+            io.jarvis.mobile.diagnostics.VoiceTaskTrace.Evidence.STATE_CONFIRMED ->
+                TaskFlowCoordinator.Evidence.CONFIRMED_BY_EXISTING_VERIFIER
+            io.jarvis.mobile.diagnostics.VoiceTaskTrace.Evidence.BLOCKED -> TaskFlowCoordinator.Evidence.BLOCKED
+            io.jarvis.mobile.diagnostics.VoiceTaskTrace.Evidence.FAILED -> TaskFlowCoordinator.Evidence.FAILED
+            io.jarvis.mobile.diagnostics.VoiceTaskTrace.Evidence.CANCELLED -> TaskFlowCoordinator.Evidence.CANCELLED
+            else -> TaskFlowCoordinator.Evidence.UNVERIFIED
+        }
+
+    private fun stoppedResult(stopped: TaskFlowCoordinator.Outcome.Stopped): Result<String> =
+        if (stopped.reason == TaskFlowCoordinator.Stop.CANCELLED)
+            Result.failure(java.util.concurrent.CancellationException("Task cancelled; native side effect may have started=" + stopped.dispatchMayHaveHappened))
+        else Result.failure(SecurityException("Task preflight stopped: " + stopped.reason.name))
+
     fun snapshot(): AgentState = state.get()
 
     fun matchLocal(command: String, hasAttachment: Boolean = false): LocalCommandRouter.Match? =
@@ -32,12 +50,27 @@ object AgentRuntime {
         allowAndroidActions: Boolean,
         confirmationTicket: io.jarvis.mobile.agent.ConfirmationTicketGate.Ticket
     ): Result<String> {
-        val result = orchestrator.executeConfirmed(
-            action, allowAndroidActions,
-            cameraCaptureConfirmed = confirmationTicket.cameraCaptureAuthorized,
-            confirmationTicket = confirmationTicket,
-            expectedEpoch = confirmationTicket.cancellationEpoch
-        )
+        val dispatch = {
+            orchestrator.executeConfirmed(
+                action, allowAndroidActions,
+                cameraCaptureConfirmed = confirmationTicket.cameraCaptureAuthorized,
+                confirmationTicket = confirmationTicket,
+                expectedEpoch = confirmationTicket.cancellationEpoch
+            )
+        }
+        val result = if (stagedInLab()) {
+            when (val stage = TaskFlowCoordinator.run(
+                request = TaskFlowCoordinator.Request(TaskFlowCoordinator.Route.CONFIRMED_ACTION, confirmationTicket.cancellationEpoch),
+                currentEpoch = io.jarvis.mobile.agent.AgentCommandCancellation::snapshot,
+                isActive = { true },
+                preflight = { if (allowAndroidActions) TaskFlowCoordinator.Preflight.ALLOW else TaskFlowCoordinator.Preflight.BLOCK },
+                dispatch = dispatch,
+                verify = { stageEvidence(CompletionVerifier.local(action, it, "Результат подтверждён").evidence) }
+            )) {
+                is TaskFlowCoordinator.Outcome.Delivered -> stage.value
+                is TaskFlowCoordinator.Outcome.Stopped -> stoppedResult(stage)
+            }
+        } else dispatch()
         if (io.jarvis.mobile.agent.AgentCommandCancellation.isActive(confirmationTicket.cancellationEpoch)) {
             val verdict = CompletionVerifier.local(action, result, result.getOrDefault("Результат подтверждён"))
             io.jarvis.mobile.ui.RuntimePresentation.result(verdict.evidence, verdict.reply, confirmationTicket.cancellationEpoch)
@@ -64,10 +97,25 @@ object AgentRuntime {
             return LocalOutcome(cancelled, verdict.reply, verdict.evidence)
         }
         io.jarvis.mobile.ui.RuntimePresentation.command(command, presentationEpoch, shouldContinue)
-        val result = orchestrator.executeConfirmed(match.action, allowAndroidActions, expectedEpoch=presentationEpoch)
+        val dispatch = {
+            orchestrator.executeConfirmed(match.action, allowAndroidActions, expectedEpoch=presentationEpoch)
+        }
+        val result = if (stagedInLab()) {
+            when (val stage = TaskFlowCoordinator.run(
+                request = TaskFlowCoordinator.Request(TaskFlowCoordinator.Route.LOCAL, presentationEpoch),
+                currentEpoch = io.jarvis.mobile.agent.AgentCommandCancellation::snapshot,
+                isActive = shouldContinue,
+                preflight = { if (allowAndroidActions) TaskFlowCoordinator.Preflight.ALLOW else TaskFlowCoordinator.Preflight.BLOCK },
+                dispatch = dispatch,
+                verify = { stageEvidence(CompletionVerifier.local(match.action, it, match.successReply).evidence) }
+            )) {
+                is TaskFlowCoordinator.Outcome.Delivered -> stage.value
+                is TaskFlowCoordinator.Outcome.Stopped -> stoppedResult(stage)
+            }
+        } else dispatch()
         val verdict = CompletionVerifier.local(match.action, result, match.successReply)
         val reply = verdict.reply
-        if (shouldContinue()) {
+        if (shouldContinue() && io.jarvis.mobile.agent.AgentCommandCancellation.isActive(presentationEpoch)) {
             io.jarvis.mobile.ui.RuntimePresentation.result(verdict.evidence, verdict.reply, presentationEpoch)
             OpenAiCommandMetrics.record(requestCount = 0, rateLimited = false)
             store.append("user", command)
@@ -92,19 +140,39 @@ object AgentRuntime {
     ): AgentOrchestrator.Outcome {
         val presentationEpoch = io.jarvis.mobile.agent.AgentCommandCancellation.snapshot()
         io.jarvis.mobile.ui.RuntimePresentation.command(command, presentationEpoch, shouldContinue)
-        val outcome = orchestrator.run(
-            session = session,
-            model = model,
-            userText = command,
-            conversation = store.asPairs(16),
-            allowAndroidActions = allowAndroidActions,
-            attachmentName = attachmentName,
-            attachmentText = attachmentText,
-            attachmentImageDataUrls = attachmentImageDataUrls,
-            shouldContinue = shouldContinue,
-            diagnosticVoiceTaskId = diagnosticVoiceTaskId
-        )
-        if (shouldContinue()) {
+        val dispatch = {
+            orchestrator.run(
+                session = session,
+                model = model,
+                userText = command,
+                conversation = store.asPairs(16),
+                allowAndroidActions = allowAndroidActions,
+                attachmentName = attachmentName,
+                attachmentText = attachmentText,
+                attachmentImageDataUrls = attachmentImageDataUrls,
+                shouldContinue = shouldContinue,
+                diagnosticVoiceTaskId = diagnosticVoiceTaskId
+            )
+        }
+        val outcome = if (stagedInLab()) {
+            when (val stage = TaskFlowCoordinator.run(
+                request = TaskFlowCoordinator.Request(TaskFlowCoordinator.Route.PLANNER, presentationEpoch),
+                currentEpoch = io.jarvis.mobile.agent.AgentCommandCancellation::snapshot,
+                isActive = shouldContinue,
+                // Planning text is allowed without device-action authority;
+                // each native action inside the existing planner still checks OwnerGate.
+                preflight = { TaskFlowCoordinator.Preflight.ALLOW },
+                dispatch = dispatch,
+                verify = { if (it.pendingConfirmation != null) TaskFlowCoordinator.Evidence.AWAITING_CONFIRMATION
+                    else TaskFlowCoordinator.Evidence.UNVERIFIED }
+            )) {
+                is TaskFlowCoordinator.Outcome.Delivered -> stage.value
+                is TaskFlowCoordinator.Outcome.Stopped -> AgentOrchestrator.Outcome(
+                    reply = "", results = listOf("TASK_STOPPED:" + stage.reason.name)
+                )
+            }
+        } else dispatch()
+        if (shouldContinue() && io.jarvis.mobile.agent.AgentCommandCancellation.isActive(presentationEpoch)) {
             if (outcome.pendingConfirmation != null) {
                 io.jarvis.mobile.ui.RuntimePresentation.response(outcome.confirmationText ?: "Нужно подтверждение", presentationEpoch)
             } else if (outcome.results.isEmpty()) {
