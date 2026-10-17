@@ -18,3 +18,10 @@ kotlinc \
   "$repo_root/tests/kotlin/CognitiveSafetyRegressionsTest.kt" \
   -include-runtime -d "$tmp/cognitive-safety-regressions.jar"
 java -jar "$tmp/cognitive-safety-regressions.jar"
+# Independent review follow-up: epoch consistency before fake dispatch.
+kotlinc \
+  "$repo_root/app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/GoalReasoningCore.kt" \
+  "$repo_root/app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/FakeWorldReasoningCycle.kt" \
+  "$repo_root/tests/kotlin/CognitiveEpochConsistencyTest.kt" \
+  -include-runtime -d "$tmp/cognitive-epoch-consistency.jar"
+java -jar "$tmp/cognitive-epoch-consistency.jar"

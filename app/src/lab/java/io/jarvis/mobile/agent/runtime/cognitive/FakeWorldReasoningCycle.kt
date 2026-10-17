@@ -79,7 +79,9 @@ object FakeWorldReasoningCycle {
             if (snapshots >= MAX_SNAPSHOTS) return null
             val snapshot = port.observe()
             snapshots++
-            return snapshot
+            // Fake adapters may reuse mutable lists. Snapshot the contents so
+            // later in-place changes cannot rewrite the earlier observation.
+            return snapshot.copy(observations = snapshot.observations.toList())
         }
         fun matches(world: GoalReasoningCore.World, expected: Set<GoalReasoningCore.Fact>): Boolean {
             val current = world.observations.filter {
@@ -129,7 +131,21 @@ object FakeWorldReasoningCycle {
             // A lower world generation indicates rollback/replay, not an
             // ordinary UI change that may be safely replanned.
             if (immediatelyBefore.epoch < world.epoch) return result(StopReason.STALE_SNAPSHOT)
-            if (immediatelyBefore.epoch != world.epoch || immediatelyBefore.observations != world.observations) {
+            if (immediatelyBefore.epoch == world.epoch &&
+                immediatelyBefore.observations != world.observations) {
+                // One generation cannot describe two different worlds. In
+                // particular, never promote a same-epoch forged prerequisite.
+                return result(StopReason.STALE_SNAPSHOT)
+            }
+            if (immediatelyBefore.epoch > world.epoch) {
+                // A new version with expired/non-device-only evidence is not
+                // a valid replacement snapshot for replanning.
+                val readAt = nowMs()
+                val freshDeviceEvidence = immediatelyBefore.observations.any {
+                    it.source == GoalReasoningCore.Source.DEVICE_ADAPTER &&
+                        it.timestampMs in 0..readAt && readAt - it.timestampMs <= 5_000
+                }
+                if (!freshDeviceEvidence) return result(StopReason.STALE_SNAPSHOT)
                 if (replans >= maxReplans) return result(StopReason.STALE_SNAPSHOT)
                 replans++
                 world = immediatelyBefore
