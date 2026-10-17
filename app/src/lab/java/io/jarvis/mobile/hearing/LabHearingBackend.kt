@@ -34,13 +34,11 @@ class LabHearingBackend(context: Context) : HearingBackend {
     override fun begin() = reset()
     override fun accept(frame:ShortArray):ShortArray? {
         // Silero v5.1 official wrapper: 64 previous samples + 512 samples at 16 kHz.
-        val floats=FloatArray(576)
-        vadContext.copyInto(floats)
-        for(i in frame.indices) floats[i+64]=frame[i]/32768f
+        val floats=SileroVadWindow.prepare(frame, vadContext)
         return try {
             val probability=vad.compute(floats)
             speech = probability.isFinite() && probability >= 0.5f
-            floats.copyInto(vadContext,0,512,576)
+            SileroVadWindow.advance(floats, vadContext)
             segments.accept(frame,probability)
         } finally { floats.fill(0f) }
     }

@@ -11,7 +11,10 @@ import java.security.KeyStore
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 
-/** Process-local ON; deliberately not persisted or restored on update. */
+/**
+ * Only the CELL enabled/OFF switch is process-local; it resets to OFF
+ * after restart or update. Confirmed records remain encrypted on disk.
+ */
 object LabCellMemory {
     @Volatile private var instance: CellStore? = null
     @Synchronized fun get(context: Context): CellStore = instance ?: create(context.applicationContext).also { instance = it }
@@ -42,7 +45,10 @@ object LabCellMemory {
             }
             override fun erase() {
                 atomic.delete()
-                check(!file.exists() && !File(file.path + ".bak").exists() && !File(file.path + ".new").exists())
+                // Fail closed rather than report erased while ciphertext survives.
+                check(!file.exists() && !File(file.path + ".bak").exists() && !File(file.path + ".new").exists()) {
+                    "CELL_ERASE_INCOMPLETE"
+                }
             }
         }
         return CellStore(blob, { allowCreate ->
