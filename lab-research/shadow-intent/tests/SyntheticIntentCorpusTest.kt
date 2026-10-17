@@ -87,6 +87,15 @@ fun main() {
     )
     check(missedIds == knownKnowledgeTraps) { "Unexpected baseline difference: $missedIds" }
 
+    val candidate = fixtures.map { LogicalIntentCandidate.reason(it.phrase) }
+    val candidateMisses = fixtures.indices.filter { candidate[it].intent != fixtures[it].expected }
+    check(candidateMisses.isEmpty()) { "Logical candidate mismatches: " + candidateMisses.map { fixtures[it].id } }
+    val candidateEvaluation = ShadowIntentEvaluator.evaluate(fixtures.indices.map { i ->
+        ShadowIntentEvaluator.Case(baseline[i], candidate[i].intent, fixtures[i].expected)
+    })
+    check(candidateEvaluation.baselineCorrect == 27 && candidateEvaluation.candidateCorrect == 32)
+    check(candidateEvaluation.regressions == 0 && candidateEvaluation.safetyRegressions == 0)
+    check(candidateEvaluation.eligibleForHumanReview) // synthetic evidence only; no activation
     val baselineOnly = ShadowIntentEvaluator.evaluate(fixtures.indices.map { index ->
         ShadowIntentEvaluator.Case(
             baseline = baseline[index], candidate = baseline[index], expected = fixtures[index].expected
@@ -103,5 +112,6 @@ fun main() {
     println("SHADOW SYNTHETIC CORPUS JVM: PASS; cases=${fixtures.size}; " +
         "baseline_correct=${baselineOnly.baselineCorrect}; " +
         "known_false_positives=${missedIds.size}; safety_markers=${safetyCases.size}; " +
-        "candidate=baseline; promotion=false")
+        "candidate_correct=${candidateEvaluation.candidateCorrect}; " +
+        "promotion=review_only")
 }

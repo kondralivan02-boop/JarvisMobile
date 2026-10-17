@@ -52,3 +52,19 @@ proposed, review and update the expected known-mismatch snapshot separately.
 This does **not** authorize automatic routing or a production fix. A future
 candidate must be evaluated on a frozen, consented corpus, including wider
 negative controls and safety-policy review before any integration.
+
+### Logical speech-act candidate (research only)
+
+`src/LogicalIntentCandidate.kt` implements a small, deterministic decision graph:
+
+1. Normalize a bounded utterance (4,096 characters maximum) without persisting it.
+2. Reuse the existing intent classifier's *restrictions* (ambiguous camera/screenshot capture, camera prohibition, screen prohibition). Never drop them.
+3. Distinguish an informational request, a direct action request, a prohibition, an ambiguous capture request, a mixed informational/action request, and an unclassified utterance.
+4. For information and prohibitions, return `GENERIC_AGENT_TASK` with the original safety markers, never an Android action intent. For ambiguous or mixed statements, request clarification. For direct requests, return the old typed intent for **consideration**, not execution or authorization. For unknown expressions, defer to a separately authorized agent.
+5. Emit only typed `SpeechAct`, `NextStep`, `Reason` and `CommandIntent`. No transcript, audio, history, model call, notification, file write or permission authority is exposed.
+
+The candidate is **not wired into the app** and has no permission to invoke the executor. It does not learn autonomously or use memory. The limited Russian patterns are a falsifiable starting point, not a full language-understanding model. `CONSIDER_ACTION` is explicitly **not** permission to act: OwnerGate, IntentActionGuard, local confirmation and completion evidence must remain in the actual application.
+
+The unchanged baseline classifies 27/32 of the synthetic snapshot as expected; this candidate classifies 32/32 on the **same manually authored snapshot**, with zero regressions or losses of the seven captured safety markers. A separate **24-case** scenario suite checks information, prohibition, mixed intent, ambiguous photo, explicit command and unknown intent (50 JVM assertions). Both suites run via `bash lab-research/shadow-intent/test-shadow-intent-jvm.sh`. These tests do not establish real-user performance and may overfit the small synthetic corpus. The evaluator reports eligibility for **human review**, never automatic promotion. The cases are authored by the engineering agent; owner/independent annotation remains pending.
+
+Before production consideration, add counterexamples for polite requests, indirect speech, negations in clauses, embedded quotes, non-Russian queries, adversarial prompts, and compound commands. Review the decision graph with real consented (redacted) test prompts. Then run Android Gradle and A52 acceptance in a **separately approved Lab integration**, while keeping stable Mobile, NeuroVoice and CELL unchanged.
