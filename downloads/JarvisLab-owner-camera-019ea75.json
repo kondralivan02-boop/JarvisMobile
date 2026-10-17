@@ -1,0 +1,49 @@
+{
+  "source_head": "019ea75a751aea10ced5be3e42601b7db7e37609",
+  "source_branch": "fix/lab-camera-diagnostics-20261018",
+  "source_changes": [],
+  "application_id": "io.jarvis.mobile.lab",
+  "version_code": 7,
+  "version_name": "0.7.0-dev-lab",
+  "build_ref_verified": true,
+  "owner_mode": "LOCKED",
+  "protected_bindings_match_apk": true,
+  "task_flow_enabled": true,
+  "signature_v2": "PASS",
+  "signer_certificate_sha256": "50f25d94e40cfb0ff27e8012a50c723ed9f8c01cef7c1287a44cbff51d026610",
+  "size_bytes": 53200098,
+  "sha256": "25812a17b00e711c5a8b4d52adfd9fd35794822a7c68671487fdd65f5d17f67c",
+  "previous_lab_sha256": "cb6032c7c4f7bb4c63309b9e24e78bfcfcc30485857e7701b3cc6b8efc92e852",
+  "previous_version_code": 7,
+  "update_compatibility": "PASS package/cert/version; device installation NOT RUN",
+  "camera_policy_in_actual_dex": true,
+  "device_test": "NOT RUN",
+  "destinations": {
+    "github": {
+      "status": "VERIFIED",
+      "branch": "artifact/lab-camera-019ea75",
+      "binary_commit": "e94f29af904c52323eb3f1a10b7bc46ce291b130",
+      "path": "downloads/JarvisLab-owner-camera-019ea75.apk",
+      "url": "https://github.com/kondralivan02-boop/JarvisMobile/raw/e94f29af904c52323eb3f1a10b7bc46ce291b130/downloads/JarvisLab-owner-camera-019ea75.apk",
+      "verification": "Downloaded via fresh bare Git repository; SHA-256, bytes and cmp matched"
+    },
+    "google_drive": {
+      "status": "BLOCKED",
+      "reason": "No upload connector/tool available"
+    }
+  },
+  "overall_status": "PARTIAL: known baseline validators and Drive unavailable",
+  "build_status": "PASS",
+  "lint_status": "PASS",
+  "lint_errors": 0,
+  "lint_warnings": 33,
+  "mandatory_static_validators_pass": 15,
+  "mandatory_host_script_suites_pass": 11,
+  "camera_app_names_host": "18/18 PASS",
+  "camera_observed_tap": "7/7 PASS",
+  "camera_safety_jvm": "61 PASS",
+  "known_baseline_static_failures": [
+    "validate_ui_contract.py",
+    "validate_agent_truthfulness.py"
+  ]
+}
