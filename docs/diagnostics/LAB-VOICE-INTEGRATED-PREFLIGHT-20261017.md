@@ -24,3 +24,17 @@ Integration reuses original work instead of reimplementing:
 5. Observe A52 PSS/CPU/battery. Do not infer speedup, immunity to process death, or readiness from host JVM.
 
 **Current fact:** consolidated source in a Git branch; Android BUILD, signed APK, Android runtime and A52 tests NOT RUN for this commit.
+
+## Host verification checkpoint (2026-10-17)
+
+Run against **GitHub-blob-identical Kotlin production sources and tests** from this branch, independently compiled using Kotlin 1.9.0 + Java 21 (no Android runtime):
+
+- `VoiceStartupTraceTest.kt`: **24 assertions PASS**; Git blobs `087faf6d2b6f49433f5cab8a232aef091851b0c2`, `94c5c11bce640ee56841b1bda46c32340f83714c`.
+- `CaptureHealthTraceTest.kt`: **30 assertions PASS**; Git blobs `270b3e29a68809ec76097b438775e525430adf27`, `47ca6eeb8d072c6db367f5feaa565720ba99df0a`.
+- `SpeechTurnRecoveryGateTest.kt`: **16 assertions PASS**; Git blobs `88fa5551a5b5f2f8c37e063d9acd4c9832319af8`, `e2673efdf85fba744a5fcaa8c6b5ab1a0b34402b`.
+- `HearingWarmupTest.kt`: PASS in **5 consecutive runs**, compiling the actual `HearingBackendWarmup.kt` (`3052cc4b5f36b1502faf31ec73deba9a818cbf69`) and its actual test (`1d524f5cc6109ff1677802ec25115f717c4374b6`), with only the Android-independent `HearingBackend` interface mirrored as a host stub. This is not a whole HearingEngine test.
+- Additional 24 integration source-contract conditions evaluated from the exact GitHub tree: PASS. This check was a read-only source inspection, **not** execution of the repository's Python validators.
+
+An actual gap was found: `scripts/build_lab.sh` ran the startup and PCM tests but omitted the existing `scripts/test_speech_turn_recovery_jvm.sh`. The build script now runs this suite in its Kotlin/JVM preflight (only when `kotlinc` and `java` are present).
+
+**Blocked:** no Android SDK, Gradle wrapper checkout or connected Android device in this environment; shell Git cannot resolve the private GitHub host. The GitHub connector supports verified read/write but cannot run a Gradle build. Full Python validator suite, `:app:assembleLab`, `:app:lintLab`, signing and A52 test were **NOT RUN**. No owner-bound APK was created; no protected owner SHA values were requested, exposed or embedded.

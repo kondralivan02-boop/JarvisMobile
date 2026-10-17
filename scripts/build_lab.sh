@@ -42,6 +42,7 @@ if command -v kotlinc >/dev/null 2>&1 && command -v java >/dev/null 2>&1; then
     bash scripts/test_operation_failure_diagnostic.sh
     bash scripts/test_operation_preflight.sh
     bash scripts/test_voice_startup_trace.sh
+    bash scripts/test_speech_turn_recovery_jvm.sh
     bash scripts/test_hearing_engine.sh
     bash scripts/test_hearing_warmup.sh
     bash scripts/test_capture_health_trace_jvm.sh
