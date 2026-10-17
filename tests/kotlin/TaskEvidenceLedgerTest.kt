@@ -210,5 +210,45 @@ fun main() {
     check(claimed.reply != "Я точно всё сделал!")
     println("CompletionVerifier PASS: confirmed, unverified, failure, denial, false-claim guard")
 
+
+    // Device evidence 2026-10-17 exposed a real p90 bug: the old floor index
+    // made p90 identical to p50 for three cloud runs and understated the
+    // upper-tail duration for seven local runs.
+    run {
+        var percentileChecks = 0
+        fun verifyRank(actual: Long, expected: Long, label: String) {
+            check(actual == expected) { "$label expected $expected but got $actual" }
+            percentileChecks++
+        }
+        fun p50(values: List<Long>) = TaskLatencyPercentile.nearestRank(values.sorted(), 1, 2)
+        fun p90(values: List<Long>) = TaskLatencyPercentile.nearestRank(values.sorted(), 9, 10)
+        verifyRank(p50(listOf(204)), 204, "one p50")
+        verifyRank(p90(listOf(204)), 204, "one p90")
+        verifyRank(p50(listOf(172, 509)), 172, "two p50")
+        verifyRank(p90(listOf(172, 509)), 509, "two p90")
+        val cloud = listOf(4099L, 8434L, 3990L)
+        verifyRank(p50(cloud), 4099, "cloud p50")
+        verifyRank(p90(cloud), 8434, "cloud p90")
+        val local = listOf(301L, 178L, 203L, 172L, 204L, 509L, 425L)
+        verifyRank(p50(local), 204, "local p50")
+        verifyRank(p90(local), 509, "local p90")
+        verifyRank(p50(listOf(100L, 200L, 300L, 400L)), 200, "even p50")
+        verifyRank(p90(listOf(100L, 200L, 300L, 400L)), 400, "even p90")
+        verifyRank(p90((1L..10L).toList()), 9, "ten p90")
+        verifyRank(p90((1L..11L).toList()), 10, "eleven p90")
+        verifyRank(p50(listOf(7L, 7L, 7L)), 7, "ties p50")
+        verifyRank(TaskLatencyPercentile.nearestRank((1L..10L).toList(), 10, 10), 10, "100th")
+        verifyRank(TaskLatencyPercentile.nearestRank((1L..10L).toList(), 1, 10), 1, "10th")
+        fun rejects(body: () -> Long) {
+            check(runCatching(body).exceptionOrNull() is IllegalArgumentException)
+            percentileChecks++
+        }
+        rejects { TaskLatencyPercentile.nearestRank(emptyList(), 9, 10) }
+        rejects { TaskLatencyPercentile.nearestRank(listOf(1L), 9, 0) }
+        rejects { TaskLatencyPercentile.nearestRank(listOf(1L), 0, 10) }
+        rejects { TaskLatencyPercentile.nearestRank(listOf(1L), 11, 10) }
+        println("TaskLatencyPercentile PASS: assertions=$percentileChecks")
+    }
+
     println("TaskEvidenceLedgerTest PASS: proof gate, cancellation, bounds, concurrency, latency samples")
 }

@@ -177,8 +177,10 @@ object TaskEvidenceLedger {
                 .mapNotNull { it.durationMs }
                 .sorted()
             if (values.isEmpty()) return "${route.name.lowercase()}_n=0"
+            // Nearest rank: ceil(n * p) - 1. The previous floor((n-1)*p)
+            // understated p90 for small samples (e.g. 3 CLOUD, 7 LOCAL).
             fun percentile(numerator: Int, denominator: Int): Long =
-                values[((values.size - 1) * numerator) / denominator]
+                TaskLatencyPercentile.nearestRank(values, numerator, denominator)
             return "${route.name.lowercase()}_n=${values.size}" +
                 " p50_ms=${percentile(1, 2)} p90_ms=${percentile(9, 10)}"
         }
