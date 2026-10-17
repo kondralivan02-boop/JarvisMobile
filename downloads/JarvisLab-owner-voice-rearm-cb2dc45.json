@@ -1,0 +1,64 @@
+{
+  "source_head": "cb2dc45a21764f2c51b6cf6f42229ba51e3b4b43",
+  "source_branch": "fix/lab-voice-rearm-after-speech-20261017",
+  "source_changes": [],
+  "build_status": "PASS",
+  "entrypoint": "bash scripts/build_lab.sh",
+  "application_id": "io.jarvis.mobile.lab",
+  "version_code": 7,
+  "version_name": "0.7.0-dev-lab",
+  "build_ref_verified": true,
+  "task_flow_enabled_in_actual_apk": true,
+  "recovery_gate_verified_in_actual_dex": true,
+  "owner_mode": "LOCKED",
+  "protected_bindings_match_apk": true,
+  "signature_v2": "PASS",
+  "signer_certificate_sha256": "50f25d94e40cfb0ff27e8012a50c723ed9f8c01cef7c1287a44cbff51d026610",
+  "previous_lab_sha256": "5bec307a807d391c481e357e2ac3607c4d152e6d5ce66b65db9417fa67692da4",
+  "previous_version_code": 7,
+  "update_compatibility": "PASS package/certificate/version comparison; device installation NOT RUN",
+  "size_bytes": 53121031,
+  "sha256": "2584c4b74237c48635ad773fa5f42dd27b0e05844ef70da6faabafd5bcb88e26",
+  "addressed_checks": {
+    "speech_turn_recovery_jvm": "PASS; assertions=16",
+    "voice_lifecycle_validator": "PASS",
+    "voice_task_trace_jvm": "PASS",
+    "voice_cancellation": "PASS; cancellation scenarios=5; stop=9; normal=5",
+    "hearing_engine_jvm": "PASS; fake source/backend scenarios=12"
+  },
+  "device_runtime": "NOT RUN",
+  "destinations": {
+    "github": {
+      "status": "VERIFIED",
+      "branch": "artifact/lab-voice-rearm-cb2dc45",
+      "binary_commit": "73146da77f4d1e05ca4b3560b1dacd283fdc8449",
+      "path": "downloads/JarvisLab-owner-voice-rearm-cb2dc45.apk",
+      "url": "https://github.com/kondralivan02-boop/JarvisMobile/raw/73146da77f4d1e05ca4b3560b1dacd283fdc8449/downloads/JarvisLab-owner-voice-rearm-cb2dc45.apk",
+      "verification": "Independent Git download into fresh bare repository; byte size, SHA-256 and cmp match local APK"
+    },
+    "google_drive": {
+      "status": "BLOCKED",
+      "reason": "No Google Drive upload tool/connector in this session"
+    }
+  },
+  "overall_status": "DELIVERY PARTIAL",
+  "lint_status": "PASS",
+  "lint_errors": 0,
+  "lint_warnings": 33,
+  "gradle_build_result": "BUILD SUCCESSFUL",
+  "gradle_lint_result": "BUILD SUCCESSFUL",
+  "build_entrypoint_exit": 0,
+  "static_validators_pass": 15,
+  "mandatory_host_script_suites_pass": 10,
+  "gradle_flag_audit": {
+    "default": false,
+    "debug": false,
+    "release": false,
+    "lab": true
+  },
+  "runtime_limitations": [
+    "Android runtime not executed",
+    "TTS engine permanently reporting isSpeaking=true cannot be safely treated as idle",
+    "No service or microphone restart after Android Force Stop added"
+  ]
+}
