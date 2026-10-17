@@ -18,6 +18,7 @@ import io.jarvis.mobile.notifications.JarvisNotificationListenerService
 import io.jarvis.mobile.openai.OpenAiAuthManager
 import io.jarvis.mobile.security.OwnerGate
 import io.jarvis.mobile.voice.VoiceForegroundService
+import io.jarvis.mobile.voice.LabMicrophonePrivacyGate
 import io.jarvis.mobile.agent.runtime.TaskEvidenceLedger
 import io.jarvis.mobile.vision.ScreenCaptureService
 import java.io.File
@@ -109,6 +110,15 @@ class RuntimeDiagnostics(private val context: Context) {
             Triple(prefs.getLong(KEY_NO_MATCH, 0L), prefs.getLong(KEY_SUCCESS, 0L), prefs.getLong(KEY_ERRORS, 0L))
         }
         results += Result(if (successes + totalErrors > 0) Status.PASS else Status.NOT_CONFIGURED, "Voice telemetry", "success=$successes errors=$totalErrors ERROR_NO_MATCH(7)=$noMatch")
+        if (BuildConfig.APPLICATION_ID.endsWith(".lab")) {
+            val muted = context.getSharedPreferences(LabMicrophonePrivacyGate.PREFERENCES, Context.MODE_PRIVATE)
+                .getBoolean(LabMicrophonePrivacyGate.MUTED_KEY, false)
+            results += Result(
+                Status.PASS,
+                "Microphone privacy",
+                "manual_mute=$muted; policy_only=true; physical capture state not independently measured"
+            )
+        }
         results += Result(
             Status.PASS,
             "Voice mode",

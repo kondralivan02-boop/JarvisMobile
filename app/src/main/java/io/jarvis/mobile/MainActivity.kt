@@ -1000,6 +1000,9 @@ class MainActivity : Activity() {
         if (!BuildConfig.APPLICATION_ID.endsWith(".lab")) return
         val muted = microphoneMuted()
         microphonePrivacyButton?.text = if (muted) "РАЗРЕШИТЬ МИКРОФОН" else "МИКРОФОН ВЫКЛ"
+        microphonePrivacyButton?.backgroundTintList = android.content.res.ColorStateList.valueOf(
+            if (muted) Color.rgb(57, 68, 76) else Color.rgb(173, 44, 55)
+        )
         microphonePrivacyButton?.contentDescription =
             if (muted) "Разрешить будущий ручной запуск микрофона" else "Немедленно отключить микрофон"
         voiceModeButton?.isEnabled = !muted
@@ -1105,9 +1108,12 @@ class MainActivity : Activity() {
                 voiceModeStopPending = false
                 voiceModeButton?.text =
                     if (active) "Остановить голос" else "Голосовой режим"
-                voiceStatus?.text =
-                    if (active) "Остановка не подтверждена"
-                    else "Голосовой режим выключен"
+                voiceStatus?.text = when {
+                    microphoneMuted() && active -> "Отключение микрофона не подтверждено"
+                    microphoneMuted() -> "Микрофон отключён вручную"
+                    active -> "Остановка не подтверждена"
+                    else -> "Голосовой режим выключен"
+                }
             } else {
                 waitForVoiceModeStop(remainingChecks - 1)
             }
@@ -1151,6 +1157,8 @@ class MainActivity : Activity() {
             if (active || voiceModeStartRequested) "Остановить голос"
             else "Голосовой режим"
         voiceStatus?.text = when {
+            microphoneMuted() && active -> "Отключаю микрофон…"
+            microphoneMuted() -> "Микрофон отключён вручную"
             active && VoiceStartupTrace.isListeningReady() -> "Слушаю «" + VoiceWakeNameStore.displayName(this) + "»"
             active -> "Подготавливаю микрофон и локальную модель…"
             voiceModeStartRequested -> "Запускаю голосовой режим…"
