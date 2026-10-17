@@ -28,8 +28,8 @@ baseline test.
 
 This small, fixed set of **fictional** Russian instructions is author-created
 and contains no user speech, names, transcripts, logs, device data or private
-messages. Its expected `CommandIntent` values are human-reviewed test oracles,
-**not** permissions or model-generated predictions. It compiles against the
+messages. Its expected `CommandIntent` values are manually specified test cases,
+**not** reviewed by the owner, permissions or model-generated predictions. It compiles against the
 real production `CommandIntent.kt`/`IntentClassifier` but does not change them.
 
 Baseline on the fixed fixture set: **27/32 correctly typed**, **5/32**

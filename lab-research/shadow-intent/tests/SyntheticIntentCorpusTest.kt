@@ -7,7 +7,7 @@ import io.jarvis.mobile.agent.intent.IntentKind
 /**
  * Hand-authored, fictional Russian commands only. Not harvested from an owner
  * conversation, audio stream, diagnostic trace, or any private application data.
- * Each expected intent is a human-authored test oracle, not model authority.
+ * Each expected intent is a manually specified test expectation, not model authority.
  */
 private object SyntheticIntentCorpus {
     data class Fixture(val id: String, val phrase: String, val expected: CommandIntent)
