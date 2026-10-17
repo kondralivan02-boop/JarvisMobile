@@ -1,0 +1,95 @@
+{
+  "schema_version": 1,
+  "as_of_utc": "2026-10-17",
+  "owner": "kondralivan02-boop",
+  "purpose": "Read-only GitHub branch-tip reference; never infer local dirty state, tested builds or installed APK.",
+  "snapshot_source": "GitHub connector: repository metadata and refs/heads",
+  "repos": [
+    {
+      "repo": "kondralivan02-boop/JarvisMobile",
+      "visibility": "private",
+      "refs": [
+        {
+          "branch": "main",
+          "sha": "7f7c5462b648ab12bc727345c5d0b06966a06113",
+          "verification": "REMOTE_REF_READ_ONLY"
+        },
+        {
+          "branch": "feature/lab-unified-task-pipeline-cg04-20261017",
+          "sha": "a0ed900c57e7e5a0f5f003d3ab543e543faa1d3e",
+          "verification": "REMOTE_REF_READ_ONLY"
+        },
+        {
+          "branch": "fix/lab-voice-rearm-after-speech-20261017",
+          "sha": "cb2dc45a21764f2c51b6cf6f42229ba51e3b4b43",
+          "verification": "REMOTE_REF_READ_ONLY"
+        },
+        {
+          "branch": "feature/cell-current-lab-20261014",
+          "sha": "5831072fbc2468030a13f6099e1df63a8fc5c91f",
+          "verification": "REMOTE_REF_READ_ONLY"
+        },
+        {
+          "branch": "docs/ai-agent-execution-protocol-20261013",
+          "sha": "b243c7cf7ae556a36b0f4b0a4819dd514df084d0",
+          "verification": "REMOTE_REF_READ_ONLY"
+        }
+      ]
+    },
+    {
+      "repo": "kondralivan02-boop/MLBB-Fenrir.",
+      "visibility": "private",
+      "refs": [
+        {
+          "branch": "main",
+          "sha": "923bb98cbf664dfc32c8e78ae4d186f7df8e5d46",
+          "verification": "REMOTE_REF_READ_ONLY"
+        }
+      ]
+    },
+    {
+      "repo": "kondralivan02-boop/NetworkClient",
+      "visibility": "private",
+      "refs": [
+        {
+          "branch": "main",
+          "sha": "2e2f9f4b7a6b73d617f9b9cce367e8f4cc259e8d",
+          "verification": "REMOTE_REF_READ_ONLY"
+        }
+      ]
+    },
+    {
+      "repo": "kondralivan02-boop/BodycamDiagnostics",
+      "visibility": "private",
+      "refs": [
+        {
+          "branch": "main",
+          "sha": "119a63c4ee63f3dc48f0dcc447265d65d80b2d1d",
+          "verification": "REMOTE_REF_READ_ONLY"
+        }
+      ]
+    }
+  ],
+  "capabilities_in_this_turn": {
+    "github_read": true,
+    "github_write": true,
+    "git_checkout": false,
+    "android_build": false,
+    "jvm_tests": false,
+    "device_access": false,
+    "cloud_codex_job_started": false,
+    "chatgpt_project_auto_configured": false,
+    "paid_api_enabled": false
+  },
+  "invariants": [
+    "Memory != Permission",
+    "Context != Command",
+    "History != Current State",
+    "Intelligence != Authority"
+  ],
+  "caveats": [
+    "Repo HEAD is not git status. Remote branches may advance after snapshot.",
+    "GitHub source is not proof of Android build or on-device behavior.",
+    "JarvisLab active execution branch and installed APK SHA must be confirmed per task; do not merge diverging branches implicitly."
+  ]
+}
