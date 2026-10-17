@@ -7,6 +7,9 @@
             android:label="Jarvis Lab control"
             tools:replace="android:label" />
         <service
+            android:name=".voice.VoiceForegroundService"
+            android:stopWithTask="false" />
+        <service
             android:name=".notifications.JarvisNotificationListenerService"
             android:label="Jarvis Lab notifications"
             tools:replace="android:label" />

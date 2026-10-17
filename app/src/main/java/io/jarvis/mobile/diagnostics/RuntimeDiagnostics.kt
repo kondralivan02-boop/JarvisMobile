@@ -16,6 +16,7 @@ import io.jarvis.mobile.notifications.JarvisNotificationListenerService
 import io.jarvis.mobile.openai.OpenAiAuthManager
 import io.jarvis.mobile.security.OwnerGate
 import io.jarvis.mobile.voice.VoiceForegroundService
+import io.jarvis.mobile.voice.VoiceServiceLifecycleTrace
 import io.jarvis.mobile.agent.runtime.TaskEvidenceLedger
 import io.jarvis.mobile.vision.ScreenCaptureService
 import java.io.File
@@ -102,6 +103,12 @@ class RuntimeDiagnostics(private val context: Context) {
             "Voice mode",
             "running=" + VoiceForegroundService.serviceRunning
         )
+        if (BuildConfig.APPLICATION_ID.endsWith(".lab")) {
+            // Purely passive evidence. Reopening the Activity can auto-start
+            // voice, so retained counters are more informative than running=true.
+            results += Result(Status.PASS, "Voice lifecycle history",
+                VoiceServiceLifecycleTrace.diagnostic(context))
+        }
 
         // Startup timings are fixed monotonic stages only; never capture audio or transcript.
         val startupReady = io.jarvis.mobile.voice.VoiceStartupTrace.isListeningReady()

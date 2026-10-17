@@ -214,6 +214,11 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             }
 
             ACTION_STOP -> {
+                // User explicitly stopped the service. Never conflate that
+                // with a swipe removing only the Activity task.
+                runCatching { VoiceServiceLifecycleTrace.record(
+                    this, VoiceServiceLifecycleCounters.Event.EXPLICIT_STOP
+                ) }
                 // Both the notification and UI STOP are explicit opt-out.
                 // A later Activity resume must not silently reopen the mic.
                 if (io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab")) {
@@ -256,6 +261,9 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 try {
                     startAsForeground("Подготавливаю слух «" + wakeLabel() + "»")
                 } catch (_: RuntimeException) {
+                    runCatching { VoiceServiceLifecycleTrace.record(
+                        this, VoiceServiceLifecycleCounters.Event.FOREGROUND_REJECTED
+                    ) }
                     // Android may reject microphone foreground startup after
                     // a lifecycle transition or revoked mic permission.
                     // Report unavailable via existing UI wait, never retry in background.
@@ -266,6 +274,9 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                     return START_NOT_STICKY
                 }
                 VoiceStartupTrace.mark(VoiceStartupTrace.Stage.FOREGROUND_READY)
+                runCatching { VoiceServiceLifecycleTrace.record(
+                    this, VoiceServiceLifecycleCounters.Event.FOREGROUND_READY
+                ) }
                 // No intentional cold-start delay; native model loading is measured separately.
                 scheduleListen(0L)
             }
@@ -276,7 +287,21 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // Removing the UI card is NOT an instruction to turn the microphone
+        // off. Keep the already-running foreground service; do not start a
+        // replacement service, request microphone access, or bypass Android.
+        runCatching { VoiceServiceLifecycleTrace.record(
+            this, VoiceServiceLifecycleCounters.Event.RECENTS_REMOVED, wasRunning = running
+        ) }
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
+        // This callback may never run if the OS kills the process abruptly.
+        runCatching { VoiceServiceLifecycleTrace.record(
+            this, VoiceServiceLifecycleCounters.Event.SERVICE_DESTROYED
+        ) }
         io.jarvis.mobile.ui.RuntimePresentation.userSpeech(false)
         io.jarvis.mobile.ui.RuntimePresentation.tts(false)
         hearingEpoch += 1
