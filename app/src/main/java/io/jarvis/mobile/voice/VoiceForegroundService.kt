@@ -135,6 +135,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         {
             io.jarvis.mobile.hearing.HearingBackendWarmup.takeOrCreate(
                 factory = { io.jarvis.mobile.hearing.LabHearingBackendFactory.create(applicationContext) },
+                onCacheMiss = { VoiceStartupTrace.mark(VoiceStartupTrace.Stage.PREWARM_MISS) },
                 onWarmupUsed = { ready ->
                     VoiceStartupTrace.mark(
                         if (ready) VoiceStartupTrace.Stage.PREWARM_REUSED
