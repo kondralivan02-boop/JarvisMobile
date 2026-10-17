@@ -123,8 +123,17 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             if (running && !shuttingDown && hearingEpoch == epoch) {
                 VoiceStartupTrace.mark(VoiceStartupTrace.Stage.FIRST_PCM)
                 mainHandler.post {
-                    if (running && !shuttingDown && hearingEpoch == epoch)
+                    if (running && !shuttingDown && hearingEpoch == epoch) {
                         io.jarvis.mobile.ui.RuntimePresentation.listening()
+                        // The PCM callback proves local capture has started.
+                        // The former notification remained stuck at "Preparing..."
+                        // throughout long-running local hearing sessions.
+                        if (io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab")) {
+                            updateNotification(
+                                VoiceListeningNotification.status(wakeLabel(), processing.get())
+                            )
+                        }
+                    }
                 }
             }
         })
@@ -330,10 +339,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         if (!running || !recognitionActive) return
         VoiceStartupTrace.mark(VoiceStartupTrace.Stage.SYSTEM_READY)
         io.jarvis.mobile.ui.RuntimePresentation.listening()
-        updateNotification(
-            if (processing.get()) "Слушаю «Стоп» или «" + wakeLabel() + "»"
-            else "Слушаю «" + wakeLabel() + "»"
-        )
+        updateNotification(VoiceListeningNotification.status(wakeLabel(), processing.get()))
     }
 
     override fun onBeginningOfSpeech() {
@@ -1282,7 +1288,9 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
 
         return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle("Jarvis Mobile · Voice mode")
+            .setContentTitle(VoiceListeningNotification.title(
+                io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab")
+            ))
             .setContentText(status)
             .setContentIntent(openIntent)
             .setOngoing(true)
