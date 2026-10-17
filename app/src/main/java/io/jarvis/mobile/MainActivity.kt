@@ -47,6 +47,7 @@ import io.jarvis.mobile.storage.ConversationUpdateGate
 import io.jarvis.mobile.voice.VoiceController
 import io.jarvis.mobile.voice.VoiceForegroundService
 import io.jarvis.mobile.voice.LabHandsFreeStartPolicy
+import io.jarvis.mobile.voice.LabMicrophonePrivacyGate
 import io.jarvis.mobile.voice.VoiceStartupTrace
 import io.jarvis.mobile.voice.VoiceWakeNameStore
 import io.jarvis.mobile.voice.VoiceStopPhrases
@@ -70,7 +71,7 @@ class MainActivity : Activity() {
                 orb.contentDescription = if (state.ttsSpeaking) "Жарвис говорит" else "Жарвис"
                 microphoneButton?.backgroundTintList = android.content.res.ColorStateList.valueOf(
                     if (state.userSpeaking) Color.rgb(85, 157, 151) else Color.rgb(35, 42, 49))
-                voiceStatus?.text = if (state.ttsSpeaking) "Говорю" else when (state.phase) {
+                voiceStatus?.text = if (microphoneMuted()) "Микрофон отключён вручную" else if (state.ttsSpeaking) "Говорю" else when (state.phase) {
                     io.jarvis.mobile.ui.RuntimePresentation.Phase.IDLE -> "Готов слушать"
                     io.jarvis.mobile.ui.RuntimePresentation.Phase.LISTENING -> if (state.userSpeaking) "Слышу речь" else "Слушаю"
                     io.jarvis.mobile.ui.RuntimePresentation.Phase.RECOGNIZING -> "Распознаю"
@@ -104,6 +105,7 @@ class MainActivity : Activity() {
     private lateinit var emptyChatHint: TextView
     private var voiceStatus: TextView? = null
     private var voiceModeButton: Button? = null
+    private var microphonePrivacyButton: Button? = null
     private var handsFreeSwitch: android.widget.Switch? = null
     private var resumedForHandsFree = false
     private var voiceModeStartRequested = false
@@ -266,6 +268,13 @@ class MainActivity : Activity() {
             contentDescription = "Отменить команду и остановить голос"
         })
         root.addView(voiceRow)
+        if (BuildConfig.APPLICATION_ID.endsWith(".lab")) {
+            val toggle = button("МИКРОФОН ВЫКЛ") { toggleMicrophonePrivacy() }
+            microphonePrivacyButton = toggle
+            toggle.contentDescription = "Аварийное отключение микрофона Jarvis"
+            root.addView(toggle)
+            updateMicrophonePrivacyUi()
+        }
 
         val settingsPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -593,6 +602,8 @@ class MainActivity : Activity() {
                     voiceStatus?.text = if (VoiceForegroundService.serviceRunning && VoiceStartupTrace.isListeningReady())
                         "Голосовой режим уже слушает. Скажите «" + VoiceWakeNameStore.displayName(this) + "»."
                     else "Голосовой режим запускается или останавливается. Подожди готовности микрофона."
+                } else if (microphoneMuted()) {
+                    voiceStatus?.text = "Микрофон отключён вручную"
                 } else {
                     voice.listen()
                 }
@@ -943,7 +954,55 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun microphoneMuted(): Boolean =
+        BuildConfig.APPLICATION_ID.endsWith(".lab") &&
+            !LabMicrophonePrivacyGate.mayCapture(
+                isLab = true,
+                muted = getSharedPreferences(LabMicrophonePrivacyGate.PREFERENCES, MODE_PRIVATE)
+                    .getBoolean(LabMicrophonePrivacyGate.MUTED_KEY, false)
+            )
+
+    private fun updateMicrophonePrivacyUi() {
+        if (!BuildConfig.APPLICATION_ID.endsWith(".lab")) return
+        val muted = microphoneMuted()
+        microphonePrivacyButton?.text = if (muted) "РАЗРЕШИТЬ МИКРОФОН" else "МИКРОФОН ВЫКЛ"
+        microphonePrivacyButton?.contentDescription =
+            if (muted) "Разрешить будущий ручной запуск микрофона" else "Немедленно отключить микрофон"
+        voiceModeButton?.isEnabled = !muted
+        microphoneButton?.isEnabled = !muted
+        handsFreeSwitch?.isEnabled = !muted
+        if (muted) {
+            voiceStatus?.text = if (VoiceForegroundService.serviceRunning || voiceModeStopPending)
+                "Отключаю микрофон…" else "Микрофон отключён вручную"
+        }
+    }
+
+    private fun toggleMicrophonePrivacy() {
+        if (!BuildConfig.APPLICATION_ID.endsWith(".lab")) return
+        val prefs = getSharedPreferences(LabMicrophonePrivacyGate.PREFERENCES, MODE_PRIVATE)
+        val disable = !microphoneMuted()
+        // Write first: pending callbacks must see the veto before any further capture.
+        if (!prefs.edit().putBoolean(LabMicrophonePrivacyGate.MUTED_KEY, disable).commit()) {
+            voiceStatus?.text = "Не удалось сохранить настройку микрофона"
+            return
+        }
+        if (disable) {
+            prefs.edit().putBoolean(LabHandsFreeStartPolicy.ENABLED_KEY, false).commit()
+            if (handsFreeSwitch?.isChecked == true) handsFreeSwitch?.isChecked = false
+            voice.cancelListening()
+            stopCurrentCommand()
+            io.jarvis.mobile.hearing.HearingBackendWarmup.releaseIdle()
+        } else {
+            voiceStatus?.text = "Микрофон разрешён, голосовой режим не запущен"
+        }
+        updateMicrophonePrivacyUi()
+    }
+
     private fun toggleVoiceMode() {
+        if (microphoneMuted()) {
+            voiceStatus?.text = "Микрофон отключён вручную"
+            return
+        }
         if (voiceModeStopPending) {
             voiceStatus?.text = "Голосовой режим останавливается…"
             return
@@ -1026,7 +1085,7 @@ class MainActivity : Activity() {
      * No AudioRecord is created here. Native resources expire if unused.
      */
     private fun maybePrewarmLocalHearing() {
-        if (!BuildConfig.APPLICATION_ID.endsWith(".lab")) return
+        if (!BuildConfig.APPLICATION_ID.endsWith(".lab") || microphoneMuted()) return
         // The active engine already owns its decoder; never allocate a second one.
         if (VoiceForegroundService.serviceRunning || voiceModeStartRequested || voiceModeStopPending) return
         if (!getSharedPreferences("hearing", MODE_PRIVATE).getBoolean("local_enabled", false)) return
@@ -1042,6 +1101,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         resumedForHandsFree = true
+        updateMicrophonePrivacyUi()
         maybePrewarmLocalHearing()
         presentationHandler.removeCallbacks(renderPresentation)
         presentationHandler.post(renderPresentation)
@@ -1075,7 +1135,7 @@ class MainActivity : Activity() {
     private fun maybeStartHandsFreeVoice() {
         val optedIn = getSharedPreferences(LabHandsFreeStartPolicy.PREFERENCES, MODE_PRIVATE)
             .getBoolean(LabHandsFreeStartPolicy.ENABLED_KEY, false)
-        if (!optedIn || !resumedForHandsFree || !BuildConfig.APPLICATION_ID.endsWith(".lab")) return
+        if (!optedIn || !resumedForHandsFree || !BuildConfig.APPLICATION_ID.endsWith(".lab") || microphoneMuted()) return
         val ownerAuthorized = runCatching {
             session?.let { ownerGate.canExecuteAndroidActions(it) } == true
         }.getOrDefault(false)
@@ -1102,6 +1162,7 @@ class MainActivity : Activity() {
     }
 
     private fun startVoiceMode() {
+        if (microphoneMuted()) { voiceStatus?.text = "Микрофон отключён вручную"; return }
         if (VoiceForegroundService.serviceRunning) {
             voiceModeStartRequested = false
             voiceModeButton?.text = "Остановить голос"

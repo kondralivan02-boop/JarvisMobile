@@ -20,6 +20,7 @@ import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import io.jarvis.mobile.MainActivity
+import io.jarvis.mobile.voice.LabMicrophonePrivacyGate
 import io.jarvis.mobile.agent.Action
 import io.jarvis.mobile.agent.ActionEngine
 import io.jarvis.mobile.agent.AgentOrchestrator
@@ -52,7 +53,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         java.util.concurrent.atomic.AtomicLong(0L)
     private val diagnostics by lazy { RuntimeDiagnostics(this) }
     private val listenRunnable = Runnable {
-        if (running) listenNow()
+        if (running && !microphoneMuted()) listenNow()
     }
     @Volatile
     private var recognitionActive = false
@@ -177,6 +178,14 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     private var hearingDeferredSpeech: String? = null
     private var hearingDeferredEpoch = 0L
     private var hearingEpoch = 0L
+    private fun microphoneMuted(): Boolean =
+        io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab") &&
+            !LabMicrophonePrivacyGate.mayCapture(
+                isLab = true,
+                muted = getSharedPreferences(LabMicrophonePrivacyGate.PREFERENCES, MODE_PRIVATE)
+                    .getBoolean(LabMicrophonePrivacyGate.MUTED_KEY, false)
+            )
+
     private fun selectedWakeName(): String? = VoiceWakeNameStore.selectedName(this)
     private fun wakeLabel(): String = VoiceWakeNameStore.displayName(this)
 
@@ -278,6 +287,11 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             }
 
             ACTION_START -> {
+                if (microphoneMuted()) {
+                    stopListening()
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
                 if (shuttingDown) return START_NOT_STICKY
                 if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                     stopSelf()
@@ -1087,6 +1101,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     }
 
     private fun listenNow() {
+        if (microphoneMuted()) { stopListening(); return }
         // Do not let Jarvis feed its own TTS reply back into SpeechRecognizer.
         // Processing may still keep the recognizer active so an explicit stop
         // command can interrupt a long-running agent task.
@@ -1209,7 +1224,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             mainHandler.post { scheduleListen(delayMs) }
             return
         }
-        if (!running) return
+        if (!running || microphoneMuted()) return
         // TTS and recognition must not overlap. The matching TTS callback
         // schedules the next recognition attempt after speech has finished.
         if (activeUtteranceId != null || pendingSpeech != null) return

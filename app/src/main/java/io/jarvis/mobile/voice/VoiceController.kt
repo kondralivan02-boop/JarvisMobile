@@ -47,7 +47,16 @@ class VoiceController(
         })
     }
 
+    private fun microphoneMuted(): Boolean =
+        context.packageName.endsWith(".lab") &&
+            !LabMicrophonePrivacyGate.mayCapture(
+                isLab = true,
+                muted = context.getSharedPreferences(LabMicrophonePrivacyGate.PREFERENCES, Context.MODE_PRIVATE)
+                    .getBoolean(LabMicrophonePrivacyGate.MUTED_KEY, false)
+            )
+
     fun listen() {
+        if (microphoneMuted()) { onStatus("Микрофон отключён вручную"); return }
         if (recognitionActive || destroyed) return
         mainHandler.removeCallbacks(retryListening)
         consecutiveNoMatch = 0
@@ -57,7 +66,7 @@ class VoiceController(
     }
 
     private fun startRecognition() {
-        if (recognitionActive || destroyed) return
+        if (microphoneMuted() || recognitionActive || destroyed) return
         if (io.jarvis.mobile.hearing.PcmCapture.anyBusy()) {
             onStatus("Микрофон ещё освобождается; повторите запуск")
             return
