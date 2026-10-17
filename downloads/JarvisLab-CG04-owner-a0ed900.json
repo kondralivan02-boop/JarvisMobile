@@ -1,0 +1,84 @@
+{
+  "source_head": "a0ed900c57e7e5a0f5f003d3ab543e543faa1d3e",
+  "source_branch": "feature/lab-unified-task-pipeline-cg04-20261017",
+  "source_changes": [],
+  "build_status": "PASS",
+  "entrypoint": "bash scripts/build_lab.sh",
+  "application_id": "io.jarvis.mobile.lab",
+  "version_code": 7,
+  "version_name": "0.7.0-dev-lab",
+  "build_ref_verified": true,
+  "task_flow_enabled_in_actual_apk": true,
+  "owner_mode": "LOCKED",
+  "protected_bindings_match_apk": true,
+  "signature_v2": "PASS",
+  "signer_certificate_sha256": "50f25d94e40cfb0ff27e8012a50c723ed9f8c01cef7c1287a44cbff51d026610",
+  "previous_lab_sha256": "b9d034fd08edbf54f5037738084c8557d539f940d767270243506ab1e203255c",
+  "previous_version_code": 7,
+  "update_compatibility": "PASS package/certificate/version comparison; device installation NOT RUN",
+  "size_bytes": 53121031,
+  "sha256": "5bec307a807d391c481e357e2ac3607c4d152e6d5ce66b65db9417fa67692da4",
+  "requested_host_suites": {
+    "cognitive_android_volume_jvm": {
+      "reported_assertions_and_checks": 32,
+      "result": "PASS"
+    },
+    "cognitive_fake_world_jvm": {
+      "reported_assertions_and_checks": 69,
+      "result": "PASS"
+    },
+    "cognitive_goal_core_jvm": {
+      "reported_assertions_and_checks": 28,
+      "result": "PASS"
+    },
+    "cognitive_step_handoff_jvm": {
+      "reported_assertions_and_checks": 23,
+      "result": "PASS"
+    },
+    "lab_handsfree_optin_jvm": {
+      "reported_assertions_and_checks": 15,
+      "result": "PASS"
+    },
+    "task_flow_coordinator_jvm": {
+      "reported_assertions_and_checks": 28,
+      "result": "PASS"
+    },
+    "agent_runtime_task_flow_host": {
+      "reported_assertions_and_checks": 28,
+      "result": "PASS"
+    }
+  },
+  "requested_host_assertions_and_checks": 223,
+  "cg03_full_android_execution": "NOT INTEGRATED",
+  "device_runtime": "NOT RUN",
+  "destinations": {
+    "github": {
+      "status": "VERIFIED",
+      "branch": "artifact/lab-cg04-a0ed900",
+      "binary_commit": "0a4772391403e90b0c48a8b17edb21678fea7a61",
+      "path": "downloads/JarvisLab-CG04-owner-a0ed900.apk",
+      "url": "https://github.com/kondralivan02-boop/JarvisMobile/raw/0a4772391403e90b0c48a8b17edb21678fea7a61/downloads/JarvisLab-CG04-owner-a0ed900.apk",
+      "verification": "Independent Git download into fresh bare repository; byte size, SHA-256 and cmp match local APK"
+    },
+    "google_drive": {
+      "status": "BLOCKED",
+      "reason": "No Google Drive upload tool/connector in this session"
+    }
+  },
+  "overall_status": "DELIVERY PARTIAL",
+  "lint_status": "PASS",
+  "lint_errors": 0,
+  "lint_warnings": 33,
+  "gradle_build_result": "BUILD SUCCESSFUL",
+  "gradle_lint_result": "BUILD SUCCESSFUL",
+  "build_entrypoint_exit": 0,
+  "static_validators_pass": 15,
+  "mandatory_host_script_suites_pass": 10,
+  "voice_cancellation_contract_and_jvm": "PASS",
+  "gradle_flag_audit": {
+    "default": false,
+    "debug": false,
+    "release": false,
+    "lab": true
+  }
+}
