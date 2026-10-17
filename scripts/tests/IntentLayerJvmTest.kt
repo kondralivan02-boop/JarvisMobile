@@ -15,6 +15,9 @@ fun main() {
     checkCase(IntentClassifier.classify("Не делай скриншот").prohibitsScreenCapture, "screen negation parsed")
     checkCase(IntentClassifier.classify("Не фотографируй").prohibitsCameraCapture, "camera negation parsed")
     val photo = listOf("Джарвис, сфотографируй меня", "Сделай фото", "Сделай фотографию", "Сфоткай меня", "Take a photo")
+    checkCase(IntentClassifier.classify("открой камеру").kind == IntentKind.OPEN_APP, "reported camera opening phrase")
+    checkCase(IntentClassifier.classify("сделай фото").kind == IntentKind.TAKE_PHOTO, "reported photo phrase")
+    checkCase(IntentClassifier.classify("сфотографируй").kind == IntentKind.TAKE_PHOTO, "standalone Russian photo imperative")
     photo.forEach { checkCase(IntentClassifier.classify(it).kind == IntentKind.TAKE_PHOTO, "photo $it") }
     val screenshots = listOf("Сделай скриншот", "Сделай снимок экрана", "Сфотографируй экран", "Screenshot")
     screenshots.forEach { checkCase(IntentClassifier.classify(it).kind == IntentKind.TAKE_SCREENSHOT, "screen $it") }

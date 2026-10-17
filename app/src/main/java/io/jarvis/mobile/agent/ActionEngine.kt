@@ -364,6 +364,7 @@ class ActionEngine(private val context: Context) {
         label: String,
         query: String
     ): Boolean {
+        if (labSecurityEnabled && CameraAppNamePolicy.matches(label, query)) return true
         if (label.contains(query, ignoreCase = true)) {
             return true
         }

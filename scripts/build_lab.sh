@@ -35,6 +35,7 @@ python3 scripts/test_voice_cancellation.py
 echo "== Lab host Kotlin/JVM regression suites =="
 if command -v kotlinc >/dev/null 2>&1 && command -v java >/dev/null 2>&1; then
     bash scripts/test_intent_layer_jvm.sh
+    python3 scripts/test_camera_app_names.py
     bash scripts/test_task_evidence_ledger.sh
     bash scripts/test_confirmation_ticket_gate.sh
     bash scripts/test_voice_wake_phrase.sh
