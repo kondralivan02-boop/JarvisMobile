@@ -1,0 +1,118 @@
+package io.jarvis.mobile.agent.runtime.cognitive
+
+import android.content.Context
+import android.media.AudioManager
+import android.os.SystemClock
+import io.jarvis.mobile.BuildConfig
+import io.jarvis.mobile.agent.Action
+import io.jarvis.mobile.agent.AgentCommandCancellation
+import io.jarvis.mobile.agent.AndroidOperationAuthority
+
+fun main() {
+    var assertions = 0
+    fun verify(value: Boolean, message: String) { check(value) { message }; assertions++ }
+    val audio = AudioManager(index = 4, maximum = 10)
+    val context = Context(audio)
+    fun epoch() = AgentCommandCancellation.snapshot()
+    fun inspect(target: Int = 80, taskId: Long = 17) =
+        CognitiveAndroidVolumeObservation.inspectReadOnly(context, taskId, epoch(), target)
+
+    verify(!CognitiveAndroidVolumeObservation.LIVE_INTEGRATION_ENABLED, "Native observer must be OFF")
+    verify(CognitiveAndroidVolumeObservation.runtimeEntry() == CognitiveStepHandoff.Verdict.Disabled,
+        "Runtime access must stay disabled")
+    val preview = inspect().getOrThrow()
+    verify(preview.actualIndex == 4 && preview.maximum == 10 && preview.targetIndex == 8,
+        "Native AudioManager readings must drive preview")
+    verify(preview.capturedAtMs == 1000L && preview.captureId > 0, "Native clock and capture ID required")
+    verify(preview.handoff is CognitiveStepHandoff.Verdict.RequiresNativeGate, "Existing typed handoff required")
+    val candidate = preview.handoff as CognitiveStepHandoff.Verdict.RequiresNativeGate
+    verify(candidate.action == Action.SetVolume(80) && candidate.capabilityId == "audio.media.set_volume",
+        "Existing Action.SetVolume only; no second executor")
+    verify(!preview.authorityGranted && !preview.actionExecuted && !preview.effectVerified &&
+        !candidate.authorityGranted && !candidate.deviceEffectVerified,
+        "Neither the preview nor its typed action must be authority")
+    verify(AndroidOperationAuthority.ownerChecks >= 3, "Owner must be checked before/after native sampling and planning")
+    val beforeRead = CognitiveAndroidVolumeObservation.readback(context, preview).getOrThrow()
+    verify(!beforeRead.targetCurrentlyObserved && !beforeRead.actionExecutionProven &&
+        !beforeRead.authorizationGranted, "Unmodified volume cannot claim target")
+    verify(beforeRead.captureId > preview.captureId, "Independent read must be a later capture")
+
+    audio.index = 8 // host simulation of a change OUTSIDE this read-only module
+    SystemClock.clockMs = 1200
+    val after = CognitiveAndroidVolumeObservation.readback(context, preview).getOrThrow()
+    verify(after.targetCurrentlyObserved && after.actualIndex == 8 && after.maximum == 10,
+        "Fresh native readback should see target state")
+    verify(!after.actionExecutionProven && !after.authorizationGranted,
+        "Readback alone cannot claim this module caused the effect")
+    SystemClock.clockMs = 8000
+    verify(CognitiveAndroidVolumeObservation.readback(context, preview).isFailure,
+        "Late matching state must not count as timely readback")
+    SystemClock.clockMs = 1200
+    val already = inspect().getOrThrow()
+    verify(already.handoff == CognitiveStepHandoff.Verdict.UnverifiedAlreadyObserved(already.captureId),
+        "Already-observed target is not Android action success")
+    audio.maximum = 20
+    val resized = CognitiveAndroidVolumeObservation.readback(context, preview).getOrThrow()
+    verify(!resized.targetCurrentlyObserved, "Changed volume range cannot prove original target")
+
+    audio.index = 4; audio.maximum = 10
+    verify(inspect(target = -1).isFailure && inspect(target = 101).isFailure,
+        "Out-of-range volume goals must be rejected")
+    verify(inspect(taskId = 0).isFailure, "Zero task ID is invalid")
+    verify(CognitiveAndroidVolumeObservation.inspectReadOnly(context, 17, epoch() + 1, 50).isFailure,
+        "Future/stale cancellation epoch must be rejected")
+    val savedAppId = BuildConfig.APPLICATION_ID
+    BuildConfig.APPLICATION_ID = "io.jarvis.mobile"
+    verify(inspect().isFailure, "Native observer cannot run outside Lab")
+    BuildConfig.APPLICATION_ID = savedAppId
+
+    AndroidOperationAuthority.authorized = false
+    verify(inspect().isFailure, "Owner denial must block native observation")
+    verify(CognitiveAndroidVolumeObservation.readback(context, preview).isFailure,
+        "Owner denial must also block independent readback")
+    AndroidOperationAuthority.authorized = true
+    val savedPrincipal = AndroidOperationAuthority.principal
+    AndroidOperationAuthority.principal = "another-owner"
+    verify(CognitiveAndroidVolumeObservation.readback(context, preview).isFailure,
+        "Changed owner cannot use the old preview")
+    AndroidOperationAuthority.principal = savedPrincipal
+
+    context.audio = null
+    verify(inspect().isFailure, "Missing AudioManager must fail closed")
+    context.audio = audio
+    audio.maximum = 0
+    verify(inspect().isFailure, "Unavailable volume range must fail closed")
+    audio.maximum = 10
+    audio.reads = 0
+    audio.onRead = { if (it == 2) audio.index += 1 }
+    verify(inspect().isFailure, "Torn sampling must fail closed")
+    audio.onRead = null; audio.index = 4
+
+    // A STOP during the device read rejects the observed result.
+    var once = true
+    audio.onRead = {
+        if (once) { once = false; AgentCommandCancellation.cancel() }
+    }
+    verify(inspect().isFailure, "Cancelled task during AudioManager read must fail")
+    audio.onRead = null
+    verify(CognitiveAndroidVolumeObservation.readback(context, preview).isFailure,
+        "STOP prevents readback from previous task epoch")
+
+    // Authorization revoked on second owner check must fail closed.
+    AndroidOperationAuthority.ownerChecks = 0
+    AndroidOperationAuthority.onCheck = {
+        if (AndroidOperationAuthority.ownerChecks == 2) AndroidOperationAuthority.authorized = false
+    }
+    verify(inspect().isFailure, "Owner revocation after sampling must deny result")
+    AndroidOperationAuthority.onCheck = null
+    AndroidOperationAuthority.authorized = true
+
+    val a = inspect(50).getOrThrow()
+    val b = inspect(70).getOrThrow()
+    verify(b.captureId > a.captureId, "Capture sequence must be monotonic")
+    verify(a.actualIndex == b.actualIndex && a.targetIndex != b.targetIndex,
+        "Different goals can be inspected without changing device volume")
+    verify(audio.index == 4, "Observation code must never mutate device volume")
+    verify(!a.toString().contains(savedPrincipal), "Do not leak owner digest in diagnostic text")
+    println("COGNITIVE CG-03 NATIVE VOLUME HOST: PASS; assertions=$assertions; dispatches=0; android=NOT_RUN")
+}
