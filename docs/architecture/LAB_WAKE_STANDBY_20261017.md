@@ -13,7 +13,7 @@
 
 - A **Lab-only** settings toggle, OFF by default, permits best-effort `START_STICKY` recovery after the user *first* starts the foreground voice mode from the visible activity. Preference alone does not start the microphone. An `armed` bit is stored after a successful explicit foreground start. Null-Intent system restart is rejected unless Lab, opt-in and prior arming all hold.
 - Explicit voice-mode STOP revokes `armed`, stops the foreground service and releases recognition resources. Verbal STOP still cancels a task without closing the user-requested wake listener.
-- Settings changes signal the running service to update its restart mode. Pending `ACTION_SPEAK` or command cancellation no longer accidentally downgrade an opted-in running Lab session to `START_NOT_STICKY`.
+- Settings changes signal the running service to update its restart mode. A cancel delivered to an already-stopped service immediately stops that newly-created service instead of leaving an idle service instance. Pending `ACTION_SPEAK` or active command cancellation no longer accidentally downgrade an opted-in running Lab session to `START_NOT_STICKY`.
 - Lab voice service no longer fetches the OpenAI model catalogue on creation, *before* hearing a command. Text UI/model-selector behavior is outside scope. The existing cloud planning path remains available *after* a confirmed wake + command; local-only setting still blocks cloud voice tasks.
 - Foreground microphone notification, Android 14 permissions, wake parser, owner/confirmation gates, single Android native executor and STOP logic remain. No BOOT_COMPLETED receiver, scheduler, new Accessibility permission, stealth capture, hidden telemetry or alternate OS executor.
 
@@ -25,7 +25,7 @@ python3 scripts/validate_lab_wake_standby.py
 bash scripts/build_lab.sh           # requires configured Android SDK / native assets / owner-bound signing
 ```
 
-Kotlin/JVM lifecycle policy test: 17 assertions. Source contract validator: 19 static checks. Static checks are not Android runtime tests. Build and Samsung Galaxy A52 checks are required separately.
+Kotlin/JVM lifecycle policy test: 17 assertions. Source contract validator: 20 static checks. Static checks are not Android runtime tests. Build and Samsung Galaxy A52 checks are required separately.
 
 ## Limitations, device acceptance
 

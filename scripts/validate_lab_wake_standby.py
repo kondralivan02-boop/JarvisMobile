@@ -21,6 +21,7 @@ checks = {
     "fresh system restart requires existing consent": 'LabWakeStandbyPolicy.allowStart(' in voice,
     "OS restart policy is Lab-specific": 'isLab && recoveryEnabled && armed' in policy,
     "service never sticky when unarmed": 'LabWakeStandbyPolicy.keepStarted(' in voice and 'START_NOT_STICKY' in voice,
+    "cancel sent to a stopped service does not create an idle service": 'ACTION_CANCEL_COMMAND -> {\n                if (!running) {\n                    stopSelf(startId)' in voice,
     "cancellation preserves listening session": 'ACTION_CANCEL_COMMAND -> {' in voice and 'return standbyReturnMode()' in voice,
     "voice STOP clears consent to recovery": 'ACTION_STOP -> {' in voice and 'standbyPrefs.edit().putBoolean("armed", false).commit()' in voice,
     "user may change recovery policy without starting microphone": 'VoiceForegroundService.serviceRunning' in ui and 'ACTION_STANDBY_CHANGED' in ui,

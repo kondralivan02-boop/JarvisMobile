@@ -226,6 +226,12 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 return standbyReturnMode()
             }
             ACTION_CANCEL_COMMAND -> {
+                // A stale cancellation intent must not create a zombie Service
+                // instance after the original foreground session ended.
+                if (!running) {
+                    stopSelf(startId)
+                    return START_NOT_STICKY
+                }
                 cancelCurrentCommand()
                 return standbyReturnMode()
             }
