@@ -1150,7 +1150,8 @@ class MainActivity : Activity() {
         if (active) voiceModeStartRequested = false
         if (voiceModeStopPending) {
             voiceModeButton?.text = "Останавливаю…"
-            voiceStatus?.text = "Остановка голосового режима запрошена"
+            voiceStatus?.text = if (microphoneMuted())
+                "Отключаю микрофон…" else "Остановка голосового режима запрошена"
             return
         }
         voiceModeButton?.text =
