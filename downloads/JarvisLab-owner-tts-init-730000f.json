@@ -1,0 +1,67 @@
+{
+  "source_head": "730000f0aad85d3c5062e679a04251d41528e645",
+  "source_branch": "fix/lab-tts-init-failure-recovery-20261017",
+  "source_changes": [],
+  "build_status": "PASS",
+  "entrypoint": "bash scripts/build_lab.sh",
+  "application_id": "io.jarvis.mobile.lab",
+  "version_code": 7,
+  "version_name": "0.7.0-dev-lab",
+  "build_ref_verified": true,
+  "task_flow_enabled_in_actual_apk": true,
+  "recovery_gate_verified_in_actual_dex": true,
+  "tts_init_failure_flag_verified_in_actual_dex": true,
+  "owner_mode": "LOCKED",
+  "protected_bindings_match_apk": true,
+  "signature_v2": "PASS",
+  "signer_certificate_sha256": "50f25d94e40cfb0ff27e8012a50c723ed9f8c01cef7c1287a44cbff51d026610",
+  "previous_lab_sha256": "2584c4b74237c48635ad773fa5f42dd27b0e05844ef70da6faabafd5bcb88e26",
+  "previous_version_code": 7,
+  "update_compatibility": "PASS package/certificate/version comparison; device installation NOT RUN",
+  "size_bytes": 53121031,
+  "sha256": "cb6032c7c4f7bb4c63309b9e24e78bfcfcc30485857e7701b3cc6b8efc92e852",
+  "addressed_checks": {
+    "tts_init_source_extracted_host": "PASS; assertions=11; Android dependencies stubbed",
+    "baseline_cb2dc45_host": "EXPECTED FAIL: undrainable reply after failed init",
+    "speech_turn_recovery_jvm": "PASS; assertions=16",
+    "voice_lifecycle_validator": "PASS",
+    "voice_task_trace_jvm": "PASS",
+    "voice_cancellation": "PASS; cancellation scenarios=5; stop=9; normal=5",
+    "hearing_engine_jvm": "PASS; fake source/backend scenarios=12"
+  },
+  "known_baseline_static_failures": {
+    "validate_ui_contract.py": "FAIL; stale dictation/status and start timeout source patterns",
+    "validate_agent_truthfulness.py": "FAIL; references replaced plannedReply.ifBlank pattern"
+  },
+  "baseline_failures_unchanged_inputs_verified_against": "cb2dc45a21764f2c51b6cf6f42229ba51e3b4b43",
+  "device_runtime": "NOT RUN",
+  "destinations": {
+    "github": {
+      "status": "VERIFIED",
+      "branch": "artifact/lab-tts-init-730000f",
+      "binary_commit": "62e924cfcf78917ff4fc8f65be1eb940bce8d941",
+      "path": "downloads/JarvisLab-owner-tts-init-730000f.apk",
+      "url": "https://github.com/kondralivan02-boop/JarvisMobile/raw/62e924cfcf78917ff4fc8f65be1eb940bce8d941/downloads/JarvisLab-owner-tts-init-730000f.apk",
+      "verification": "Independent Git download into fresh bare repository; byte size, SHA-256 and cmp match local APK"
+    },
+    "google_drive": {
+      "status": "BLOCKED",
+      "reason": "No Google Drive upload tool/connector in this session"
+    }
+  },
+  "overall_status": "PARTIAL: known baseline validators; Drive blocked",
+  "lint_status": "PASS",
+  "lint_errors": 0,
+  "lint_warnings": 33,
+  "gradle_build_result": "BUILD SUCCESSFUL",
+  "gradle_lint_result": "BUILD SUCCESSFUL",
+  "build_entrypoint_exit": 0,
+  "mandatory_static_validators_pass": 15,
+  "mandatory_host_script_suites_pass": 10,
+  "gradle_flag_audit": {
+    "default": false,
+    "debug": false,
+    "release": false,
+    "lab": true
+  }
+}
