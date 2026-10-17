@@ -12,6 +12,7 @@ import io.jarvis.mobile.accessibility.JarvisAccessibilityService
 import io.jarvis.mobile.agent.AgentExecutionGate
 import io.jarvis.mobile.agent.intent.IntentClassifier
 import io.jarvis.mobile.agent.intent.IntentKind
+import io.jarvis.mobile.hearing.CaptureHealthTrace
 import io.jarvis.mobile.notifications.JarvisNotificationListenerService
 import io.jarvis.mobile.openai.OpenAiAuthManager
 import io.jarvis.mobile.security.OwnerGate
@@ -48,6 +49,14 @@ class RuntimeDiagnostics(private val context: Context) {
             " load_ms="+hearing.getLong("last_load_ms",0)+" decode_ms="+hearing.getLong("last_decode_ms",0)+
             " java_heap_bytes="+hearing.getLong("java_heap_bytes",0)+" native_heap_bytes="+hearing.getLong("native_heap_bytes",0)+
             "; Lab backend=Silero v5.1 / Vosk Zipformer small INT8 ru; PCM memory-only; training_export=DISABLED; false-wake rate requires labelled device trials")
+        if (BuildConfig.APPLICATION_ID.endsWith(".lab")) {
+            val capture = CaptureHealthTrace.snapshot()
+            results += Result(
+                if (capture.sessions > 0) Status.PASS else Status.NOT_CONFIGURED,
+                "PCM capture diagnostics (telemetry only)",
+                "pid=" + android.os.Process.myPid() + " " + CaptureHealthTrace.diagnostic(capture)
+            )
+        }
         val speechAvailable = SpeechRecognizer.isRecognitionAvailable(context)
 
         // Passive Android-runtime smoke test: JVM regex compatibility alone cannot
@@ -231,6 +240,12 @@ class RuntimeDiagnostics(private val context: Context) {
         appendLine()
         appendLine("[VOICE EVENT TIMELINE]")
         appendLine(VoiceTaskTrace.detailedDiagnostic())
+        if (BuildConfig.APPLICATION_ID.endsWith(".lab")) {
+            appendLine()
+            appendLine("[LIVE PCM CAPTURE / PROCESS-LOCAL]")
+            appendLine(CaptureHealthTrace.diagnostic())
+            appendLine("NOTE: isClientSilenced=true is OS-reported capture suppression; zero PCM alone is not proof.")
+        }
         appendLine()
         appendLine("[TASK EVIDENCE TIMELINE]")
         appendLine(TaskEvidenceLedger.detailedDiagnostic())

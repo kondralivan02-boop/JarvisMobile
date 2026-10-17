@@ -166,8 +166,10 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             if (running && !shuttingDown && hearingEpoch == epoch) {
                 VoiceStartupTrace.mark(VoiceStartupTrace.Stage.FIRST_PCM)
                 mainHandler.post {
-                    if (running && !shuttingDown && hearingEpoch == epoch)
+                    if (running && !shuttingDown && hearingEpoch == epoch) {
                         io.jarvis.mobile.ui.RuntimePresentation.listening()
+                        updateNotification("Слушаю «" + wakeLabel() + "»")
+                    }
                 }
             }
         })
@@ -1088,11 +1090,15 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         // Do not let Jarvis feed its own TTS reply back into SpeechRecognizer.
         // Processing may still keep the recognizer active so an explicit stop
         // command can interrupt a long-running agent task.
-        if (
-            !running ||
-            recognitionActive ||
-            activeUtteranceId != null
-        ) {
+        if (!running || shuttingDown) return
+        if (recognitionActive) {
+            if (io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab"))
+                VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.LISTEN_DEFERRED, code = 1)
+            return
+        }
+        if (activeUtteranceId != null) {
+            if (io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab"))
+                VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.LISTEN_DEFERRED, code = 2)
             return
         }
         if (io.jarvis.mobile.hearing.PcmCapture.anyBusy() || hearingCapture.isBusy()) {
@@ -1210,7 +1216,14 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         if (!running) return
         // TTS and recognition must not overlap. The matching TTS callback
         // schedules the next recognition attempt after speech has finished.
-        if (activeUtteranceId != null || pendingSpeech != null) return
+        if (activeUtteranceId != null || pendingSpeech != null) {
+            if (io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab"))
+                VoiceTaskTrace.note(
+                    0L, VoiceTaskTrace.Event.LISTEN_DEFERRED,
+                    code = if (activeUtteranceId != null) 3 else 4
+                )
+            return
+        }
         val cooldownRemaining =
             (recognitionCooldownUntilMs - SystemClock.elapsedRealtime())
                 .coerceAtLeast(0L)
