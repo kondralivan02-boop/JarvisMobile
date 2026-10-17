@@ -25,15 +25,28 @@
 | `validate_ui_contract.py` | TEST REPORTED: FAIL, проблема присутствовала в базовом коде | Диагностический handoff |
 | `validate_agent_truthfulness.py` | TEST REPORTED: FAIL, проблема присутствовала в базовом коде | Диагностический handoff |
 | `validate_build_doctor.py` | BLOCKED: отсутствовал Bash | Диагностический handoff |
-| Kotlin/JVM | НЕ ПРОВЕРЕНО | Нет результата компиляции в данном handoff |
-| Android Gradle / APK | НЕ СОБРАНО | В прежнем окружении JRE 8, отсутствовал настроенный JDK 17+ и Android SDK |
+| Host/JVM TTS init regression | BUILD-HANDOFF REPORTED: 11 PASS на методах с Android-заглушками; baseline reproduces FAIL | [Опубликованный артефакт-манифест](https://github.com/kondralivan02-boop/JarvisMobile/blob/artifact/lab-tts-init-730000f/downloads/JarvisLab-owner-tts-init-730000f.json) |
+| SpeechTurnRecoveryGate | BUILD-HANDOFF REPORTED: 16 PASS | Тот же манифест |
+| Android assembleLab | BUILD-HANDOFF REPORTED: BUILD SUCCESSFUL; APK существует в приватном GitHub | Тот же манифест + объект дерева GitHub |
+| Android lintLab | BUILD-HANDOFF REPORTED: 0 ошибок, 33 предупреждения | Тот же манифест |
 | Samsung Galaxy A52 | НЕ ПРОВЕРЕНО | Нет теста нового APK на устройстве |
 
 Нельзя трактовать успешный исходный контракт как доказательство работы Android SpeechRecognizer, отсутствия гонок callback или корректности поведения на Samsung. Также не доказано, что изменения исправляют все причины ошибок распознавания.
 
+## Обновление доказательств: опубликованный Lab APK (2026-10-17)
+
+В отдельной ветке `artifact/lab-tts-init-730000f` опубликованы:
+- [Манифест сборки](https://github.com/kondralivan02-boop/JarvisMobile/blob/artifact/lab-tts-init-730000f/downloads/JarvisLab-owner-tts-init-730000f.json), содержащий результаты сборки и тестов **из отчёта исполнителя**, а не повторных запусков в этой документационной работе.
+- `downloads/JarvisLab-owner-tts-init-730000f.apk`, размер **53 121 031 байт**, SHA-256 **cb6032c7c4f7bb4c63309b9e24e78bfcfcc30485857e7701b3cc6b8efc92e852** согласно опубликованным манифесту и `.sha256`.
+- GitHub подтвердил наличие файла и размер в Git tree. Его **байты и SHA-256 не пересчитывались в этой сессии**; манифест сообщает об обратном скачивании и совпадении байтов в окружении сборки.
+- Пакет `io.jarvis.mobile.lab`, версия `0.7.0-dev-lab` / versionCode 7, заявленная v2 подпись PASS и LOCKED OwnerGate.
+- 15 обязательных статических валидаторов и штатные JVM-наборы: PASS по манифесту; два известных валидатора `validate_ui_contract.py` и `validate_agent_truthfulness.py` остаются FAIL. Общий результат не является полным PASS.
+
+**DEVICE TEST NOT RUN:** наличие APK не означает, что исправление уже подтвердилось на Samsung Galaxy A52. Этот результат нельзя автоматически переносить на другие телефоны или платформы.
+
 ## Дальнейший эксперимент
 
-В подготовленном Android-окружении собрать текущую ветку с исправлением; записать commit SHA, имя APK, SHA-256 и результат сборки. Затем на Samsung A52 проверить последовательность: отказ инициализации TTS, последующий ответ, повторное распознавание, несколько циклов запуска/остановки и STOP. Записать фактическое наблюдение, не собирая личную речь и секреты. Только после этого повысить статус до DEVICE VERIFIED.
+APK уже создан по опубликованному build-mанифесту. Следующий шаг: на Samsung A52 проверить последовательность: отказ инициализации TTS, последующий ответ, повторное распознавание, несколько циклов запуска/остановки и STOP. Записать фактическое наблюдение, не собирая личную речь и секреты. Только после этого повысить статус до DEVICE VERIFIED.
 
 ## Инженерный вывод
 
