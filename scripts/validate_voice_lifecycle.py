@@ -223,12 +223,31 @@ require(
     and 'System.currentTimeMillis()' not in service,
     'All wake follow-up deadline reads and writes must use monotonic elapsedRealtime',
 )
+# A single guarded helper now handles normal TTS completion, interruption
+# and an idle-TTS recovery. Every callback must use that same owner/epoch-safe
+# rearm; the window must still be refreshed before the next listen request.
+speech_end = service[service.find('private fun finishActiveReply('):service.find('private var usingOnDeviceRecognizer')]
+speech_callbacks = service[service.find('setOnUtteranceProgressListener('):service.find('override fun onStartCommand(')]
 require(
-    'override fun onDone(utteranceId: String?)' in service
-    and 'if (awaitingCommand) {' in service[service.find('override fun onDone(utteranceId: String?)'):service.find('override fun onStartCommand(')]
-    and 'commandDeadlineMs = SystemClock.elapsedRealtime() + COMMAND_WINDOW_MS' in
-        service[service.find('override fun onDone(utteranceId: String?)'):service.find('override fun onStartCommand(')],
-    'TTS completion must refresh the wake follow-up timeout before listening resumes',
+    'private fun finishActiveReply(' in service
+    and 'SpeechTurnRecoveryGate.matchesActiveReply' in speech_end
+    and 'if (awaitingCommand) {' in speech_end
+    and 'commandDeadlineMs = SystemClock.elapsedRealtime() + COMMAND_WINDOW_MS' in speech_end
+    and 'scheduleListen(rearmDelayMs)' in speech_end
+    and 'override fun onDone(utteranceId: String?)' in speech_callbacks
+    and 'finishActiveReply(utteranceId, 500L)' in speech_callbacks
+    and 'override fun onStop(utteranceId: String?, interrupted: Boolean)' in speech_callbacks
+    and 'VoiceTaskTrace.Event.TTS_STOPPED_REARMED' in speech_callbacks,
+    'TTS completion and interruption must rearm via the same guarded monotonic wake window',
+)
+require(
+    'mainHandler.postDelayed(speechWatchdog, 5_000L)' in service
+    and 'runCatching { tts.isSpeaking }.getOrDefault(true)' in service
+    and 'VoiceTaskTrace.Event.TTS_WATCHDOG_REARMED' in service
+    and 'SpeechTurnRecoveryGate.idleTerminalDetected' in service
+    and 'mainHandler.removeCallbacks(speechWatchdog)' in voice_stop
+    and 'mainHandler.removeCallbacks(speechWatchdog)' in cancel,
+    'Lost-TTS callback recovery must be bounded and suppressed after STOP',
 )
 
 # A confirmed action can throw outside a Result<>: the worker must catch

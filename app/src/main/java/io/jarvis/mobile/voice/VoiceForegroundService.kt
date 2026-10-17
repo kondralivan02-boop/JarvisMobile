@@ -84,6 +84,49 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     private var pendingSpeech: String? = null
     @Volatile
     private var activeUtteranceId: String? = null
+    private var speechIdleChecks = 0
+
+    /**
+     * Only monitors a TTS reply inside an ALREADY running foreground service.
+     * Two non-speaking probes, beginning 5 seconds after an accepted reply,
+     * prevent a lost TTS callback from leaving the wake loop permanently blocked.
+     * Never starts a service, replays a task, or overrides an explicit STOP.
+     */
+    private val speechWatchdog = object : Runnable {
+        override fun run() {
+            val id = activeUtteranceId
+            if (!SpeechTurnRecoveryGate.matchesActiveReply(running, shuttingDown, id, id)) return
+            val stillSpeaking = runCatching { tts.isSpeaking }.getOrDefault(true)
+            speechIdleChecks = SpeechTurnRecoveryGate.nextIdleChecks(speechIdleChecks, stillSpeaking)
+            if (SpeechTurnRecoveryGate.idleTerminalDetected(speechIdleChecks)) {
+                finishActiveReply(id, 600L, VoiceTaskTrace.Event.TTS_WATCHDOG_REARMED)
+                // A delayed TTS callback is now stale and must not rearm twice.
+                runCatching { tts.stop() }
+            } else {
+                mainHandler.postDelayed(this, 2_000L)
+            }
+        }
+    }
+
+    private fun finishActiveReply(
+        utteranceId: String?,
+        rearmDelayMs: Long,
+        traceEvent: VoiceTaskTrace.Event? = null
+    ) {
+        if (!SpeechTurnRecoveryGate.matchesActiveReply(
+                running, shuttingDown, activeUtteranceId, utteranceId
+            )) return
+        activeUtteranceId = null
+        speechIdleChecks = 0
+        mainHandler.removeCallbacks(speechWatchdog)
+        io.jarvis.mobile.ui.RuntimePresentation.tts(false)
+        if (awaitingCommand) {
+            commandDeadlineMs = SystemClock.elapsedRealtime() + COMMAND_WINDOW_MS
+        }
+        if (traceEvent != null) VoiceTaskTrace.note(0L, traceEvent)
+        scheduleListen(rearmDelayMs)
+    }
+
     private var usingOnDeviceRecognizer = false
     @Volatile private var activeHearingUiEpoch = 0L
     private val hearingCapture = io.jarvis.mobile.hearing.HearingEngine(
@@ -157,34 +200,23 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         tts = TextToSpeech(this, this).apply {
             setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) { mainHandler.post {
-                    if (running && !shuttingDown && utteranceId != null && utteranceId == activeUtteranceId) io.jarvis.mobile.ui.RuntimePresentation.tts(true)
+                    if (running && !shuttingDown && utteranceId != null && utteranceId == activeUtteranceId) {
+                        speechIdleChecks = 0
+                        io.jarvis.mobile.ui.RuntimePresentation.tts(true)
+                    }
                 } }
                 override fun onStop(utteranceId: String?, interrupted: Boolean) { mainHandler.post {
-                    if (utteranceId != null && utteranceId == activeUtteranceId) io.jarvis.mobile.ui.RuntimePresentation.tts(false)
+                    // Interruption can occur when Android backgrounds the UI.
+                    // Previously this only cleared presentation and left
+                    // activeUtteranceId blocking recognition indefinitely.
+                    finishActiveReply(utteranceId, 500L, VoiceTaskTrace.Event.TTS_STOPPED_REARMED)
                 } }
-                override fun onError(utteranceId: String?) {
-                    mainHandler.post {
-                        if (running && utteranceId != null && utteranceId == activeUtteranceId) {
-                            io.jarvis.mobile.ui.RuntimePresentation.tts(false)
-                            activeUtteranceId = null
-                            scheduleListen(700L)
-                        }
-                    }
-                }
-                override fun onDone(utteranceId: String?) {
-                    mainHandler.post {
-                        if (running && utteranceId != null && utteranceId == activeUtteranceId) {
-                            activeUtteranceId = null
-                            io.jarvis.mobile.ui.RuntimePresentation.tts(false)
-                            // The follow-up window starts after "Слушаю" finishes:
-                            // recognition is deliberately stopped during TTS.
-                            if (awaitingCommand) {
-                                commandDeadlineMs = SystemClock.elapsedRealtime() + COMMAND_WINDOW_MS
-                            }
-                            scheduleListen(500L)
-                        }
-                    }
-                }
+                override fun onError(utteranceId: String?) { mainHandler.post {
+                    finishActiveReply(utteranceId, 700L)
+                } }
+                override fun onDone(utteranceId: String?) { mainHandler.post {
+                    finishActiveReply(utteranceId, 500L)
+                } }
             })
         }
 
@@ -225,6 +257,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 hearingEpoch += 1
                 hearingDeferredSpeech = null
                 shuttingDown = true
+                mainHandler.removeCallbacks(speechWatchdog)
+                speechIdleChecks = 0
                 cancelTrackedTasks()
                 AgentCommandCancellation.cancel()
                 commandGeneration.incrementAndGet()
@@ -297,6 +331,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         pendingSpeech = null
         activeUtteranceId = null
         speechGeneration.incrementAndGet()
+        speechIdleChecks = 0
         mainHandler.removeCallbacksAndMessages(null)
         if (::recognizer.isInitialized) {
             runCatching { recognizer.cancel() }
@@ -731,6 +766,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         commandDeadlineMs = 0L
         pendingSpeech = null
         activeUtteranceId = null
+        speechIdleChecks = 0
+        mainHandler.removeCallbacks(speechWatchdog)
         mainHandler.post {
             if (!running) return@post
             io.jarvis.mobile.ui.RuntimePresentation.tts(false)
@@ -1225,6 +1262,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 speechGeneration.incrementAndGet()
         io.jarvis.mobile.ui.RuntimePresentation.tts(false)
         activeUtteranceId = utteranceId
+        speechIdleChecks = 0
+        mainHandler.removeCallbacks(speechWatchdog)
         val result = tts.speak(
             clean,
             TextToSpeech.QUEUE_FLUSH,
@@ -1232,9 +1271,11 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             utteranceId
         )
         if (result == TextToSpeech.ERROR) {
-            io.jarvis.mobile.ui.RuntimePresentation.tts(false)
-            activeUtteranceId = null
-            scheduleListen(700L)
+            finishActiveReply(utteranceId, 700L)
+        } else {
+            // An accepted speak call is not proof that Android will deliver
+            // its completion callback. The watchdog checks actual TTS state.
+            mainHandler.postDelayed(speechWatchdog, 5_000L)
         }
     }
 
