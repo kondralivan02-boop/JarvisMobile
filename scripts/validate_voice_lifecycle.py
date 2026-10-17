@@ -112,6 +112,24 @@ require("activeUtteranceId" in service
         and "Озвучивание недоступно; продолжаю слушать" in service,
         "TTS failure and stale callbacks must not stop or corrupt the listen loop")
 listen_now = service[service.find('private fun listenNow()'):service.find('private fun stopListening()')]
+# A failed TTS initialization has no later success callback to drain pendingSpeech.
+# Queueing another reply in that state would permanently block scheduleListen.
+tts_init = method(service, 'onInit')
+speak = service[service.find('private fun speak(text: String)'):service.find('private fun startAsForeground(')]
+unready = speak[speak.find('if (!ttsReady) {'):speak.find('val utteranceId =')]
+require(
+    'private var ttsInitializationFailed = false' in service
+    and 'ttsInitializationFailed = status != TextToSpeech.SUCCESS' in tts_init
+    and tts_init.find('if (shuttingDown) return') < tts_init.find('ttsInitializationFailed ='),
+    'Remember terminal TTS init failure without reviving a stopped service',
+)
+require(
+    'if (ttsInitializationFailed) {' in unready
+    and 'scheduleListen(500L)' in unready
+    and 'else {' in unready
+    and unready.find('scheduleListen(500L)') < unready.find('pendingSpeech = clean'),
+    'After failed TTS init, resume hearing instead of queueing an undrainable reply',
+)
 require('activeUtteranceId != null' in listen_now,
         'SpeechRecognizer must not restart while Jarvis TTS is still speaking')
 # Regression contract: Android SpeechRecognizer rate limiting must remain

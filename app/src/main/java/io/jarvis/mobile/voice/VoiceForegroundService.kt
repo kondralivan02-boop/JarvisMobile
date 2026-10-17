@@ -81,6 +81,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     private var running = false
     @Volatile private var shuttingDown = false
     private var ttsReady = false
+    private var ttsInitializationFailed = false
     private var pendingSpeech: String? = null
     @Volatile
     private var activeUtteranceId: String? = null
@@ -346,6 +347,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     override fun onInit(status: Int) {
         // TTS initialization may finish after STOP/onDestroy; do not revive it.
         if (shuttingDown) return
+        ttsInitializationFailed = status != TextToSpeech.SUCCESS
         if (status == TextToSpeech.SUCCESS) {
             ttsReady = true
             tts.language = Locale("ru", "RU")
@@ -1253,7 +1255,12 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         updateNotification(clean.take(80))
 
         if (!ttsReady) {
-            pendingSpeech = clean
+            if (ttsInitializationFailed) {
+                // Initialization already ended: no callback can drain a queued reply.
+                scheduleListen(500L)
+            } else {
+                pendingSpeech = clean
+            }
             return
         }
 
