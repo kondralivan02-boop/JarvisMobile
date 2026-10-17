@@ -11,3 +11,10 @@ kotlinc \
   "$repo_root/lab-research/shadow-intent/tests/ShadowIntentEvaluatorTest.kt" \
   -include-runtime -d "$tmp/shadow-intent.jar"
 java -jar "$tmp/shadow-intent.jar"
+# Labelled synthetic corpus only; no device transcripts, model predictions or user data.
+kotlinc \
+  "$repo_root/app/src/main/java/io/jarvis/mobile/agent/intent/CommandIntent.kt" \
+  "$repo_root/lab-research/shadow-intent/src/ShadowIntentEvaluator.kt" \
+  "$repo_root/lab-research/shadow-intent/tests/SyntheticIntentCorpusTest.kt" \
+  -include-runtime -d "$tmp/shadow-corpus.jar"
+java -jar "$tmp/shadow-corpus.jar"
