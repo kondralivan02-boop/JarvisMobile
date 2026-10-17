@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+"""Host JVM tests of real pure policy sources plus basic Android integration contracts."""
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+root = Path(__file__).resolve().parents[1]
+main = (root / "app/src/main/java/io/jarvis/mobile/MainActivity.kt").read_text(encoding="utf-8")
+service = (root / "app/src/main/java/io/jarvis/mobile/voice/VoiceForegroundService.kt").read_text(encoding="utf-8")
+controller = (root / "app/src/main/java/io/jarvis/mobile/voice/VoiceController.kt").read_text(encoding="utf-8")
+diag = (root / "app/src/main/java/io/jarvis/mobile/diagnostics/RuntimeDiagnostics.kt").read_text(encoding="utf-8")
+status = (root / "app/src/main/java/io/jarvis/mobile/accessibility/JarvisAccessibilityStatus.kt").read_text(encoding="utf-8")
+checks = {
+    "visible explicit microphone switch": 'button("МИКРОФОН ВЫКЛ")' in main,
+    "synchronous persisted lock": '.putBoolean(LabMicrophonePrivacyGate.MUTED_KEY, disable).commit()' in main,
+    "mute calls foreground stop": 'stopCurrentCommand()' in main[main.index("private fun toggleMicrophonePrivacy()"):main.index("private fun toggleVoiceMode()")],
+    "voice foreground start guard": 'ACTION_START -> {\n                if (microphoneMuted())' in service,
+    "voice listening guard": 'private fun listenNow() {\n        if (microphoneMuted())' in service,
+    "voice retry guard": 'if (!running || microphoneMuted()) return' in service,
+    "one-shot listener guard": 'if (microphoneMuted() || recognitionActive || destroyed) return' in controller,
+    "saved opt-in cannot override mute": '|| microphoneMuted()) return' in main,
+    "status distinguishes connection and Android enabled": "ENABLED_NOT_CONNECTED" in diag and "DISABLED" in diag,
+    "user must visit Android settings": "Settings.ACTION_ACCESSIBILITY_SETTINGS" in main,
+    "read-only accessibility state": "getEnabledAccessibilityServiceList" in status,
+    "no hidden system permission writes": "Settings.Secure.putString" not in status and "WRITE_SECURE_SETTINGS" not in status,
+}
+for label, passed in checks.items():
+    assert passed, label
+print(f"LAB PRIVACY AND ACCESSIBILITY SOURCE CONTRACTS: {len(checks)}/{len(checks)} PASS")
+compiler = shutil.which("kotlinc")
+runtime = shutil.which("java")
+if not compiler or not runtime:
+    raise SystemExit("BLOCKED: kotlinc/java required for mandatory host policy tests")
+with tempfile.TemporaryDirectory(prefix="jarvis-lab-privacy-") as tmp:
+    suite = [
+        ("voice/LabMicrophonePrivacyGate.kt", "tests/kotlin/LabMicrophonePrivacyGateTest.kt"),
+        ("accessibility/AccessibilityConnectionPolicy.kt", "tests/kotlin/AccessibilityConnectionPolicyTest.kt"),
+    ]
+    for component, test in suite:
+        source = root / "app/src/main/java/io/jarvis/mobile" / component
+        jar = Path(tmp) / (source.stem + ".jar")
+        subprocess.run([compiler, str(source), str(root / test), "-include-runtime", "-d", str(jar)], check=True)
+        subprocess.run([runtime, "-jar", str(jar)], check=True)

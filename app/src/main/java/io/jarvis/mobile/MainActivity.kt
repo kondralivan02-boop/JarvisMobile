@@ -48,6 +48,8 @@ import io.jarvis.mobile.voice.VoiceController
 import io.jarvis.mobile.voice.VoiceForegroundService
 import io.jarvis.mobile.voice.LabHandsFreeStartPolicy
 import io.jarvis.mobile.voice.LabMicrophonePrivacyGate
+import io.jarvis.mobile.accessibility.AccessibilityConnectionPolicy
+import io.jarvis.mobile.accessibility.JarvisAccessibilityStatus
 import io.jarvis.mobile.voice.VoiceStartupTrace
 import io.jarvis.mobile.voice.VoiceWakeNameStore
 import io.jarvis.mobile.voice.VoiceStopPhrases
@@ -106,6 +108,8 @@ class MainActivity : Activity() {
     private var voiceStatus: TextView? = null
     private var voiceModeButton: Button? = null
     private var microphonePrivacyButton: Button? = null
+    private var accessibilityStatus: TextView? = null
+    private var accessibilitySetupButton: Button? = null
     private var handsFreeSwitch: android.widget.Switch? = null
     private var resumedForHandsFree = false
     private var voiceModeStartRequested = false
@@ -274,6 +278,19 @@ class MainActivity : Activity() {
             toggle.contentDescription = "Аварийное отключение микрофона Jarvis"
             root.addView(toggle)
             updateMicrophonePrivacyUi()
+        }
+
+        if (BuildConfig.APPLICATION_ID.endsWith(".lab")) {
+            accessibilityStatus = TextView(this).apply {
+                setTextColor(Color.rgb(203, 215, 221))
+                textSize = 13f
+                setPadding(0, dp(6), 0, dp(2))
+            }.also { root.addView(it) }
+            accessibilitySetupButton = button("Настроить управление экраном") {
+                // Android must require explicit user consent; never toggle accessibility here.
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }.also { root.addView(it) }
+            refreshAccessibilityStatus()
         }
 
         val settingsPanel = LinearLayout(this).apply {
@@ -954,6 +971,23 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun refreshAccessibilityStatus() {
+        if (!BuildConfig.APPLICATION_ID.endsWith(".lab")) return
+        val state = JarvisAccessibilityStatus.snapshot(this)
+        accessibilityStatus?.text = when (state) {
+            AccessibilityConnectionPolicy.State.CONNECTED ->
+                "Управление экраном: подключено"
+            AccessibilityConnectionPolicy.State.ENABLED_NOT_CONNECTED ->
+                "Управление экраном включено в Android, но служба ещё не подключилась"
+            AccessibilityConnectionPolicy.State.DISABLED ->
+                "Управление экраном отключено. Включи Jarvis Lab control в настройках Android"
+            AccessibilityConnectionPolicy.State.UNKNOWN ->
+                "Статус управления экраном неизвестен. Проверь системные настройки"
+        }
+        accessibilitySetupButton?.visibility =
+            if (state == AccessibilityConnectionPolicy.State.CONNECTED) View.GONE else View.VISIBLE
+    }
+
     private fun microphoneMuted(): Boolean =
         BuildConfig.APPLICATION_ID.endsWith(".lab") &&
             !LabMicrophonePrivacyGate.mayCapture(
@@ -1101,6 +1135,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         resumedForHandsFree = true
+        refreshAccessibilityStatus()
         updateMicrophonePrivacyUi()
         maybePrewarmLocalHearing()
         presentationHandler.removeCallbacks(renderPresentation)

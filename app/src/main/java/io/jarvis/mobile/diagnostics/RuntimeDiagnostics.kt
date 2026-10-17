@@ -9,6 +9,8 @@ import android.os.Debug
 import android.speech.SpeechRecognizer
 import io.jarvis.mobile.BuildConfig
 import io.jarvis.mobile.accessibility.JarvisAccessibilityService
+import io.jarvis.mobile.accessibility.JarvisAccessibilityStatus
+import io.jarvis.mobile.accessibility.AccessibilityConnectionPolicy
 import io.jarvis.mobile.agent.AgentExecutionGate
 import io.jarvis.mobile.agent.intent.IntentClassifier
 import io.jarvis.mobile.agent.intent.IntentKind
@@ -71,7 +73,17 @@ class RuntimeDiagnostics(private val context: Context) {
 
         results += permissionResult("RECORD_AUDIO", Manifest.permission.RECORD_AUDIO)
         results += Result(if (speechAvailable) Status.PASS else Status.FAIL, "SpeechRecognizer", if (speechAvailable) "available" else "unavailable")
-        results += Result(if (JarvisAccessibilityService.instance != null) Status.PASS else Status.NOT_CONFIGURED, "JarvisAccessibilityService", if (JarvisAccessibilityService.instance != null) "connected" else "not connected/enabled")
+        val accessibility = JarvisAccessibilityStatus.snapshot(context)
+        results += Result(
+            if (accessibility == AccessibilityConnectionPolicy.State.CONNECTED) Status.PASS else Status.NOT_CONFIGURED,
+            "JarvisAccessibilityService",
+            when (accessibility) {
+                AccessibilityConnectionPolicy.State.CONNECTED -> "connected"
+                AccessibilityConnectionPolicy.State.ENABLED_NOT_CONNECTED -> "enabled in Android; not connected to this process"
+                AccessibilityConnectionPolicy.State.DISABLED -> "disabled in Android settings; manual consent required"
+                AccessibilityConnectionPolicy.State.UNKNOWN -> "connection unavailable; Android enabled state unknown"
+            }
+        )
         results += Result(if (JarvisNotificationListenerService.instance != null) Status.PASS else Status.NOT_CONFIGURED, "JarvisNotificationListenerService", if (JarvisNotificationListenerService.instance != null) "connected" else "not connected/enabled")
         results += Result(if (ScreenCaptureService.instance != null) Status.PASS else Status.BLOCKED, "ScreenCaptureService", if (ScreenCaptureService.instance != null) "active" else "requires current MediaProjection user consent")
         val sessionExpired = session != null && session.expiresAtEpochSeconds <= System.currentTimeMillis() / 1000L
