@@ -22,7 +22,8 @@ object AgentRuntime {
     private val state = AtomicReference(AgentState())
 
     /** Existing Android routes only. Experimental CG-03 capabilities remain OFF. */
-    private fun stagedInLab() = io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab")
+    private fun stagedInLab() = io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab") &&
+        io.jarvis.mobile.BuildConfig.TASK_FLOW_ENABLED
 
     private fun stageEvidence(evidence: io.jarvis.mobile.diagnostics.VoiceTaskTrace.Evidence): TaskFlowCoordinator.Evidence =
         when (evidence) {

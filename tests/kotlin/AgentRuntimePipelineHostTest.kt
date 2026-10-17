@@ -77,5 +77,14 @@ fun main() {
     val stable = AgentRuntime.executeLocal(engine, store(), "фонарик", match, true) {true}
     checkIt(stable.result.isSuccess && engine.localCalls == stableCount + 1, "Stable route remains unchanged")
     checkIt(AgentRuntime.snapshot().sequence > 0, "Existing AgentState sequence retained")
+    // Feature flag defaults OFF in production Gradle; emulate a Lab build
+    // without explicit trial opt-in and retain the original native path.
+    BuildConfig.APPLICATION_ID = "io.jarvis.mobile.lab"
+    BuildConfig.TASK_FLOW_ENABLED = false
+    val beforeOff = engine.localCalls
+    val off = AgentRuntime.executeLocal(engine, store(), "фонарик", match, true) {true}
+    checkIt(off.result.isSuccess && engine.localCalls == beforeOff + 1,
+        "Lab with experimental flag OFF preserves existing route")
+    checkIt(!TaskFlowCoordinator::class.java.name.isBlank(), "Coordinator remains present for controlled trials")
     println("AGENT RUNTIME PIPELINE HOST: PASS; assertions=$checks; android=NOT_RUN; stubs=YES")
 }

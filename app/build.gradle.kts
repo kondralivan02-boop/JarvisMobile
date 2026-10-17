@@ -10,8 +10,12 @@ val ownerAccountSha256 = envOrProperty("JARVIS_OWNER_ACCOUNT_SHA256")
 val labOwnerDeviceSha256 = envOrProperty("JARVIS_LAB_OWNER_DEVICE_SHA256")
 val labOwnerAccountSha256 = envOrProperty("JARVIS_LAB_OWNER_ACCOUNT_SHA256")
 val buildRef = envOrProperty("JARVIS_BUILD_REF").ifBlank { "unknown" }
+val labTaskFlowFlag = envOrProperty("JARVIS_LAB_TASK_FLOW_ENABLED")
 val sha256Hex = Regex("^[0-9a-fA-F]{64}$")
 val gitSha = Regex("^[0-9a-fA-F]{40}$")
+require(labTaskFlowFlag.isBlank() || labTaskFlowFlag == "true" || labTaskFlowFlag == "false") {
+    "JARVIS_LAB_TASK_FLOW_ENABLED must be true or false when supplied"
+}
 
 require(
     (ownerDeviceSha256.isBlank() && ownerAccountSha256.isBlank()) ||
@@ -41,6 +45,8 @@ android {
         targetSdk = 37
         versionCode = 7
         versionName = "0.7.0-dev"
+        // Experimental coordination never affects ordinary stable variants.
+        buildConfigField("boolean", "TASK_FLOW_ENABLED", "false")
 
         buildConfigField(
             "String",
@@ -69,6 +75,8 @@ android {
             initWith(getByName("debug"))
             applicationIdSuffix = ".lab"
             versionNameSuffix = "-lab"
+            // Explicit owner-controlled test builds only. Defaults OFF.
+            buildConfigField("boolean", "TASK_FLOW_ENABLED", (labTaskFlowFlag == "true").toString())
             matchingFallbacks += listOf("debug")
             // This experimental Lab targets the ARM64 Galaxy A52. Other variants
             // retain their ABI configuration; omit unused speech runtime binaries.

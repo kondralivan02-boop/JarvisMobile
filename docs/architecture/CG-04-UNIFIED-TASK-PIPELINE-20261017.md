@@ -29,3 +29,7 @@ Android Gradle assembleLab, lintLab, real SDK/ADB, owner-bound signing compatibi
 ### Additional verification hardening
 
 The real repository `CompletionVerifier.kt` and `LocalActionEvidence.kt` are now compiled by `test_agent_runtime_task_flow_host.sh` instead of a fake CompletionVerifier object. A newly added negative test confirms that `Action.Back` with a superficially successful `Result` returns `RETURNED_UNVERIFIED` and the explicit unverified user reply. Only a whitelisted `SetFlashlight` readback-shaped result can become `STATE_CONFIRMED`. Android APIs, OwnerGate, and AgentOrchestrator are still host stubs. The updated runtime host assertion count is 26, and pure coordinator assertions remain 28.
+
+### Release safety / explicit Lab build gate
+
+The integration is behind `BuildConfig.TASK_FLOW_ENABLED`, set FALSE in defaultConfig and ALL stable variants. Only a Lab build may enable it by supplying explicit `JARVIS_LAB_TASK_FLOW_ENABLED=true` as a trusted Gradle property/environment setting for a controlled signed test build. Invalid values are rejected; when absent it remains FALSE. Normal installed Lab therefore retains existing routing until a separate trial is requested. A host stub sets the flag true to exercise 28+28 pipeline checks; it also tests the flag-off native path. The compile-time gate is not a permission, OwnerGate and AndroidOperationAuthority still decide actions.
