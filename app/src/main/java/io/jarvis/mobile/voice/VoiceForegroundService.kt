@@ -194,7 +194,13 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action ?: ACTION_START) {
+        // A null/redelivered Intent must never turn on the microphone.
+        // Only a foreground user-initiated ACTION_START can do that.
+        val requestedAction = intent?.action ?: run {
+            stopSelfResult(startId)
+            return START_NOT_STICKY
+        }
+        when (requestedAction) {
             ACTION_SPEAK -> {
                 val epoch=intent?.getLongExtra("cancellation_epoch", -1L) ?: -1L
                 if (running && !shuttingDown && AgentCommandCancellation.isActive(epoch)) {
@@ -208,6 +214,12 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             }
 
             ACTION_STOP -> {
+                // Both the notification and UI STOP are explicit opt-out.
+                // A later Activity resume must not silently reopen the mic.
+                if (io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab")) {
+                    getSharedPreferences(LabHandsFreeStartPolicy.PREFERENCES, MODE_PRIVATE)
+                        .edit().putBoolean(LabHandsFreeStartPolicy.ENABLED_KEY, false).apply()
+                }
                 io.jarvis.mobile.ui.RuntimePresentation.stop()
                 io.jarvis.mobile.accessibility.JarvisAccessibilityService.instance?.clearGestureIndicator()
                 hearingEpoch += 1
@@ -241,7 +253,18 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 hearingFailed = false
                 running = true
                 serviceRunning = true
-                startAsForeground("Подготавливаю слух «" + wakeLabel() + "»")
+                try {
+                    startAsForeground("Подготавливаю слух «" + wakeLabel() + "»")
+                } catch (_: RuntimeException) {
+                    // Android may reject microphone foreground startup after
+                    // a lifecycle transition or revoked mic permission.
+                    // Report unavailable via existing UI wait, never retry in background.
+                    running = false
+                    serviceRunning = false
+                    shuttingDown = true
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
                 VoiceStartupTrace.mark(VoiceStartupTrace.Stage.FOREGROUND_READY)
                 // No intentional cold-start delay; native model loading is measured separately.
                 scheduleListen(0L)

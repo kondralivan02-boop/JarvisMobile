@@ -46,6 +46,7 @@ import io.jarvis.mobile.storage.ConversationStore
 import io.jarvis.mobile.storage.ConversationUpdateGate
 import io.jarvis.mobile.voice.VoiceController
 import io.jarvis.mobile.voice.VoiceForegroundService
+import io.jarvis.mobile.voice.LabHandsFreeStartPolicy
 import io.jarvis.mobile.voice.VoiceStartupTrace
 import io.jarvis.mobile.voice.VoiceWakeNameStore
 import io.jarvis.mobile.voice.VoiceStopPhrases
@@ -103,6 +104,8 @@ class MainActivity : Activity() {
     private lateinit var emptyChatHint: TextView
     private var voiceStatus: TextView? = null
     private var voiceModeButton: Button? = null
+    private var handsFreeSwitch: android.widget.Switch? = null
+    private var resumedForHandsFree = false
     private var voiceModeStartRequested = false
     private var voiceModeStopPending = false
     private var session: OpenAiSession? = null
@@ -369,6 +372,37 @@ class MainActivity : Activity() {
             })
             settingsPanel.addView(TextView(this).apply {
                 text = "Перезапусти голосовой режим. Резервный системный STT может использовать сеть."
+                textSize = 12f
+                setTextColor(Color.LTGRAY)
+            })
+        }
+        if (BuildConfig.APPLICATION_ID.endsWith(".lab")) {
+            val option = android.widget.Switch(this).apply {
+                text = "Без кнопки: слушать «Джарвис» после открытия Lab"
+                isChecked = getSharedPreferences(LabHandsFreeStartPolicy.PREFERENCES, MODE_PRIVATE)
+                    .getBoolean(LabHandsFreeStartPolicy.ENABLED_KEY, false)
+                setOnCheckedChangeListener { _, enabled ->
+                    getSharedPreferences(LabHandsFreeStartPolicy.PREFERENCES, MODE_PRIVATE)
+                        .edit().putBoolean(LabHandsFreeStartPolicy.ENABLED_KEY, enabled).apply()
+                    if (enabled) {
+                        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 11)
+                        } else {
+                            maybeStartHandsFreeVoice()
+                        }
+                    } else if ((VoiceForegroundService.serviceRunning || voiceModeStartRequested) &&
+                        !voiceModeStopPending) {
+                        toggleVoiceMode()
+                    }
+                }
+            }
+            handsFreeSwitch = option
+            settingsPanel.addView(option)
+            settingsPanel.addView(TextView(this).apply {
+                text = "Только после твоего согласия. Микрофон работает с видимым уведомлением. " +
+                    "При закрытии приложения режим остаётся активен, если Android разрешает. " +
+                    "После перезагрузки телефон может потребовать снова открыть Lab. " +
+                    "Расход батареи ещё не измерен."
                 textSize = 12f
                 setTextColor(Color.LTGRAY)
             })
@@ -918,6 +952,13 @@ class MainActivity : Activity() {
             // Do not allow dictation to start until the old service has stopped.
             voiceModeStopPending = true
             voiceModeStartRequested = false
+            // Explicit STOP is also an opt-out: returning to Lab must not
+            // silently reopen the microphone after the user stopped it.
+            if (BuildConfig.APPLICATION_ID.endsWith(".lab")) {
+                getSharedPreferences(LabHandsFreeStartPolicy.PREFERENCES, MODE_PRIVATE)
+                    .edit().putBoolean(LabHandsFreeStartPolicy.ENABLED_KEY, false).apply()
+                handsFreeSwitch?.isChecked = false
+            }
             runCatching {
                 startService(
                     Intent(this, VoiceForegroundService::class.java)
@@ -1000,6 +1041,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        resumedForHandsFree = true
         maybePrewarmLocalHearing()
         presentationHandler.removeCallbacks(renderPresentation)
         presentationHandler.post(renderPresentation)
@@ -1019,6 +1061,44 @@ class MainActivity : Activity() {
             voiceModeStartRequested -> "Запускаю голосовой режим…"
             else -> "Голосовой режим выключен"
         }
+        if (BuildConfig.APPLICATION_ID.endsWith(".lab")) {
+            val optedIn = getSharedPreferences(LabHandsFreeStartPolicy.PREFERENCES, MODE_PRIVATE)
+                .getBoolean(LabHandsFreeStartPolicy.ENABLED_KEY, false)
+            // The notification STOP action can change the preference while
+            // this Activity is not visible.
+            if (handsFreeSwitch?.isChecked != optedIn) handsFreeSwitch?.isChecked = optedIn
+            maybeStartHandsFreeVoice()
+        }
+    }
+
+    /** A saved opt-in is NOT permission to start a microphone service from background. */
+    private fun maybeStartHandsFreeVoice() {
+        val optedIn = getSharedPreferences(LabHandsFreeStartPolicy.PREFERENCES, MODE_PRIVATE)
+            .getBoolean(LabHandsFreeStartPolicy.ENABLED_KEY, false)
+        if (!optedIn || !resumedForHandsFree || !BuildConfig.APPLICATION_ID.endsWith(".lab")) return
+        val ownerAuthorized = runCatching {
+            session?.let { ownerGate.canExecuteAndroidActions(it) } == true
+        }.getOrDefault(false)
+        val eligible = LabHandsFreeStartPolicy.shouldStart(
+            isLab = BuildConfig.APPLICATION_ID.endsWith(".lab"),
+            optedIn = optedIn,
+            activityVisible = resumedForHandsFree,
+            microphoneGranted = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED,
+            ownerAuthorized = ownerAuthorized,
+            serviceRunning = VoiceForegroundService.serviceRunning,
+            startRequested = voiceModeStartRequested,
+            stopPending = voiceModeStopPending
+        )
+        if (eligible) startVoiceMode()
+        else if (!ownerAuthorized && !VoiceForegroundService.serviceRunning)
+            voiceStatus?.text = "Фоновое ожидание требует авторизации владельца"
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int, permissions: Array<out String>, grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 10 || requestCode == 11) maybeStartHandsFreeVoice()
     }
 
     private fun startVoiceMode() {
@@ -1648,6 +1728,7 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        resumedForHandsFree = false
         presentationHandler.removeCallbacks(renderPresentation)
         super.onPause()
     }
