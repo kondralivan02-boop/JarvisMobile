@@ -372,6 +372,33 @@ class MainActivity : Activity() {
                 textSize = 12f
                 setTextColor(Color.LTGRAY)
             })
+            settingsPanel.addView(android.widget.Switch(this).apply {
+                text = "Восстанавливать голосовое ожидание после сбоя процесса (Lab)"
+                isChecked = getSharedPreferences("lab_wake_standby", MODE_PRIVATE)
+                    .getBoolean("recovery_enabled", false)
+                setOnCheckedChangeListener { _, enabled ->
+                    val prefs = getSharedPreferences("lab_wake_standby", MODE_PRIVATE)
+                    val armed = enabled && VoiceForegroundService.serviceRunning
+                    prefs.edit().putBoolean("recovery_enabled", enabled)
+                        .putBoolean("armed", armed).commit()
+                    // Update the restart mode of an already-running service.
+                    // Merely toggling a preference NEVER starts the microphone.
+                    if (VoiceForegroundService.serviceRunning) {
+                        runCatching {
+                            startService(Intent(this@MainActivity, VoiceForegroundService::class.java)
+                                .setAction(VoiceForegroundService.ACTION_STANDBY_CHANGED))
+                        }
+                    }
+                }
+            })
+            settingsPanel.addView(TextView(this).apply {
+                text = "Сначала включи голосовой режим вручную. После закрытия приложения он " +
+                    "продолжит слушать с видимым уведомлением. Восстановление после завершения " +
+                    "процесса не гарантировано Android; после перезагрузки телефона запуск вручную. " +
+                    "Режим расходует батарею; оценка на A52 ещё не проведена."
+                textSize = 12f
+                setTextColor(Color.LTGRAY)
+            })
         }
         runtimeInfo = TextView(this).apply {
             textSize = 12f

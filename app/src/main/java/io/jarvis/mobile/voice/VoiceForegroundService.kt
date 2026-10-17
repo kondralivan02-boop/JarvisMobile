@@ -136,6 +136,20 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     private fun selectedWakeName(): String? = VoiceWakeNameStore.selectedName(this)
     private fun wakeLabel(): String = VoiceWakeNameStore.displayName(this)
 
+    // Opt-in restart of the existing microphone foreground service, Lab only.
+    // No BOOT_COMPLETED receiver, background start, or new Android permission.
+    private fun isLabStandby(): Boolean =
+        io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab")
+    private val standbyPrefs by lazy { getSharedPreferences("lab_wake_standby", MODE_PRIVATE) }
+    private fun standbyRecoveryEnabled(): Boolean =
+        isLabStandby() && standbyPrefs.getBoolean("recovery_enabled", false)
+    private fun standbyArmed(): Boolean =
+        isLabStandby() && standbyPrefs.getBoolean("armed", false)
+    private fun standbyReturnMode(): Int =
+        if (LabWakeStandbyPolicy.keepStarted(isLabStandby(),
+                standbyRecoveryEnabled(), standbyArmed(), running)) START_STICKY
+        else START_NOT_STICKY
+
     private var awaitingCommand = false
     private var commandDeadlineMs = 0L
 
@@ -190,24 +204,39 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
 
         createNotificationChannel()
         // Never preload the OpenAI model catalog in opt-in Lab local-only voice mode.
-        if (!isVoiceLocalOnly()) loadModelIfPossible()
+        if (LabWakeStandbyPolicy.preloadCloudCatalog(isLabStandby(), isVoiceLocalOnly()))
+            loadModelIfPossible()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action ?: ACTION_START) {
+        val origin = if (intent == null) LabWakeStandbyPolicy.StartOrigin.ANDROID_STICKY_RESTART
+            else LabWakeStandbyPolicy.StartOrigin.EXPLICIT_USER
+        val action = intent?.action ?: ACTION_START
+        if (action == ACTION_START && !LabWakeStandbyPolicy.allowStart(
+                isLabStandby(), standbyRecoveryEnabled(), standbyArmed(), origin)) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        when (action) {
             ACTION_SPEAK -> {
                 val epoch=intent?.getLongExtra("cancellation_epoch", -1L) ?: -1L
                 if (running && !shuttingDown && AgentCommandCancellation.isActive(epoch)) {
                     speak(intent?.getStringExtra("speech").orEmpty())
                 } else if (!running) stopSelf()
-                return START_NOT_STICKY
+                return standbyReturnMode()
             }
             ACTION_CANCEL_COMMAND -> {
                 cancelCurrentCommand()
-                return START_NOT_STICKY
+                return standbyReturnMode()
+            }
+            ACTION_STANDBY_CHANGED -> {
+                if (!running) stopSelf(startId)
+                return standbyReturnMode()
             }
 
             ACTION_STOP -> {
+                // Explicit STOP revokes all future sticky restarts before stopSelf.
+                if (isLabStandby()) standbyPrefs.edit().putBoolean("armed", false).commit()
                 io.jarvis.mobile.ui.RuntimePresentation.stop()
                 io.jarvis.mobile.accessibility.JarvisAccessibilityService.instance?.clearGestureIndicator()
                 hearingEpoch += 1
@@ -237,14 +266,35 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                     return START_NOT_STICKY
                 }
 
-                if (running) return START_NOT_STICKY
+                if (running) return standbyReturnMode()
                 hearingFailed = false
                 running = true
                 serviceRunning = true
-                startAsForeground("Подготавливаю слух «" + wakeLabel() + "»")
+                // Android 14 may deny a microphone service restart when the
+                // while-in-use permission is unavailable. Do not crash/retry.
+                try {
+                    startAsForeground("Подготавливаю слух «" + wakeLabel() + "»")
+                } catch (error: Exception) {
+                    // Includes Android 14 microphone/FGS restrictions. Explicitly
+                    // disarm on failure; do not auto-retry from the background.
+                    running = false
+                    serviceRunning = false
+                    if (isLabStandby()) standbyPrefs.edit().putBoolean("armed", false).commit()
+                    stopSelf(startId)
+                    return START_NOT_STICKY
+                }
+                if (isLabStandby() && origin == LabWakeStandbyPolicy.StartOrigin.EXPLICIT_USER) {
+                    // A non-durable preference write must not request OS restart.
+                    if (!standbyPrefs.edit().putBoolean("armed", true).commit()) {
+                        standbyPrefs.edit().putBoolean("armed", false).apply()
+                        return START_NOT_STICKY
+                    }
+                }
                 VoiceStartupTrace.mark(VoiceStartupTrace.Stage.FOREGROUND_READY)
-                // No intentional cold-start delay; native model loading is measured separately.
+                // Wake/STOP are listened for by the existing recognizer; no AI task
+                // is launched until its recognized wake + command path fires.
                 scheduleListen(0L)
+                return standbyReturnMode()
             }
         }
 
@@ -1303,6 +1353,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         const val ACTION_START = "io.jarvis.mobile.voice.START"
         const val ACTION_STOP = "io.jarvis.mobile.voice.STOP"
         const val ACTION_CANCEL_COMMAND = "io.jarvis.mobile.voice.CANCEL_COMMAND"
+        const val ACTION_STANDBY_CHANGED = "io.jarvis.mobile.voice.STANDBY_CHANGED"
 
         private const val CHANNEL_ID = "jarvis_voice_mode"
         private const val NOTIFICATION_ID = 1001
