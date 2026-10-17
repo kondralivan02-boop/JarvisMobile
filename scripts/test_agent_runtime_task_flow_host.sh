@@ -9,6 +9,8 @@ kotlinc \
   "$repo_root/app/src/main/java/io/jarvis/mobile/agent/Action.kt" \
   "$repo_root/app/src/main/java/io/jarvis/mobile/agent/runtime/AgentRuntime.kt" \
   "$repo_root/app/src/main/java/io/jarvis/mobile/agent/runtime/TaskFlowCoordinator.kt" \
+  "$repo_root/app/src/main/java/io/jarvis/mobile/agent/runtime/CompletionVerifier.kt" \
+  "$repo_root/app/src/main/java/io/jarvis/mobile/diagnostics/LocalActionEvidence.kt" \
   "$repo_root/tests/fixtures/runtime/agent/Stubs.kt" \
   "$repo_root/tests/fixtures/runtime/build/BuildConfig.kt" \
   "$repo_root/tests/fixtures/runtime/core/Stubs.kt" \

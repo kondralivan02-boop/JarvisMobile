@@ -22,6 +22,17 @@ fun main() {
     checkIt(engine.localCalls == 1, "Exactly one native action")
     checkIt(localStore.entries.size == 2, "Result and command stored only on success")
     checkIt(good.evidence == VoiceTaskTrace.Evidence.STATE_CONFIRMED, "Existing typed evidence passes")
+    // A successful Android dispatch without a whitelisted native readback
+    // must NOT be promoted to confirmed, even though Result.isSuccess is true.
+    engine.localReturn = Result.success("Back gesture dispatched")
+    val unverified = AgentRuntime.executeLocal(engine, store(), "назад",
+        LocalCommandRouter.Match(Action.Back, "Вернулся назад"), true) { true }
+    checkIt(unverified.result.isSuccess, "Android returned without independent readback")
+    checkIt(unverified.evidence == VoiceTaskTrace.Evidence.RETURNED_UNVERIFIED,
+        "Real CompletionVerifier must refuse fake successful completion")
+    checkIt(unverified.reply == "Команда отправлена, но результат не подтверждён.",
+        "User-facing reply cannot assert an unverified state")
+    engine.localReturn = Result.success("Flashlight on confirmed")
     val priorDispatches = engine.localCalls
     val blocked = AgentRuntime.executeLocal(engine, store(), "фонарик", match, false) {true}
     checkIt(blocked.result.isFailure && blocked.result.exceptionOrNull() is SecurityException, "Owner denial must fail closed")

@@ -25,3 +25,7 @@ Android Gradle assembleLab, lintLab, real SDK/ADB, owner-bound signing compatibi
 1. Android build/compile this branch and run instrumentation smoke, owner/permission/camera confirmation and STOP tests, sign with approved Lab identity.
 2. Implement authenticated Android observations and strictly operation-bound action receipts before **any** live CG-03 goal-engine execution. Preserve one native executor.
 3. After a verified build, compare wake-only, simple local and multi-step cloud latency/battery on the A52 against the previous installed Lab. Roll back if evidence, wake or safety regresses.
+
+### Additional verification hardening
+
+The real repository `CompletionVerifier.kt` and `LocalActionEvidence.kt` are now compiled by `test_agent_runtime_task_flow_host.sh` instead of a fake CompletionVerifier object. A newly added negative test confirms that `Action.Back` with a superficially successful `Result` returns `RETURNED_UNVERIFIED` and the explicit unverified user reply. Only a whitelisted `SetFlashlight` readback-shaped result can become `STATE_CONFIRMED`. Android APIs, OwnerGate, and AgentOrchestrator are still host stubs. The updated runtime host assertion count is 26, and pure coordinator assertions remain 28.
