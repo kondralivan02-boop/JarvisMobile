@@ -132,6 +132,10 @@ object GoalReasoningCore {
             for (capability in safe) {
                 if (!capability.requires.all { node.state[it.key] == it.value }) continue
                 val next = node.state.toMutableMap()
+                // Mutated keys without a modeled result become UNKNOWN. Carrying
+                // their old values across a hypothetical action would allow a
+                // later step to rely on preconditions that may no longer hold.
+                capability.mutatesKeys.forEach(next::remove)
                 capability.predicts.forEach { next[it.key] = it.value }
                 if (next == node.state) continue
                 val frozen = next.toMap()

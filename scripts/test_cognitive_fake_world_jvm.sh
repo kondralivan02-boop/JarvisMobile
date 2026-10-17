@@ -11,3 +11,10 @@ kotlinc \
   "$repo_root/tests/kotlin/FakeWorldReasoningCycleTest.kt" \
   -include-runtime -d "$tmp/cognitive-fake-world.jar"
 java -jar "$tmp/cognitive-fake-world.jar"
+# Fixed security regressions: state invalidation, time drift and stale epochs.
+kotlinc \
+  "$repo_root/app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/GoalReasoningCore.kt" \
+  "$repo_root/app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/FakeWorldReasoningCycle.kt" \
+  "$repo_root/tests/kotlin/CognitiveSafetyRegressionsTest.kt" \
+  -include-runtime -d "$tmp/cognitive-safety-regressions.jar"
+java -jar "$tmp/cognitive-safety-regressions.jar"

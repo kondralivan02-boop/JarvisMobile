@@ -126,11 +126,19 @@ object FakeWorldReasoningCycle {
             // callback changed the synthetic world. Never dispatch stale steps.
             val immediatelyBefore = observe() ?: return result(StopReason.SNAPSHOT_BUDGET)
             if (!isActive()) return result(StopReason.CANCELLED)
+            // A lower world generation indicates rollback/replay, not an
+            // ordinary UI change that may be safely replanned.
+            if (immediatelyBefore.epoch < world.epoch) return result(StopReason.STALE_SNAPSHOT)
             if (immediatelyBefore.epoch != world.epoch || immediatelyBefore.observations != world.observations) {
                 if (replans >= maxReplans) return result(StopReason.STALE_SNAPSHOT)
                 replans++
                 world = immediatelyBefore
                 continue
+            }
+            // A time-consuming confirmation/preflight may make an otherwise
+            // unchanged snapshot too old to authorize even a fake dispatch.
+            if (!matches(immediatelyBefore, capability.requires)) {
+                return result(StopReason.STALE_SNAPSHOT)
             }
             attempts++
             when (port.dispatch(attempt)) {
@@ -142,6 +150,9 @@ object FakeWorldReasoningCycle {
             if (!isActive()) return result(StopReason.CANCELLED)
             val after = observe() ?: return result(StopReason.SNAPSHOT_BUDGET)
             if (!isActive()) return result(StopReason.CANCELLED)
+            // A reused or rolled-back snapshot epoch is not new evidence, even
+            // when someone supplies the expected values under an old version.
+            if (after.epoch <= immediatelyBefore.epoch) return result(StopReason.UNVERIFIED_EFFECT)
             // Model output / dispatch return / predicted effect ≠ independent
             // evidence. Only a fresh fake-world readback may progress the plan.
             if (!matches(after, step.expectedEffects)) return result(StopReason.UNVERIFIED_EFFECT)
