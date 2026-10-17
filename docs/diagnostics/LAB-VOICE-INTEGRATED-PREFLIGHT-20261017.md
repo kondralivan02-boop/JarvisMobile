@@ -38,3 +38,18 @@ Run against **GitHub-blob-identical Kotlin production sources and tests** from t
 An actual gap was found: `scripts/build_lab.sh` ran the startup and PCM tests but omitted the existing `scripts/test_speech_turn_recovery_jvm.sh`. The build script now runs this suite in its Kotlin/JVM preflight (only when `kotlinc` and `java` are present).
 
 **Blocked:** no Android SDK, Gradle wrapper checkout or connected Android device in this environment; shell Git cannot resolve the private GitHub host. The GitHub connector supports verified read/write but cannot run a Gradle build. Full Python validator suite, `:app:assembleLab`, `:app:lintLab`, signing and A52 test were **NOT RUN**. No owner-bound APK was created; no protected owner SHA values were requested, exposed or embedded.
+
+## Additional validator compatibility correction
+
+The combined source changed `AndroidPcmSource.kt` from the whitespace-less
+`record.recordingState==AudioRecord.RECORDSTATE_RECORDING` to the equivalent
+`check(record.recordingState == AudioRecord.RECORDSTATE_RECORDING)`.
+The previous `scripts/validate_voice_startup.py` asserted the obsolete literal
+string, which would fail before Gradle even though the actual runtime state
+guard is still present.
+
+The validator now requires the **guarded `check(... == ...)` expression**
+using a whitespace-tolerant regular expression. It does not loosen the invariant:
+missing guard, negated comparison, wrong state and logging-only checks remain
+rejected. A host-only fixture test covers these negative cases. This is a
+static source-contract repair, **not** a phone capture or build result.

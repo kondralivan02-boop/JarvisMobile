@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Passive startup readiness and microphone lifecycle source contracts."""
 from pathlib import Path
+import re
 
 root = Path(__file__).resolve().parents[1]
 def source(path):
@@ -45,7 +46,9 @@ assert "onFirstPcmFrame: () -> Unit" in hearing
 assert hearing.index("decoder.begin()") < hearing.index("onBackendReady()") < hearing.index("s.start()")
 assert hearing.index("s.start()") < hearing.index("onCaptureStarted()") < hearing.index("val n=s.read(chunk)")
 assert hearing.index("val n=s.read(chunk)") < hearing.index("onFirstPcmFrame()")
-assert "record.recordingState==AudioRecord.RECORDSTATE_RECORDING" in pcm
+record_start = pcm[pcm.index("override fun start()"):pcm.index("private fun probeClientSilencing()")]
+assert re.search(r"(?m)^[ \t]*check\s*\(\s*record\.recordingState\s*==\s*AudioRecord\.RECORDSTATE_RECORDING\s*\)", record_start), \
+    "Android PCM source must check RECORDING in start(), before capture diagnostics"
 assert 'results += Result(' in diagnostics and '"Voice startup timing"' in diagnostics
 assert "VoiceStartupTrace.diagnostic()" in diagnostics
 assert "FIRST_PCM" in trace and "SYSTEM_READY" in trace

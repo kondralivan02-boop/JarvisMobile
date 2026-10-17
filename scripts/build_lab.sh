@@ -24,6 +24,7 @@ python3 scripts/validate_voice_lifecycle.py
 python3 scripts/validate_user_wake_name.py
 python3 scripts/validate_hearing_integration.py
 python3 scripts/validate_voice_startup.py
+python3 scripts/test_voice_startup_guard.py
 python3 scripts/validate_lab_live_microphone.py
 
 # Cancellation integration checks are mandatory even on hosts without kotlinc.
