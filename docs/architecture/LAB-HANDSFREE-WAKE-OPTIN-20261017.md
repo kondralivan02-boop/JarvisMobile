@@ -29,3 +29,10 @@ Host checks: `bash scripts/test_lab_handsfree_optin_jvm.sh` runs **15 policy JVM
 2. Leave Lab/Home and lock the screen. Say «Джарвис», then a harmless local command; observe actual response. Test silence/no-wake; note recognition misses and battery/memory over at least 30-60 minutes.
 3. Use notification «Остановить». Reopen Lab: microphone MUST stay off and opt-in MUST be unchecked. Disable microphone permission and verify no auto-start.
 4. Force-stop Lab or reboot. Verify no illegal background microphone restart; re-open Lab and validate opt-in/owner/permission gates. Record device OS background restrictions separately, not as PASS from host JVM.
+
+## Official Android platform rule checked
+
+- Android developers, *Restrictions on starting a foreground service from the background*: https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start
+- Android developers, *Foreground service types: Microphone*: https://developer.android.com/develop/background-work/services/fgs/service-types
+
+Android 14+ enforces while-in-use `RECORD_AUDIO` for a microphone foreground service. Ordinary background creation and `BOOT_COMPLETED` microphone FGS launch are restricted; starting from a visibly resumed Activity after explicit opt-in avoids inventing an Android background-service exemption. A foreground service that was legitimately started while visible may continue as the Activity goes to the background, subject to OS lifecycle, resource limits and user controls. **Decision:** no boot receiver, no sticky microphone restart, no broad permission workaround; an optional assistant-role implementation would need separate design and review.
