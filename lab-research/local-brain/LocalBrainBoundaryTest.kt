@@ -63,6 +63,49 @@ fun main() {
     expect(synapse(w=highResolution).isFailure) // 2/300 cannot be represented by percent
     var checksBeforeStop=0
     expect(synapse(active={ ++checksBeforeStop < 3 }).isFailure)
+    // Experimental flashlight synapse: a synthetic observation, NEVER a native torch read.
+    val torchKey="device.flashlight.enabled"
+    fun torchWorld(value:String="false",time:Long=now,source:Core.Source=Core.Source.DEVICE_ADAPTER) =
+        Core.World(6,listOf(Core.Observation(Core.Fact(torchKey,value),time,source)))
+    val torchOn=Contract.Proposal(Contract.SpeechAct.COMMAND,Contract.Capability.FLASHLIGHT_ON,
+        Contract.Decision.CANDIDATE_ONLY,slots=Contract.Slots(enabled=true))
+    val torchOff=torchOn.copy(capability=Contract.Capability.FLASHLIGHT_OFF,
+        slots=Contract.Slots(enabled=false))
+    fun torch(p:Contract.Proposal=torchOn,w:Core.World=torchWorld(),epoch:Long=5,
+              owner:Boolean=true,unlocked:Boolean=true,active:()->Boolean={true}) =
+        Adapter.inspectHandoffReadOnly(p,w,18,5,epoch,now,owner,unlocked,active)
+    val onHandoff=torch().getOrThrow() as
+        io.jarvis.mobile.agent.runtime.cognitive.CognitiveStepHandoff.Verdict.RequiresNativeGate
+    expect(onHandoff.capabilityId=="device.flashlight.set" &&
+        onHandoff.action==io.jarvis.mobile.agent.Action.SetFlashlight(true))
+    expect(!onHandoff.authorityGranted && !onHandoff.deviceEffectVerified &&
+        !onHandoff.nativeConfirmationSatisfied)
+    val offHandoff=torch(p=torchOff,w=torchWorld("true")).getOrThrow() as
+        io.jarvis.mobile.agent.runtime.cognitive.CognitiveStepHandoff.Verdict.RequiresNativeGate
+    expect(offHandoff.action==io.jarvis.mobile.agent.Action.SetFlashlight(false))
+    expect(!offHandoff.authorityGranted && !offHandoff.deviceEffectVerified)
+    // Already enabled/disabled never becomes a new Android action candidate.
+    expect(torch(w=torchWorld("true")).isFailure)
+    expect(torch(p=torchOff,w=torchWorld("false")).isFailure)
+    expect(torch(w=torchWorld("unknown")).isFailure)
+    expect(torch(w=torchWorld(time=now-5001)).isFailure)
+    expect(torch(w=torchWorld(time=now+1)).isFailure)
+    expect(torch(w=torchWorld(source=Core.Source.MEMORY_OR_MODEL)).isFailure)
+    expect(torch(w=Core.World(6,emptyList())).isFailure)
+    expect(torch(w=Core.World(6,listOf(
+        Core.Observation(Core.Fact(torchKey,"false"),now,Core.Source.DEVICE_ADAPTER),
+        Core.Observation(Core.Fact(torchKey,"true"),now,Core.Source.DEVICE_ADAPTER)))).isFailure)
+    expect(torch(p=torchOn.copy(slots=Contract.Slots(enabled=false))).isFailure)
+    expect(torch(p=torchOn.copy(slots=Contract.Slots())).isFailure)
+    expect(torch(p=candidate).isFailure) // A volume suggestion cannot trigger torch.
+    expect(torch(epoch=6).isFailure)
+    expect(torch(owner=false).isFailure)
+    expect(torch(unlocked=false).isFailure)
+    expect(torch(active={false}).isFailure)
+    var lateTorch=0
+    expect(torch(active={ ++lateTorch < 3 }).isFailure)
+    expect(io.jarvis.mobile.agent.runtime.cognitive.CognitiveStepHandoff.runtimeEntry()==
+        io.jarvis.mobile.agent.runtime.cognitive.CognitiveStepHandoff.Verdict.Disabled)
     // OFF does not read input activity, load any model, enqueue or affect a route.
     var read=0;var calls=0
     Observer.install(null);Observer.observe("включи свет",5) {read++;true}
