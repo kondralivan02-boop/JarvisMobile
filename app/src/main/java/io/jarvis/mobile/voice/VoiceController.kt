@@ -84,6 +84,16 @@ class VoiceController(
         }
     }
 
+    /** Stop one-shot capture without stopping TTS or agent work. */
+    fun stopMicrophoneCapture() {
+        if (destroyed) return
+        mainHandler.removeCallbacks(retryListening)
+        recognitionActive = false
+        consecutiveNoMatch = 0
+        io.jarvis.mobile.ui.RuntimePresentation.userSpeech(false)
+        runCatching { recognizer.cancel() }
+    }
+
     // Called from MainActivity's UI thread before starting the foreground recognizer.
     fun cancelListening() {
         if (destroyed) return
