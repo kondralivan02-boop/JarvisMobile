@@ -271,14 +271,13 @@ class MainActivity : Activity() {
         voiceRow.addView(button("Стоп") { stopCurrentCommand() }.apply {
             contentDescription = "Отменить команду и остановить голос"
         })
-        root.addView(voiceRow)
         if (BuildConfig.APPLICATION_ID.endsWith(".lab")) {
-            val toggle = button("МИКРОФОН ВЫКЛ") { toggleMicrophonePrivacy() }
+            val toggle = button("Микрофон: ВКЛ") { toggleMicrophonePrivacy() }
             microphonePrivacyButton = toggle
-            toggle.contentDescription = "Аварийное отключение микрофона Jarvis"
-            root.addView(toggle)
+            voiceRow.addView(toggle)
             updateMicrophonePrivacyUi()
         }
+        root.addView(voiceRow)
 
         if (BuildConfig.APPLICATION_ID.endsWith(".lab")) {
             accessibilityStatus = TextView(this).apply {
@@ -999,19 +998,15 @@ class MainActivity : Activity() {
     private fun updateMicrophonePrivacyUi() {
         if (!BuildConfig.APPLICATION_ID.endsWith(".lab")) return
         val muted = microphoneMuted()
-        microphonePrivacyButton?.text = if (muted) "РАЗРЕШИТЬ МИКРОФОН" else "МИКРОФОН ВЫКЛ"
+        microphonePrivacyButton?.text = if (muted) "Микрофон: ВЫКЛ" else "Микрофон: ВКЛ"
         microphonePrivacyButton?.backgroundTintList = android.content.res.ColorStateList.valueOf(
-            if (muted) Color.rgb(57, 68, 76) else Color.rgb(173, 44, 55)
+            if (muted) Color.rgb(57, 68, 76) else Color.rgb(49, 64, 72)
         )
         microphonePrivacyButton?.contentDescription =
-            if (muted) "Разрешить будущий ручной запуск микрофона" else "Немедленно отключить микрофон"
-        voiceModeButton?.isEnabled = !muted
+            if (muted) "Разрешить захват речи" else "Выключить микрофон, не останавливая Jarvis"
         microphoneButton?.isEnabled = !muted
         handsFreeSwitch?.isEnabled = !muted
-        if (muted) {
-            voiceStatus?.text = if (VoiceForegroundService.serviceRunning || voiceModeStopPending)
-                "Отключаю микрофон…" else "Микрофон отключён вручную"
-        }
+        if (muted) voiceStatus?.text = "Микрофон выключен · Jarvis работает"
     }
 
     private fun toggleMicrophonePrivacy() {
