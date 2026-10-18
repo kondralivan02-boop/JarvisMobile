@@ -1,4 +1,26 @@
-# Jarvis Mobile — personal Android/OpenAI assistant
+# Jarvis Lab — active product (historical JarvisMobile repository)
+
+> **Product decision, 2026-10-18: Jarvis Lab is the ONLY active development product.**
+> The old Jarvis Mobile app (`io.jarvis.mobile`) is **LEGACY / FROZEN**:
+> no new features, routine fixes, release builds or device rollout unless the owner explicitly authorizes an exception.
+> This is a product/documentation policy, **not a code deletion or an enforced GitHub protection**.
+
+**Active package:** `io.jarvis.mobile.lab`. **Historical repository name:** `kondralivan02-boop/JarvisMobile`.
+The current Lab build type and package ID remain unchanged; its implementation reuses shared sources
+under `app/src/main` and inherits the `debug` build configuration. Do **not** delete these
+sources, remove `debug`/`release`, rename the package, or uninstall either installed app.
+
+**For Lab builds only:** `bash scripts/build_lab.sh` / `./gradlew :app:assembleLab`
+after verifying the selected branch, SDK, owner-binding and signing. Never substitute
+`assembleDebug` and claim it is a Lab APK. A documentation decision does not mean
+that the current experimental branches are integrated or that a new APK was built.
+
+**Agent entry point:** [AGENT_START_HERE.md](AGENT_START_HERE.md).
+**Product direction:** [docs/JARVIS_LAB_PRODUCT_DIRECTION.md](docs/JARVIS_LAB_PRODUCT_DIRECTION.md).
+The remaining README is preserved as a **historical Jarvis Mobile reference**; its
+old version/build/CI statements are not current Jarvis Lab evidence.
+
+## Historical Jarvis Mobile reference (unchanged content)
 
 📘 **[Справочник на русском: возможности, команды, безопасность и диагностика](docs/USER_GUIDE_RU.md)**
 

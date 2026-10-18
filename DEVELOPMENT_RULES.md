@@ -1,4 +1,23 @@
-# Development rules — JarvisMobile
+# Development rules — JarvisMobile repository
+
+## Product lifecycle override — 2026-10-18
+
+The only actively developed product is **Jarvis Lab** (`io.jarvis.mobile.lab`).
+Historical Jarvis Mobile (`io.jarvis.mobile`) is **LEGACY / FROZEN**.
+Legacy Mobile remains preserved; no deletion, conversion, new features, regular releases
+or `assembleDebug` as a substitute for Lab without separate owner authorization.
+Shared code in `app/src/main` is still required by Lab; do not remove build types,
+shared sources, secrets protections or signing continuity.
+
+This product decision overrides the historical `feature/runtime-self-test` default
+and Mobile-specific priorities below, which remain as archival context. Select a
+task-specific branch only after verifying the latest Lab HEAD, ancestry, competing
+agent work and actual integration status. `main` stays untouched.
+For Lab APK use `bash scripts/build_lab.sh` / `:app:assembleLab`.
+Preserve OwnerGate/STOP, separate Lab owner fingerprint variables, signing identity,
+and exact BUILT vs JVM TEST vs DEVICE TEST evidence. No GitHub Actions, merges,
+repo renames or production changes without explicit approval.
+
 
 These are project rules, not optional style suggestions.
 

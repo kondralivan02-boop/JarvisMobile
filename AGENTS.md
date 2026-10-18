@@ -1,4 +1,28 @@
-# AGENTS.md — JarvisMobile
+# AGENTS.md — JarvisMobile repository (Jarvis Lab active)
+
+## Active product policy (owner decision 2026-10-18)
+
+**Jarvis Lab (`io.jarvis.mobile.lab`) is the only active development product.**
+The historical Jarvis Mobile app (`io.jarvis.mobile`) is **LEGACY / FROZEN**.
+Do not implement, build, publish, or test the old Mobile variant as a routine Lab task.
+The old Mobile code, `app/src/main`, `debug` and `release` remain in place because Lab
+uses the shared application sources and inherits the debug build type.
+
+This section **supersedes** the older "Current goal" and the unconditional
+"Work on `feature/runtime-self-test`" instruction below, which are retained as history.
+Verify the exact Lab branch/HEAD and worktree status when available, inspect other agents'
+commits and handoffs, and choose a task-specific branch from the agreed Lab baseline.
+There is **no single validated merged Lab integration branch yet**. Do not assume that
+Grok TaskContext, shadow-queue fixes, LocalBrain preview and CELL are already combined.
+
+**Build target for Lab:** `bash scripts/build_lab.sh` (or `:app:assembleLab`).
+`:app:assembleDebug` is **not** evidence of a Jarvis Lab build.
+Preserve `io.jarvis.mobile.lab`, the installed Lab signing identity, separate Lab
+owner binding, OwnerGate, STOP, confirmation, single ActionEngine and evidence gates.
+Never merge to `main`, run GitHub Actions, remove legacy/shared code, or rename the repo
+without a separate explicit owner decision. Experiments remain opt-in/OFF until verified.
+For the current product read [docs/JARVIS_LAB_PRODUCT_DIRECTION.md](docs/JARVIS_LAB_PRODUCT_DIRECTION.md).
+
 
 This file is the execution contract for coding agents working in this repository.
 
