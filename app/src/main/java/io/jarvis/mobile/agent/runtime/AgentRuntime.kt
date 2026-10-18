@@ -42,8 +42,15 @@ object AgentRuntime {
 
     fun snapshot(): AgentState = state.get()
 
-    fun matchLocal(command: String, hasAttachment: Boolean = false): LocalCommandRouter.Match? =
-        if (hasAttachment) null else LocalCommandRouter.match(command)
+    fun matchLocal(command: String, hasAttachment: Boolean = false): LocalCommandRouter.Match? {
+        if (hasAttachment) return null
+        val epoch = io.jarvis.mobile.agent.AgentCommandCancellation.snapshot()
+        LocalBrainShadowObserver.observe(command, epoch) {
+            io.jarvis.mobile.agent.AgentCommandCancellation.isActive(epoch)
+        }
+        // The hypothesis is deliberately NOT used to choose this route.
+        return LocalCommandRouter.match(command)
+    }
 
     fun confirm(
         orchestrator: AgentOrchestrator,

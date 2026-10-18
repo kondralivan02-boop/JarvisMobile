@@ -40,6 +40,12 @@ fun main() {
     expect(calls==0)
     Observer.observe("фонарь",5) {false};expect(calls==0)
     Observer.observe("фонарь",5) {true};expect(calls==1)
+    var oldActive:(()->Boolean)?=null
+    Observer.install { _,_,valid ->oldActive=valid }
+    Observer.observe("первый",5) {true}
+    val first=oldActive!!;expect(first())
+    Observer.observe("второй",5) {true};expect(!first())
+    val second=oldActive!!;Observer.install(null);expect(!second())
     Observer.install { _,_,_ ->error("optional backend failed") }
     expect(runCatching { Observer.observe("фонарь",5) {true} }.isSuccess)
     expect(runCatching { Observer.observe("фонарь",5) {error("cancel callback failed")} }.isSuccess)

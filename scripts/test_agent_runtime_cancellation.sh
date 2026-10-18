@@ -59,12 +59,24 @@ class ConversationStore {
 }
 KOTLIN
 src="$repo_root/app/src/main/java/io/jarvis/mobile"
+cat > "$tmp/BuildConfigStub.kt" <<'KOTLIN'
+package io.jarvis.mobile
+object BuildConfig {
+    const val APPLICATION_ID = "io.jarvis.mobile.lab"
+    // Original cancellation contract checks the default legacy path.
+    // The coordinator-ON path is covered by test_agent_runtime_task_flow_host.sh.
+    const val TASK_FLOW_ENABLED = false
+}
+KOTLIN
 kotlinc \
   "$src/agent/Action.kt" \
   "$src/agent/AgentCommandCancellation.kt" \
   "$src/agent/ConfirmationTicketGate.kt" \
   "$src/agent/LocalCommandRouter.kt" \
   "$src/agent/runtime/AgentRuntime.kt" \
+  "$src/agent/runtime/LocalBrainShadowObserver.kt" \
+  "$src/agent/runtime/TaskFlowCoordinator.kt" \
+  "$tmp/BuildConfigStub.kt" \
   "$src/agent/runtime/AgentEvent.kt" \
   "$src/agent/runtime/AgentState.kt" \
   "$src/agent/runtime/CompletionVerifier.kt" \

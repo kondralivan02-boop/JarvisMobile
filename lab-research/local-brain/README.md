@@ -1,4 +1,119 @@
-# Jarvis Lab · Local Brain · исследовательские веса v0
+# Jarvis Lab · Local Brain · v0 / v1 / v2
+
+## Текущее состояние LB-01
+
+v0 сохранён без изменения корпуса, trainer и весов. v1 — собственная char-embedding
+CNN (3939 параметров): воспроизводится, но gate precision FAIL (16/20 кандидатов).
+v2 — собственная residual tanh-MLP (1536 hashed char2–4 → hidden32 + обучаемый
+линейный residual; отдельные головы capability/speech-act). Это не большая LLM,
+не готовый автономный агент и не нейросеть с полномочиями Android.
+
+**v2: только Lab-only shadow, явное opt-in, OFF по умолчанию и после смерти
+процесса. Нет ни одного нового пути исполнения Android-действий.** Существующие
+LocalCommandRouter, cloud planner, OwnerGate, STOP и подтверждения сохранены.
+
+На одном frozen-наборе v0: 45/56 top-1; v1: 29/56; v2: 49/56. У v2 36/36
+предложенных кандидатов корректны (recall 36/44), 0/44 ложных safety-кандидатов,
+0/3 известных unsafe регрессий. Raw speech-act: 46/56, macro-F1 ~0.410 —
+этого мало для универсального понимания. **Без независимого veto-фильтра v2
+ошибается с action candidates на 6 safety-примерах. Не подключать её напрямую
+к исполнению.** Фильтр — ограниченная защита, не доказательство понимания языка.
+
+Все данные авторские синтетические. В train/safety есть два точных знакомых
+отрицательных примера; два regression-примера также знакомы модели. DEV имеет
+одну пару с trigram Jaccard >=0.85, frozen — ни одной при этом пороге. Ни один
+split не является независимой внешней оценкой. Подбор порогов использовал
+только DEV; frozen/safety не участвовали в обучении. Срез ошибок/ограничений
+сохранён в `v1/data_audit.json`, `v2/evaluation.json`, `v2/challenge_evaluation.json`.
+
+Синтетические ASR-опечатки: top-1 10/10, кандидаты 7/7 правильны; это **не**
+результат реального SpeechRecognizer/Vosk и не тест Samsung.
+
+## Воспроизведение
+
+Host: Python 3.12.14, NumPy 2.3.5, Node; Kotlin CLI 2.2.10 / JDK17 для parity.
+NumPy используется только при обучении/host-eval (BSD-3-Clause); Android-инференс
+не требует NumPy/Python/стороннего ML runtime. Веса обучены с нуля, seed
+20261018; teacher/pretrained/внешних датасетов/API нет. Коммерческие права всего
+продукта не подтверждаются одним этим экспериментом; действуют условия проекта.
+
+```bash
+bash lab-research/local-brain/run.sh train
+bash lab-research/local-brain/run.sh verify
+bash lab-research/local-brain/run.sh eval
+bash lab-research/local-brain/run.sh benchmark
+python3 lab-research/local-brain/export_binary.py
+bash lab-research/local-brain/run.sh test
+```
+
+`train` обновляет только v2; не перезаписывает v0/v1. Сначала используйте verify
+для сохранённого результата. Data manifest закреплён до обучения. `make_dataset.py`
+не следует запускать для подгонки frozen/safety под результаты.
+
+JSON INT8: 259529 байт. Переносимый big-endian JLB2 INT8: 79099 байт,
+SHA-256 `ff7cd0f3b4db55fdc55593988f3240d06e6696ae91a20563dfe755b07ca1518c`.
+Kotlin проверяет формат/границы/масштабы; Lab дополнительно проверяет этот hash.
+Проверен паритет Python → Kotlin на 137/137 примерах, включая решение/intent/
+capability и score tolerance 3e-5. После use/close веса обнуляются.
+
+Измерения **Linux host**, не A52: NumPy uncached text p50 ~0.115 ms,
+p95 ~0.149 ms; peak process RSS ~29 MiB (весь Python-процесс). JVM p50 ~0.229 ms,
+p95 ~0.305 ms, разовая загрузка ~5.38 ms. Это ограниченные микробенчмарки,
+не замер приложения, общей батареи/CPU телефона или совместной работы со слухом.
+
+## Граница Lab
+
+`LocalBrainContract` возвращает enum capability, speech-act, типизированные
+простые slots, constraints и CANDIDATE_ONLY/CLARIFY/ABSTAIN. Softmax не считается
+калиброванной вероятностью. Неизвестные/чувствительные операции не получают
+новых bindings. Численные/составные запросы пока уточняются, не планируются.
+
+`AgentRuntime.matchLocal()` передаёт короткий текст только асинхронному observer
+и всё равно вызывает прежний LocalCommandRouter. Observer не возвращает маршрут.
+Для unknown offline-фразы старый ответ о выключенном облаке не меняется: shadow
+не является новым исполнителем или локальным ответчиком. Attachments исключены.
+
+`JARVIS_LAB_LOCAL_BRAIN_SHADOW_ENABLED=true` делает доступным экспериментальный
+переключатель в Lab settings; без него флаг false. debug/release имеют no-op
+facade и не содержат модели. Переключатель хранится только в RAM, не включается
+автоматически. В сборке для проверки наличие переключателя не означает его ON.
+
+Worker: максимум 1 задача + 1 ожидающая, input <=128, bytes <=100000, нет
+постоянного фонового таймера/потока. Новая команда, STOP/epoch, OFF инвалидируют
+поздние результаты. Загрузка/инференс/release вне main, веса не кэшируются между
+запросами. Тексты/аудио/предложения не пишутся в файлы и не уходят в сеть;
+диагностика содержит только агрегированные счётчики без транскриптов.
+
+`LocalBrainGoalAdapter` использует существующий GoalReasoningCore. Реальные
+native read-only inspections доступны пока только для VOLUME_UP/DOWN через
+существующий CognitiveAndroidVolumeObservation, который повторно проверяет
+владельца/epoch. Остальные capability — гипотезы без Android world adapter.
+Наблюдения получаются от AudioManager; fake-world fixtures применяются только
+в явно помеченных host-тестах. Предсказанные эффекты не записываются в ledger
+как STATE_CONFIRMED. Четырёхшаговый предел Cognitive Core не менялся.
+
+## Что остаётся
+
+Независимые данные/аннотаторы, широкие естественные запросы, реальные ASR-ошибки,
+обучаемые slots/сложные цели, полное покрытие Android context adapters,
+автоматическое безопасное выполнение, миграция независимой owner identity,
+RAM/PSS/батарея/lockscreen/STOP на A52. Ничего из этого не объявляется готовым
+по host-тестам. CELL и OpenAI не менялись. Android build/device evidence следует
+читать из версионного BUILD_INFO артефакта, а не выводить из этого README.
+
+### Минимальный A52 protocol (NOT RUN)
+
+После ручного обновления проверить OwnerGate AUTHORIZED и включить
+JarvisAccessibilityService. Включить shadow в Lab settings, не менять CELL.
+Без сети произнести новые формулировки громкости/навигации, вопрос, отрицание,
+неподдерживаемую просьбу и STOP. Отдельно проверить микрофон OFF, блокировку
+экрана, отсутствие самопроизвольных действий, рост счётчиков и возврат OFF после
+force-stop. Отчёт shadow не доказывает успешное Android-действие. Старую
+подтверждённую offline flashlight-пару без причины повторять не требуется.
+
+---
+
+## Сохранённый baseline v0
 
 **Статус: ISOLATED, RESEARCH_ONLY, SAFETY GATE FAIL.** Нет подключения к приложению, `ActionEngine`, `OwnerGate`, `CELL`, `AgentRuntime` или облачным провайдерам. Никаких новых Android-прав, фоновых сервисов, записей речи и запуска действий. Не изменены `app/`, `scripts/build_lab.sh` и стабильная APK.
 

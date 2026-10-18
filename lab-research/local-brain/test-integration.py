@@ -10,7 +10,7 @@ checks={
  'process-default OFF':'private var enabled=false' in feature and 'putBoolean' not in feature,
  'Lab-only flag guard':'BuildConfig.LOCAL_BRAIN_SHADOW_ENABLED' in feature and '.endsWith(".lab")' in feature,
  'production flag false':'buildConfigField("boolean", "LOCAL_BRAIN_SHADOW_ENABLED", "false")' in gradle,
- 'two real command observation sites':runtime.count('LocalBrainShadowObserver.observe(')==2,
+ 'shared real text/voice observation before routing':runtime.count('LocalBrainShadowObserver.observe(')==1 and runtime.index('LocalBrainShadowObserver.observe(')<runtime.index('return LocalCommandRouter.match(command)'),
  'bounded worker queue':'ArrayBlockingQueue(1)' in feature and 'ThreadPoolExecutor(0,1' in feature,
  'generation and STOP':'ownGeneration==generation.get()' in feature and 'AgentCommandCancellation.isActive(epoch)' in feature,
  'OFF clears pending':'pool.queue.clear()' in feature and 'LocalBrainShadowObserver.install(null)' in feature,

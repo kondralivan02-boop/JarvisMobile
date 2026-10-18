@@ -382,6 +382,7 @@ class MainActivity : Activity() {
             settingsPanel.addView(wakeNameHint)
         }
         io.jarvis.mobile.cell.CellSettings.attach(this, settingsPanel)
+        io.jarvis.mobile.localbrain.LocalBrainFeature.attach(this, settingsPanel)
         if (io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab")) {
             settingsPanel.addView(android.widget.Switch(this).apply {
                 text = "Локальный русский слух (экспериментальный)"
