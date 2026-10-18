@@ -163,8 +163,11 @@ fun main(args: Array<String>) {
             "queue overflow cannot issue Android authority")
     } finally {
         allowFinish.countDown()
-        saturatedExecutor.shutdownNow()
-        check(saturatedExecutor.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS))
+        saturatedExecutor.shutdown()
+        if (!saturatedExecutor.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS)) {
+            saturatedExecutor.shutdownNow()
+            check(saturatedExecutor.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS))
+        }
     }
 
     println("TaskContextV0: $checks/$checks PASS")
