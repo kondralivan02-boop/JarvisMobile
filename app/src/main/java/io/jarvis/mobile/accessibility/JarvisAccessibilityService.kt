@@ -18,6 +18,10 @@ class JarvisAccessibilityService : AccessibilityService() {
     private val indicatorHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val indicatorGeneration = java.util.concurrent.atomic.AtomicLong()
     private var indicator: android.view.View? = null
+    private val outsideActionOverlay by lazy { JarvisOutsideActionOverlay(this) }
+    private val presentationObserver: () -> Unit = {
+        outsideActionOverlay.onPhaseChanged(io.jarvis.mobile.ui.RuntimePresentation.snapshot().phase)
+    }
 
     /** Display only the actual submitted endpoints; never infer touch delivery or success. */
     private fun showGestureIndicator(x: Float, y: Float, endX: Float, endY: Float, timeout: Long): Long {
