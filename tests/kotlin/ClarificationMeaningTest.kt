@@ -6,6 +6,8 @@ import io.jarvis.mobile.agent.runtime.cognitive.GoalReasoningCore
 
 fun main(args: Array<String>) {
     if (args.firstOrNull() == "--restart") {
+        // A fresh JVM starts at STOP epoch zero; align the test epoch before creating meaning.
+        while (AgentCommandCancellation.snapshot() < 7) AgentCommandCancellation.cancel()
         val old = TaskContext.MeaningToken(args[1], 1, 1, 7, 1)
         val fresh = TaskContext.begin(7)
         val newMeaning = requireNotNull(TaskContext.beginMeaning(fresh, TaskContext.Meaning(), TaskContext.Turn("first", TaskContext.Origin.USER_TURN), 7))
