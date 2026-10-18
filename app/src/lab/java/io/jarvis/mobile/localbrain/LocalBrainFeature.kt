@@ -12,6 +12,7 @@ import io.jarvis.mobile.BuildConfig
 import io.jarvis.mobile.agent.AgentCommandCancellation
 import io.jarvis.mobile.agent.AndroidOperationAuthority
 import io.jarvis.mobile.agent.runtime.LocalBrainShadowObserver
+import io.jarvis.mobile.agent.runtime.TaskContext
 import io.jarvis.mobile.agent.runtime.cognitive.CognitiveAndroidVolumeObservation
 import io.jarvis.mobile.agent.runtime.cognitive.CognitiveAndroidTorchObservation
 import io.jarvis.mobile.agent.runtime.cognitive.GoalReasoningCore as Core
@@ -41,7 +42,7 @@ object LocalBrainFeature {
             setOnCheckedChangeListener { _,on ->
                 enabled=on;generation.incrementAndGet();pool.queue.clear()
                 if(!on) LocalBrainShadowObserver.install(null)
-                else LocalBrainShadowObserver.install { text,epoch,active -> enqueue(app,text,epoch,active) }
+                else LocalBrainShadowObserver.install { text,task,active -> enqueue(app,text,task,active) }
             }
         })
         panel.addView(android.widget.Button(context).apply {
@@ -53,16 +54,18 @@ object LocalBrainFeature {
             }
         })
     }
-    private fun enqueue(context:Context,text:String,epoch:Long,active:()->Boolean) {
+    private fun enqueue(context:Context,text:String,task:TaskContext.Task,active:()->Boolean) {
+        val epoch=task.cancellationEpoch
         val ownGeneration=generation.get()
-        fun valid()=enabled && ownGeneration==generation.get() && active() && AgentCommandCancellation.isActive(epoch)
-        if(!valid()) return
+        fun valid()=enabled && ownGeneration==generation.get() && active() &&
+            AgentCommandCancellation.isActive(epoch) && TaskContext.isFresh(task)
+        if(!valid()) { TaskContext.cancel(task); return }
         pool.execute {
-            if(!valid()) return@execute
-            // Loading, JNI-free inference and release all happen on this worker.
-            check(Looper.myLooper()!=Looper.getMainLooper())
             var bytes:ByteArray?=null
             try {
+                if(!valid()) return@execute
+                // Loading, JNI-free inference and release all happen on this worker.
+                check(Looper.myLooper()!=Looper.getMainLooper())
                 val lock=context.getSystemService(KeyguardManager::class.java) ?: return@execute
                 if(lock.isDeviceLocked || lock.isKeyguardLocked) return@execute
                 AndroidOperationAuthority.requireOwner(context)
@@ -84,37 +87,49 @@ object LocalBrainFeature {
                 val result=LocalBrainModel.load(bytes).use { it.infer(text) }
                 if(!valid()) return@execute
                 if(result.decision==LocalBrainContract.Decision.CANDIDATE_ONLY) candidates.incrementAndGet()
-                if(result.capability in setOf(LocalBrainContract.Capability.VOLUME_UP,LocalBrainContract.Capability.VOLUME_DOWN)) {
-                    val audio=context.getSystemService(AudioManager::class.java) ?: return@execute
-                    val index=audio.getStreamVolume(AudioManager.STREAM_MUSIC)
-                    val max=audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-                    if(max<=0 || index !in 0..max || !valid()) return@execute
-                    val now=SystemClock.elapsedRealtime()
-                    val world=Core.World(captureSequence.incrementAndGet(),listOf(
-                        Core.Observation(Core.Fact("audio.media.volume.index",index.toString()),now,Core.Source.DEVICE_ADAPTER),
-                        Core.Observation(Core.Fact("audio.media.volume.max",max.toString()),now,Core.Source.DEVICE_ADAPTER)))
-                    val symbolic=LocalBrainGoalAdapter.inspect(result,world,epoch,AgentCommandCancellation.snapshot(),now,
-                        ownerReady=true,unlocked=!lock.isDeviceLocked && !lock.isKeyguardLocked,isActive=::valid)
-                    if(symbolic is LocalBrainGoalAdapter.Verdict.Hypothesis && symbolic.proposal is Core.Proposal.Plan && valid()) {
-                        val target=symbolic.proposal.steps.first().expectedEffects.single().value.toInt()
-                        val percent=kotlin.math.ceil(target*100.0/max).toInt().coerceIn(0,100)
-                        // Reuse native owner/epoch/context checks; NEVER execute the returned Action.
-                        val preview=CognitiveAndroidVolumeObservation.inspectReadOnly(context,epoch+1,epoch,percent)
-                        if(preview.isSuccess && valid()) inspected.incrementAndGet()
+                val wantsVolume=result.capability in setOf(
+                    LocalBrainContract.Capability.VOLUME_UP, LocalBrainContract.Capability.VOLUME_DOWN)
+                val wantsTorch=result.capability in setOf(
+                    LocalBrainContract.Capability.FLASHLIGHT_ON, LocalBrainContract.Capability.FLASHLIGHT_OFF)
+                if((wantsVolume || wantsTorch) && valid()) {
+                    // taskId stays the shadow identity. captureSequence below is only
+                    // the Android observation number and must not be reused as either.
+                    val inspecting=TaskContext.advance(task,TaskContext.Stage.INSPECTING) ?: return@execute
+                    if(wantsVolume) {
+                        val audio=context.getSystemService(AudioManager::class.java) ?: return@execute
+                        val index=audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+                        val max=audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                        if(max<=0 || index !in 0..max || !valid()) return@execute
+                        val now=SystemClock.elapsedRealtime()
+                        val world=Core.World(captureSequence.incrementAndGet(),listOf(
+                            Core.Observation(Core.Fact("audio.media.volume.index",index.toString()),now,Core.Source.DEVICE_ADAPTER),
+                            Core.Observation(Core.Fact("audio.media.volume.max",max.toString()),now,Core.Source.DEVICE_ADAPTER)))
+                        val symbolic=LocalBrainGoalAdapter.inspect(result,world,epoch,AgentCommandCancellation.snapshot(),now,
+                            ownerReady=true,unlocked=!lock.isDeviceLocked && !lock.isKeyguardLocked,isActive=::valid)
+                        if(symbolic is LocalBrainGoalAdapter.Verdict.Hypothesis && symbolic.proposal is Core.Proposal.Plan && valid()) {
+                            val target=symbolic.proposal.steps.first().expectedEffects.single().value.toInt()
+                            val percent=kotlin.math.ceil(target*100.0/max).toInt().coerceIn(0,100)
+                            // Reuse native owner/epoch/context checks; NEVER execute the returned Action.
+                            val preview=CognitiveAndroidVolumeObservation.inspectReadOnly(context,inspecting.taskId,epoch,percent)
+                            if(preview.isSuccess && valid() &&
+                                TaskContext.publish(inspecting,AgentCommandCancellation.snapshot())!=null) inspected.incrementAndGet()
+                        }
+                    } else {
+                        // The Android system reports the actual torch state via a short-lived
+                        // CameraManager callback. Never write torch state from model output.
+                        val requested = result.capability == LocalBrainContract.Capability.FLASHLIGHT_ON
+                        val preview = CognitiveAndroidTorchObservation.inspectReadOnly(
+                            context, inspecting.taskId, epoch, requested
+                        )
+                        if(preview.isSuccess && valid() &&
+                            TaskContext.publish(inspecting,AgentCommandCancellation.snapshot())!=null) inspected.incrementAndGet()
                     }
-                } else if(result.capability in setOf(
-                    LocalBrainContract.Capability.FLASHLIGHT_ON, LocalBrainContract.Capability.FLASHLIGHT_OFF
-                ) && valid()) {
-                    // The Android system reports the actual torch state via a short-lived
-                    // CameraManager callback. Never write torch state from model output.
-                    val requested = result.capability == LocalBrainContract.Capability.FLASHLIGHT_ON
-                    val preview = CognitiveAndroidTorchObservation.inspectReadOnly(
-                        context, epoch + 1, epoch, requested
-                    )
-                    if(preview.isSuccess && valid()) inspected.incrementAndGet()
                 }
             } catch (_:Exception) { if(valid()) failures.incrementAndGet() }
-            finally { bytes?.fill(0) }
+            finally {
+                bytes?.fill(0)
+                if(AgentCommandCancellation.isActive(epoch)) TaskContext.close(task) else TaskContext.cancel(task)
+            }
         }
     }
 }

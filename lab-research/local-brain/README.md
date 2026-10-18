@@ -84,6 +84,13 @@ Worker: максимум 1 задача + 1 ожидающая, input <=128, byt
 запросами. Тексты/аудио/предложения не пишутся в файлы и не уходят в сеть;
 диагностика содержит только агрегированные счётчики без транскриптов.
 
+Одна shadow-задача получает process-local `TaskContext`: стабильный положительный
+`taskId`, отдельно захваченный cancellation epoch и отдельное поколение запроса.
+`taskId` не подменяется эпохой STOP и не является номером Android-наблюдения
+(`captureSequence` / capture id). Контекст не пишется на диск, не выбирает
+команду LocalCommandRouter и не даёт модели полномочие Android. После смерти
+процесса прежний `taskId` ничего не восстанавливает.
+
 `LocalBrainGoalAdapter` использует существующий GoalReasoningCore. Реальные
 native read-only inspections доступны пока только для VOLUME_UP/DOWN через
 существующий CognitiveAndroidVolumeObservation, который повторно проверяет

@@ -2,15 +2,37 @@ package io.jarvis.mobile.agent.runtime
 
 /** Optional bounded asynchronous observer; never supplies a routing or execution result. */
 object LocalBrainShadowObserver {
-    fun interface Sink { fun enqueue(text:String, epoch:Long, active:()->Boolean) }
+    fun interface Sink {
+        fun enqueue(text: String, task: TaskContext.Task, active: () -> Boolean)
+    }
+
     @Volatile private var sink: Sink? = null
-    private val latest=java.util.concurrent.atomic.AtomicLong()
-    fun install(observer:Sink?) { latest.incrementAndGet();sink=observer }
-    fun observe(text:String, epoch:Long, active:()->Boolean) {
-        val observer=sink ?: return
-        if(text.isBlank() || text.length>128) return
-        val request=latest.incrementAndGet()
+
+    fun install(observer: Sink?) {
+        TaskContext.invalidateAll()
+        sink = observer
+    }
+
+    fun observe(text: String, epoch: Long, active: () -> Boolean) {
+        val observer = sink ?: return
+        if (text.isBlank() || text.length > 128 || epoch < 0L) return
         // A broken optional model must never change the existing command route.
-        runCatching { if(active()) observer.enqueue(text,epoch) { request==latest.get() && active() } }
+        runCatching {
+            val opened = TaskContext.begin(epoch)
+            val callerActive = runCatching { active() }.getOrDefault(false)
+            if (sink !== observer || !callerActive) {
+                TaskContext.cancel(opened)
+                return@runCatching
+            }
+            val queued = TaskContext.advance(opened, TaskContext.Stage.QUEUED) ?: return@runCatching
+            if (sink !== observer) {
+                TaskContext.cancel(queued)
+                return@runCatching
+            }
+            val delivered = runCatching {
+                observer.enqueue(text, queued) { TaskContext.isFresh(queued) && active() }
+            }
+            if (delivered.isFailure) TaskContext.cancel(queued)
+        }
     }
 }

@@ -22,6 +22,7 @@ checks={
  'no model dispatch':all(x not in feature for x in ['ActionEngine.', 'executeConfirmed(', 'startActivity(', 'setStreamVolume(', 'sendBroadcast(', 'OpenAiClient']),
  'no persistence':all(x not in feature for x in ['FileOutputStream','getSharedPreferences','Log.','writeText(','writeBytes(']),
  'unlocked only':'isDeviceLocked' in feature,
+ 'task id separate from epoch and capture id':'inspecting.taskId' in feature and 'captureSequence.incrementAndGet()' in feature and 'epoch+1' not in feature and 'epoch + 1' not in feature,
 }
 asset=r/'app/src/lab/assets/local_brain/model-int8.bin';manifest=json.loads((r/'lab-research/local-brain/v2/binary_manifest.json').read_text())
 checks['actual model hash']=hashlib.sha256(asset.read_bytes()).hexdigest()==manifest['sha256']

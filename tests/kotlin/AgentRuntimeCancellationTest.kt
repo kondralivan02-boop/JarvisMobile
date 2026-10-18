@@ -50,5 +50,29 @@ fun main() {
     AgentRuntime.plan(orchestrator,store,io.jarvis.mobile.openai.OpenAiSession(),"model","text",true,
         shouldContinue={true})
     verify(orchestrator.lastDiagnosticVoiceTaskId==null,"text planning does not reuse voice task id")
+    val callsBeforeShadow = orchestrator.calls
+    LocalBrainShadowObserver.install(null)
+    verify(AgentRuntime.matchLocal("домой") == LocalCommandRouter.match("домой"),
+        "shadow off keeps the normal local command")
+    verify(AgentRuntime.matchLocal("какой сегодня курс") == null,
+        "shadow off does not invent a command")
+    verify(AgentRuntime.matchLocal("домой", hasAttachment = true) == null,
+        "attachments stay off the local route")
+    verify(TaskContext.current() == null, "shadow off allocates no task")
+    verify(orchestrator.calls == callsBeforeShadow, "shadow off does not execute")
+    var seenTask = 0L
+    var seenEpoch = -1L
+    LocalBrainShadowObserver.install { _, task, _ ->
+        seenTask = task.taskId
+        seenEpoch = task.cancellationEpoch
+        error("shadow failure must not change routing")
+    }
+    verify(AgentRuntime.matchLocal("включи фонарик") == LocalCommandRouter.match("включи фонарик"),
+        "a shadow sink cannot change command selection")
+    verify(seenTask > 0L && seenTask != seenEpoch, "shadow task id is not the cancellation epoch")
+    verify(!TaskContext.authorityFor(seenTask), "shadow task id grants no Android authority")
+    verify(orchestrator.calls == callsBeforeShadow, "shadow observation does not execute")
+    LocalBrainShadowObserver.install(null)
+    verify(TaskContext.current() == null, "turning shadow off drops the live task")
     println("AgentRuntimeCancellation: $checks/$checks PASS")
 }

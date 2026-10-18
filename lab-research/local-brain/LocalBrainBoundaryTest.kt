@@ -127,6 +127,21 @@ fun main() {
     expect(torch(active={ ++lateTorch < 3 }).isFailure)
     expect(io.jarvis.mobile.agent.runtime.cognitive.CognitiveStepHandoff.runtimeEntry()==
         io.jarvis.mobile.agent.runtime.cognitive.CognitiveStepHandoff.Verdict.Disabled)
+    // Real shadow identity: not the cancellation epoch and not the observation epoch.
+    // The neural handoff still receives no Android authority.
+    val shadowTask = io.jarvis.mobile.agent.runtime.TaskContext.begin(5)
+    expect(shadowTask.taskId > 0 && shadowTask.cancellationEpoch == 5L &&
+        shadowTask.taskId != shadowTask.cancellationEpoch && shadowTask.requestGeneration > 0)
+    expect(shadowTask.taskId != world().epoch)
+    expect(!shadowTask.authorityGranted &&
+        !io.jarvis.mobile.agent.runtime.TaskContext.authorityFor(shadowTask.taskId))
+    val identified = Adapter.inspectHandoffReadOnly(
+        candidate, world(), shadowTask.taskId, shadowTask.cancellationEpoch, 5, now, true, true, { true }
+    ).getOrThrow() as io.jarvis.mobile.agent.runtime.cognitive.CognitiveStepHandoff.Verdict.RequiresNativeGate
+    expect(identified.taskId == shadowTask.taskId && identified.cancellationEpoch == 5L)
+    expect(identified.snapshotEpoch == world().epoch && identified.taskId != identified.snapshotEpoch)
+    expect(!identified.authorityGranted && !identified.deviceEffectVerified &&
+        !identified.nativeConfirmationSatisfied)
     // OFF does not read input activity, load any model, enqueue or affect a route.
     var read=0;var calls=0
     Observer.install(null);Observer.observe("включи свет",5) {read++;true}

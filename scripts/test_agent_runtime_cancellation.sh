@@ -74,6 +74,7 @@ kotlinc \
   "$src/agent/ConfirmationTicketGate.kt" \
   "$src/agent/LocalCommandRouter.kt" \
   "$src/agent/runtime/AgentRuntime.kt" \
+  "$src/agent/runtime/TaskContext.kt" \
   "$src/agent/runtime/LocalBrainShadowObserver.kt" \
   "$src/agent/runtime/TaskFlowCoordinator.kt" \
   "$tmp/BuildConfigStub.kt" \
