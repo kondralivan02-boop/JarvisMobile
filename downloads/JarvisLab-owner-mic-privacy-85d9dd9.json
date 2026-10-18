@@ -1,0 +1,49 @@
+{
+  "source_head": "85d9dd955c90f911c6906748f52f38cccb6caf3b",
+  "source_branch": "fix/lab-mic-privacy-accessibility-20261018",
+  "source_changes": [],
+  "application_id": "io.jarvis.mobile.lab",
+  "version_code": 7,
+  "version_name": "0.7.0-dev-lab",
+  "build_ref_verified": true,
+  "owner_mode": "LOCKED",
+  "protected_bindings_match_apk": true,
+  "task_flow_enabled": true,
+  "signature_v2": "PASS",
+  "signer_certificate_sha256": "50f25d94e40cfb0ff27e8012a50c723ed9f8c01cef7c1287a44cbff51d026610",
+  "size_bytes": 53200098,
+  "sha256": "d03f4ed12f0a2462c5be8e4ac483da80dcbc3d743457586cad246ec73bd4158a",
+  "previous_lab_sha256": "25812a17b00e711c5a8b4d52adfd9fd35794822a7c68671487fdd65f5d17f67c",
+  "previous_version_code": 7,
+  "update_compatibility": "PASS package/cert/version; device installation NOT RUN",
+  "camera_policy_in_actual_dex": true,
+  "device_test": "NOT RUN",
+  "destinations": {
+    "github": {
+      "status": "VERIFIED",
+      "branch": "artifact/lab-mic-privacy-85d9dd9",
+      "binary_commit": "4222bf0e4e78555d6c13a0e2c9256bcacef8504d",
+      "path": "downloads/JarvisLab-owner-mic-privacy-85d9dd9.apk",
+      "verification": "Independent Git fetch; downloaded bytes SHA-256, size and cmp match",
+      "url": "https://github.com/kondralivan02-boop/JarvisMobile/raw/4222bf0e4e78555d6c13a0e2c9256bcacef8504d/downloads/JarvisLab-owner-mic-privacy-85d9dd9.apk"
+    },
+    "google_drive": {
+      "status": "BLOCKED",
+      "reason": "No upload connector/tool available"
+    }
+  },
+  "overall_status": "PARTIAL: Google Drive upload unavailable",
+  "validation": {
+    "mandatory_validators": "15 PASS",
+    "host_scripts": "12 PASS including privacy/accessibility",
+    "privacy_source_contracts": "12/12 PASS",
+    "microphone_privacy_jvm": "6/6 PASS",
+    "accessibility_connection_jvm": "6/6 PASS",
+    "assembleLab": "PASS",
+    "lintLab": {
+      "status": "PASS",
+      "errors": 0,
+      "warnings": 34
+    }
+  }
+}
