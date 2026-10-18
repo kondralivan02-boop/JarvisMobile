@@ -73,7 +73,15 @@ class MainActivity : Activity() {
                 orb.contentDescription = if (state.ttsSpeaking) "Жарвис говорит" else "Жарвис"
                 microphoneButton?.backgroundTintList = android.content.res.ColorStateList.valueOf(
                     if (state.userSpeaking) Color.rgb(85, 157, 151) else Color.rgb(35, 42, 49))
-                voiceStatus?.text = if (microphoneMuted()) "Микрофон отключён вручную" else if (state.ttsSpeaking) "Говорю" else when (state.phase) {
+                voiceStatus?.text = if (microphoneMuted()) {
+                    when {
+                        state.ttsSpeaking -> "Говорю · микрофон выключен"
+                        state.phase == io.jarvis.mobile.ui.RuntimePresentation.Phase.THINKING ||
+                            state.phase == io.jarvis.mobile.ui.RuntimePresentation.Phase.EXECUTING ->
+                            "Выполняю команду · микрофон выключен"
+                        else -> "Микрофон выключен · Jarvis работает"
+                    }
+                } else if (state.ttsSpeaking) "Говорю" else when (state.phase) {
                     io.jarvis.mobile.ui.RuntimePresentation.Phase.IDLE -> "Готов слушать"
                     io.jarvis.mobile.ui.RuntimePresentation.Phase.LISTENING -> if (state.userSpeaking) "Слышу речь" else "Слушаю"
                     io.jarvis.mobile.ui.RuntimePresentation.Phase.RECOGNIZING -> "Распознаю"
@@ -1029,10 +1037,6 @@ class MainActivity : Activity() {
     }
 
     private fun toggleVoiceMode() {
-        if (microphoneMuted()) {
-            voiceStatus?.text = "Микрофон отключён вручную"
-            return
-        }
         if (voiceModeStopPending) {
             voiceStatus?.text = "Голосовой режим останавливается…"
             return
@@ -1063,6 +1067,10 @@ class MainActivity : Activity() {
                 voiceStatus?.text = "Не удалось остановить голосовой режим"
                 append("VOICE MODE ERROR: " + (error.message ?: "stop failed"))
             }
+            return
+        }
+        if (microphoneMuted()) {
+            voiceStatus?.text = "Микрофон отключён вручную"
             return
         }
         startVoiceMode()
@@ -1102,7 +1110,7 @@ class MainActivity : Activity() {
                 voiceModeButton?.text =
                     if (active) "Остановить голос" else "Голосовой режим"
                 voiceStatus?.text = when {
-                    microphoneMuted() && active -> "Отключение микрофона не подтверждено"
+                    microphoneMuted() && active -> "Микрофон выключен · Jarvis работает"
                     microphoneMuted() -> "Микрофон отключён вручную"
                     active -> "Остановка не подтверждена"
                     else -> "Голосовой режим выключен"
@@ -1151,7 +1159,7 @@ class MainActivity : Activity() {
             if (active || voiceModeStartRequested) "Остановить голос"
             else "Голосовой режим"
         voiceStatus?.text = when {
-            microphoneMuted() && active -> "Отключаю микрофон…"
+            microphoneMuted() && active -> "Микрофон выключен · Jarvis работает"
             microphoneMuted() -> "Микрофон отключён вручную"
             active && VoiceStartupTrace.isListeningReady() -> "Слушаю «" + VoiceWakeNameStore.displayName(this) + "»"
             active -> "Подготавливаю микрофон и локальную модель…"
