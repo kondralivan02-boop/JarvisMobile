@@ -1,8 +1,23 @@
 package android.content
 
+import android.app.KeyguardManager
+import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 
-open class Context(var audio: AudioManager?) {
-    companion object { const val AUDIO_SERVICE = "audio" }
-    open fun getSystemService(name: String): Any? = if (name == AUDIO_SERVICE) audio else null
+open class Context(
+    var audio: AudioManager?,
+    var camera: CameraManager? = null,
+    var keyguard: KeyguardManager? = null
+) {
+    companion object {
+        const val AUDIO_SERVICE = "audio"
+        const val CAMERA_SERVICE = "camera"
+        const val KEYGUARD_SERVICE = "keyguard"
+    }
+    open fun getSystemService(name: String): Any? = when (name) {
+        AUDIO_SERVICE -> audio
+        CAMERA_SERVICE -> camera
+        KEYGUARD_SERVICE -> keyguard
+        else -> null
+    }
 }

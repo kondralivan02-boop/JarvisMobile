@@ -13,6 +13,7 @@ import io.jarvis.mobile.agent.AgentCommandCancellation
 import io.jarvis.mobile.agent.AndroidOperationAuthority
 import io.jarvis.mobile.agent.runtime.LocalBrainShadowObserver
 import io.jarvis.mobile.agent.runtime.cognitive.CognitiveAndroidVolumeObservation
+import io.jarvis.mobile.agent.runtime.cognitive.CognitiveAndroidTorchObservation
 import io.jarvis.mobile.agent.runtime.cognitive.GoalReasoningCore as Core
 import java.security.MessageDigest
 import java.util.concurrent.ArrayBlockingQueue
@@ -101,6 +102,16 @@ object LocalBrainFeature {
                         val preview=CognitiveAndroidVolumeObservation.inspectReadOnly(context,epoch+1,epoch,percent)
                         if(preview.isSuccess && valid()) inspected.incrementAndGet()
                     }
+                } else if(result.capability in setOf(
+                    LocalBrainContract.Capability.FLASHLIGHT_ON, LocalBrainContract.Capability.FLASHLIGHT_OFF
+                ) && valid()) {
+                    // The Android system reports the actual torch state via a short-lived
+                    // CameraManager callback. Never write torch state from model output.
+                    val requested = result.capability == LocalBrainContract.Capability.FLASHLIGHT_ON
+                    val preview = CognitiveAndroidTorchObservation.inspectReadOnly(
+                        context, epoch + 1, epoch, requested
+                    )
+                    if(preview.isSuccess && valid()) inspected.incrementAndGet()
                 }
             } catch (_:Exception) { if(valid()) failures.incrementAndGet() }
             finally { bytes?.fill(0) }
