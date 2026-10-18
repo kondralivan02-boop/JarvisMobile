@@ -28,7 +28,7 @@ import io.jarvis.mobile.ui.RuntimePresentation
 internal class JarvisOutsideActionOverlay(private val service: JarvisAccessibilityService) {
     private val handler = Handler(Looper.getMainLooper())
     private val refreshRunnable = Runnable { render() }
-    private var attached = false
+    @Volatile private var attached = false
     private var frame: ActionFrame? = null
     @Volatile private var lastActionVisibleUntilMs = 0L
 
@@ -138,6 +138,7 @@ internal class JarvisOutsideActionOverlay(private val service: JarvisAccessibili
             style = Paint.Style.STROKE
             strokeWidth = dp(3).toFloat()
         }
+        private var currentActivity = JarvisOutsideActionIndicatorPolicy.Activity.NONE
         private val caption = TextView(context).apply {
             setTextColor(Color.WHITE)
             textSize = 12f
@@ -160,6 +161,8 @@ internal class JarvisOutsideActionOverlay(private val service: JarvisAccessibili
         }
 
         fun setActivity(activity: JarvisOutsideActionIndicatorPolicy.Activity) {
+            if (currentActivity == activity) return
+            currentActivity = activity
             caption.text = JarvisOutsideActionIndicatorPolicy.label(activity).orEmpty()
             val accent = if (activity == JarvisOutsideActionIndicatorPolicy.Activity.DISPATCHING)
                 Color.rgb(245, 171, 74) else Color.rgb(79, 184, 174)
