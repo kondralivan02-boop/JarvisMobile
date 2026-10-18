@@ -50,7 +50,15 @@ object VoiceClarificationShadow {
             !BuildConfig.LOCAL_BRAIN_SHADOW_ENABLED ||
             !LocalBrainShadowObserver.enabled()) return false
         val text = normalized(command)
-        return text in firstTurns || quantity.matches(text)
+        // Fail closed for unsupported modifiers/conditions on the same volume
+        // intent. Only the exact grammar reaches TaskContext; near-misses are
+        // blocked from cloud/Android instead of being silently reinterpreted.
+        val volumePrefix = firstTurns.any { phrase ->
+            text.startsWith(phrase) &&
+                (text.length == phrase.length || !text[phrase.length].isLetterOrDigit())
+        }
+        val quantityPrefix = text.startsWith("на ") && "делени" in text
+        return volumePrefix || quantityPrefix
     }
 
     /**
