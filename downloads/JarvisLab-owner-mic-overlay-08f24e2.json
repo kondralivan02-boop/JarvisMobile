@@ -1,0 +1,52 @@
+{
+  "source_head": "08f24e2bb0b9e0cf763759c146f7d24eb853cc4a",
+  "source_branch": "feature/lab-mic-icon-action-overlay-20261018",
+  "application_id": "io.jarvis.mobile.lab",
+  "version_code": 7,
+  "version_name": "0.7.0-dev-lab",
+  "build_ref_verified": true,
+  "owner_mode": "LOCKED",
+  "protected_bindings_match_apk": true,
+  "task_flow_enabled": true,
+  "signature_v2": "PASS",
+  "signer_certificate_sha256": "50f25d94e40cfb0ff27e8012a50c723ed9f8c01cef7c1287a44cbff51d026610",
+  "size_bytes": 53200268,
+  "sha256": "4e98e61623856f07e291bb541e6e8d35d309707832985c37bfc674b41a25e181",
+  "previous_apk_sha256": "d03f4ed12f0a2462c5be8e4ac483da80dcbc3d743457586cad246ec73bd4158a",
+  "update_compatibility": "PASS package/certificate/version; device installation NOT RUN",
+  "device_test": "NOT RUN",
+  "source_change": "scripts/validate_voice_lifecycle.py only",
+  "destinations": {
+    "github": {
+      "status": "VERIFIED",
+      "branch": "artifact/lab-mic-overlay-08f24e2",
+      "binary_commit": "d4abd47d5757ddd39c0266fc86e1727f92869f71",
+      "path": "downloads/JarvisLab-owner-mic-overlay-08f24e2.apk",
+      "url": "https://github.com/kondralivan02-boop/JarvisMobile/raw/d4abd47d5757ddd39c0266fc86e1727f92869f71/downloads/JarvisLab-owner-mic-overlay-08f24e2.apk",
+      "verification": "Independent Git fetch; APK SHA-256 and byte comparison match; logs byte comparison match"
+    },
+    "google_drive": {
+      "status": "BLOCKED",
+      "reason": "No upload tool available"
+    }
+  },
+  "overall_status": "PARTIAL: Google Drive unavailable",
+  "validation": {
+    "mandatory_validators": "15 PASS",
+    "host_scripts": "14 PASS",
+    "privacy_contracts": "20/20 PASS",
+    "microphone_jvm": "10/10 PASS",
+    "accessibility_jvm": "6/6 PASS",
+    "outside_indicator_jvm": "13/13 PASS",
+    "overlay_contracts": "18/18 PASS",
+    "runtime_presentation": "26 assertions PASS",
+    "activity_observer": "5/5 PASS",
+    "assembleLab": "PASS",
+    "lintLab": {
+      "status": "PASS",
+      "errors": 0,
+      "warnings": 35
+    },
+    "initial_failure": "stale exact-string lifecycle validator; fixed without app code change"
+  }
+}
