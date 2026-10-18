@@ -7,3 +7,7 @@ kotlinc app/src/main/java/io/jarvis/mobile/diagnostics/VoiceTaskTrace.kt \
   app/src/main/java/io/jarvis/mobile/ui/RuntimePresentation.kt \
   tests/kotlin/RuntimePresentationTest.kt -include-runtime -d "$tmp/test.jar"
 java -jar "$tmp/test.jar"
+kotlinc app/src/main/java/io/jarvis/mobile/diagnostics/VoiceTaskTrace.kt \
+  app/src/main/java/io/jarvis/mobile/ui/RuntimePresentation.kt \
+  tests/kotlin/RuntimePresentationActivityObserverTest.kt -include-runtime -d "$tmp/observer.jar"
+java -jar "$tmp/observer.jar"
