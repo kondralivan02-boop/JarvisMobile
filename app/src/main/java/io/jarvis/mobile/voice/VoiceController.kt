@@ -203,7 +203,7 @@ class VoiceController(
     override fun onPartialResults(partialResults: Bundle?) = Unit
 
     override fun onResults(results: Bundle?) {
-        if (!recognitionActive || destroyed) return
+        if (!recognitionActive || destroyed || microphoneMuted()) return
         recognitionActive = false
         mainHandler.removeCallbacks(retryListening)
         val hypotheses = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
