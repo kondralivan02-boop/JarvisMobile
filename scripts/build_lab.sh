@@ -50,6 +50,8 @@ if command -v kotlinc >/dev/null 2>&1 && command -v java >/dev/null 2>&1; then
     bash scripts/test_cognitive_android_volume_jvm.sh
     bash scripts/test_cognitive_android_torch_jvm.sh
     bash scripts/test_task_context_v0_jvm.sh
+    bash scripts/test_clarification_meaning_jvm.sh
+    bash scripts/test_voice_clarification_shadow_jvm.sh
     bash scripts/test_cloud_no_action_reply.sh
 else
     echo "SKIP: host Kotlin/JVM regression suites (kotlinc/java unavailable); Android Gradle compilation still required"
