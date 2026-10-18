@@ -8,6 +8,8 @@ object LocalBrainShadowObserver {
 
     @Volatile private var sink: Sink? = null
 
+    internal fun enabled(): Boolean = sink != null
+
     fun install(observer: Sink?) {
         TaskContext.invalidateAll()
         sink = observer

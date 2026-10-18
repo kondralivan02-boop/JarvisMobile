@@ -42,6 +42,29 @@ object AgentRuntime {
 
     fun snapshot(): AgentState = state.get()
 
+    /** Explicit shadow connector; no automatic text parsing, routing or Android dispatch. */
+    fun beginShadowMeaning(task: TaskContext.Task, meaning: TaskContext.Meaning,
+        turn: TaskContext.Turn): TaskContext.MeaningSnapshot? {
+        if (!io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab") ||
+            !LocalBrainShadowObserver.enabled()) return null
+        val epoch = io.jarvis.mobile.agent.AgentCommandCancellation.snapshot()
+        val result = TaskContext.beginMeaning(task, meaning, turn, epoch) ?: return null
+        return result.takeIf { LocalBrainShadowObserver.enabled() &&
+            io.jarvis.mobile.agent.AgentCommandCancellation.isActive(epoch) &&
+            TaskContext.isMeaningFresh(it.token, epoch) }
+    }
+
+    fun clarifyShadowMeaning(token: TaskContext.MeaningToken, downSteps: Int,
+        turn: TaskContext.Turn): TaskContext.MeaningSnapshot? {
+        if (!io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab") ||
+            !LocalBrainShadowObserver.enabled()) return null
+        val epoch = io.jarvis.mobile.agent.AgentCommandCancellation.snapshot()
+        val result = TaskContext.clarifyMeaning(token, downSteps, turn, epoch) ?: return null
+        return result.takeIf { LocalBrainShadowObserver.enabled() &&
+            io.jarvis.mobile.agent.AgentCommandCancellation.isActive(epoch) &&
+            TaskContext.isMeaningFresh(it.token, epoch) }
+    }
+
     fun matchLocal(command: String, hasAttachment: Boolean = false): LocalCommandRouter.Match? {
         if (hasAttachment) return null
         val epoch = io.jarvis.mobile.agent.AgentCommandCancellation.snapshot()

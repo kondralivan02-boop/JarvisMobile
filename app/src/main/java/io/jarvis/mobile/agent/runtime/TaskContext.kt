@@ -38,7 +38,31 @@ object TaskContext {
         }
     }
 
-    private data class Slot(val generation: Long, val task: Task?)
+    /** Structured shadow hypothesis, never a parsed command or an execution permit. */
+    enum class Origin { USER_TURN, MODEL, CELL }
+    data class Turn(val id: String, val origin: Origin) {
+        init { require(id.isNotBlank() && id.length <= 128) }
+    }
+    data class Meaning(
+        val downSteps: Int? = null,
+        val conditions: List<String> = emptyList(),
+        val negations: Set<String> = emptySet(),
+        val order: List<String> = emptyList(),
+        val unsupported: Set<String> = emptySet()
+    ) {
+        init {
+            require(downSteps == null || downSteps in 1..10)
+            require(listOf(conditions, negations, order, unsupported).all { values ->
+                values.size <= 16 && values.all { it.isNotBlank() && it.length <= 128 }
+            })
+        }
+    }
+    data class MeaningToken(val processId: String, val taskId: Long,
+        val generation: Long, val epoch: Long, val revision: Long)
+    data class MeaningSnapshot(val token: MeaningToken, val meaning: Meaning, val turns: List<Turn>)
+
+    private val processId = java.util.UUID.randomUUID().toString()
+    private data class Slot(val generation: Long, val task: Task?, val meaning: MeaningSnapshot? = null)
 
     private val ids = AtomicLong(0L)
     private val slot = AtomicReference(Slot(0L, null))
@@ -106,6 +130,55 @@ object TaskContext {
 
     fun current(): Task? = slot.get().task
 
+    /** Explicit structured input only. Origin labels are provenance, not authentication. */
+    fun beginMeaning(task: Task, meaning: Meaning, turn: Turn, currentEpoch: Long): MeaningSnapshot? {
+        if (turn.origin != Origin.USER_TURN || task.cancellationEpoch != currentEpoch) return null
+        val frozen = meaning.copy(
+            conditions = java.util.Collections.unmodifiableList(ArrayList(meaning.conditions)),
+            negations = java.util.Collections.unmodifiableSet(LinkedHashSet(meaning.negations)),
+            order = java.util.Collections.unmodifiableList(ArrayList(meaning.order)),
+            unsupported = java.util.Collections.unmodifiableSet(LinkedHashSet(meaning.unsupported)))
+        while (true) {
+            val current = slot.get()
+            if (current.meaning != null || !live(current, task)) return null
+            val snapshot = MeaningSnapshot(MeaningToken(processId, task.taskId,
+                task.requestGeneration, currentEpoch, 1), frozen, listOf(turn))
+            if (slot.compareAndSet(current, current.copy(meaning = snapshot))) return snapshot
+        }
+    }
+
+    /** Fills only the missing quantity. A second turn cannot erase conditions or prohibitions. */
+    fun clarifyMeaning(token: MeaningToken, downSteps: Int, turn: Turn, currentEpoch: Long): MeaningSnapshot? {
+        if (turn.origin != Origin.USER_TURN || downSteps !in 1..10) return null
+        while (true) {
+            val current = slot.get()
+            val previous = freshMeaning(current, token, currentEpoch) ?: return null
+            if (previous.meaning.downSteps != null || previous.turns.any { it.id == turn.id }) return null
+            val next = previous.copy(token = token.copy(revision = token.revision + 1),
+                meaning = previous.meaning.copy(downSteps = downSteps),
+                turns = java.util.Collections.unmodifiableList(previous.turns + turn))
+            if (slot.compareAndSet(current, current.copy(meaning = next))) return next
+        }
+    }
+
+    fun meaning(token: MeaningToken, currentEpoch: Long): MeaningSnapshot? =
+        freshMeaning(slot.get(), token, currentEpoch)
+
+    fun isMeaningFresh(token: MeaningToken, currentEpoch: Long): Boolean = meaning(token, currentEpoch) != null
+
+    private fun live(current: Slot, task: Task): Boolean = current.task?.let {
+        it.taskId == task.taskId && it.requestGeneration == task.requestGeneration &&
+            it.cancellationEpoch == task.cancellationEpoch &&
+            it.stage != Stage.CANCELLED && it.stage != Stage.CLOSED
+    } == true && current.generation == task.requestGeneration
+
+    private fun freshMeaning(current: Slot, token: MeaningToken, currentEpoch: Long): MeaningSnapshot? {
+        val snapshot = current.meaning ?: return null
+        val task = current.task ?: return null
+        return snapshot.takeIf { token.processId == processId && token == it.token &&
+            token.epoch == currentEpoch && live(current, task) }
+    }
+
     /** Same id and request generation, and not yet cancelled or closed. */
     fun isFresh(task: Task): Boolean {
         val current = slot.get()
@@ -130,7 +203,8 @@ object TaskContext {
                 !accept(live)
             ) return null
             val next = live.copy(stage = to)
-            if (slot.compareAndSet(current, Slot(current.generation, next))) return next
+            if (slot.compareAndSet(current, current.copy(task = next,
+                    meaning = if (to == Stage.CANCELLED || to == Stage.CLOSED) null else current.meaning))) return next
         }
     }
 }
