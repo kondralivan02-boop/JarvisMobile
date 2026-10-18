@@ -59,6 +59,12 @@ fun main() {
     }
     val mismatchedDown=down.copy(slots=Contract.Slots(direction=Contract.Direction.UP,relativeSteps=1))
     expect(synapse(p=mismatchedDown).isFailure)
+    val vetoedCandidate=candidate.copy(constraints=setOf("negation"))
+    val incompleteCandidate=candidate.copy(missingSlots=setOf("target"))
+    for (bad in listOf(vetoedCandidate,incompleteCandidate)) {
+        expect(Adapter.inspect(bad,world(),5,5,now,true,true,{true}) is Adapter.Verdict.Rejected)
+        expect(synapse(p=bad).isFailure)
+    }
     expect(synapse(current=6).isFailure)
     expect(synapse(owner=false).isFailure)
     expect(synapse(active={false}).isFailure)
@@ -108,6 +114,8 @@ fun main() {
         Core.Observation(Core.Fact(torchKey,"true"),now,Core.Source.DEVICE_ADAPTER)))).isFailure)
     expect(torch(p=torchOn.copy(slots=Contract.Slots(enabled=false))).isFailure)
     expect(torch(p=torchOn.copy(slots=Contract.Slots())).isFailure)
+    expect(torch(p=torchOn.copy(constraints=setOf("forbidden"))).isFailure)
+    expect(torch(p=torchOn.copy(missingSlots=setOf("device"))).isFailure)
     expect(torch(p=torchOn.copy(slots=Contract.Slots(enabled=true,direction=Contract.Direction.UP))).isFailure)
     expect(torch(p=torchOn.copy(slots=Contract.Slots(enabled=true,relativeSteps=1))).isFailure)
     expect(torch(p=candidate).isFailure) // A volume suggestion cannot trigger torch.

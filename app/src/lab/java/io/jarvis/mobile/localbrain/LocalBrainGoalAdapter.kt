@@ -18,6 +18,7 @@ object LocalBrainGoalAdapter {
         if(!isActive() || expectedEpoch<0 || expectedEpoch!=currentEpoch) return Verdict.Rejected("CANCELLED")
         if(!ownerReady || !unlocked) return Verdict.Rejected("NATIVE_REVIEW_REQUIRED")
         if(p.decision!=LocalBrainContract.Decision.CANDIDATE_ONLY) return Verdict.Rejected("NOT_CANDIDATE")
+        if(p.constraints.isNotEmpty() || p.missingSlots.isNotEmpty()) return Verdict.Rejected("UNRESOLVED_CONSTRAINTS")
         val fresh=world.observations.filter {
             it.source==Core.Source.DEVICE_ADAPTER &&
                 it.timestampMs in 0..nowMs && nowMs-it.timestampMs<=5000
