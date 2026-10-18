@@ -12,7 +12,9 @@ controller = (root / "app/src/main/java/io/jarvis/mobile/voice/VoiceController.k
 diag = (root / "app/src/main/java/io/jarvis/mobile/diagnostics/RuntimeDiagnostics.kt").read_text(encoding="utf-8")
 status = (root / "app/src/main/java/io/jarvis/mobile/accessibility/JarvisAccessibilityStatus.kt").read_text(encoding="utf-8")
 checks = {
-    "compact microphone switch": 'button("МИК: ВКЛ")' in main and "voiceRow.addView(toggle)" in main,
+    "compact monochrome microphone icon beside Stop": 'ImageButton(this)' in main and "voiceRow.addView(toggle" in main,
+    "microphone icon switches slash state": "R.drawable.ic_jarvis_microphone_off" in main and "R.drawable.ic_jarvis_microphone" in main,
+    "no red oversized microphone control": 'button("МИК: ВКЛ")' not in main and 'root.addView(toggle)' not in main,
     "synchronous persisted lock": '.putBoolean(LabMicrophonePrivacyGate.MUTED_KEY, disable).commit()' in main,
     "mute does not stop Jarvis": 'stopCurrentCommand()' not in main[main.index("private fun toggleMicrophonePrivacy()"):main.index("private fun toggleVoiceMode()")],
     "mute keeps TTS intact": 'voice.stopMicrophoneCapture()' in main,
