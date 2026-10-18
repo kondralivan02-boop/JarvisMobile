@@ -101,6 +101,8 @@ class JarvisAccessibilityService : AccessibilityService() {
         if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
             event?.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
             invalidatePendingLabConfirmation(windowChange=true)
+            if (io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab"))
+                outsideActionOverlay.requestRefresh()
         }
     }
 
