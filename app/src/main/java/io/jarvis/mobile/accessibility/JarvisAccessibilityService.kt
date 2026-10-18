@@ -114,7 +114,11 @@ class JarvisAccessibilityService : AccessibilityService() {
         }
     }
 
-    override fun onInterrupt() { invalidatePendingLabConfirmation(); clearGestureIndicator() }
+    override fun onInterrupt() {
+        invalidatePendingLabConfirmation()
+        clearGestureIndicator()
+        if (io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab")) outsideActionOverlay.hide()
+    }
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
         invalidatePendingLabConfirmation()
