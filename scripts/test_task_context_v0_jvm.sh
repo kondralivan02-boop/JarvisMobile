@@ -10,6 +10,7 @@ kotlinc \
   "$repo_root/app/src/main/java/io/jarvis/mobile/agent/ConfirmationTicketGate.kt" \
   "$repo_root/app/src/main/java/io/jarvis/mobile/agent/AgentCommandCancellation.kt" \
   "$repo_root/app/src/main/java/io/jarvis/mobile/agent/runtime/TaskContext.kt" \
+  "$repo_root/app/src/main/java/io/jarvis/mobile/agent/runtime/ShadowTaskQueue.kt" \
   "$repo_root/app/src/main/java/io/jarvis/mobile/agent/runtime/LocalBrainShadowObserver.kt" \
   "$repo_root/tests/kotlin/TaskContextV0Test.kt" \
   -include-runtime -d "$tmp/task-context-v0.jar"

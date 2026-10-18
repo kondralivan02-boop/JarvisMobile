@@ -133,5 +133,39 @@ fun main(args: Array<String>) {
     verify(TaskContext.publish(forged, 0L) == null && !forged.authorityGranted,
         "a forged task id cannot restore permission in this process")
 
+
+    // Reproduce queue overflow with a real ThreadPoolExecutor, not a mocked
+    // "rejection". The third pending shadow request must be cancelled.
+    val enteredWorker = java.util.concurrent.CountDownLatch(1)
+    val allowFinish = java.util.concurrent.CountDownLatch(1)
+    val saturatedExecutor = java.util.concurrent.ThreadPoolExecutor(
+        1, 1, 10L, java.util.concurrent.TimeUnit.SECONDS,
+        java.util.concurrent.ArrayBlockingQueue<Runnable>(1),
+        java.util.concurrent.ThreadPoolExecutor.AbortPolicy()
+    )
+    try {
+        val runningTask = requireNotNull(TaskContext.advance(TaskContext.begin(21L), TaskContext.Stage.QUEUED))
+        verify(ShadowTaskQueue.submit(saturatedExecutor, runningTask) {
+            enteredWorker.countDown()
+            check(allowFinish.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        }, "first task admitted")
+        verify(enteredWorker.await(5, java.util.concurrent.TimeUnit.SECONDS), "worker entered")
+        val waitingTask = requireNotNull(TaskContext.advance(TaskContext.begin(21L), TaskContext.Stage.QUEUED))
+        verify(ShadowTaskQueue.submit(saturatedExecutor, waitingTask) { }, "second task occupies pending slot")
+        val overflowTask = requireNotNull(TaskContext.advance(TaskContext.begin(21L), TaskContext.Stage.QUEUED))
+        verify(!ShadowTaskQueue.submit(saturatedExecutor, overflowTask) {
+            error("rejected work must not run")
+        }, "third task rejected on full bounded queue")
+        verify(TaskContext.current()?.stage == TaskContext.Stage.CANCELLED &&
+            !TaskContext.isFresh(overflowTask),
+            "rejected shadow task is explicitly cancelled")
+        verify(!overflowTask.authorityGranted && !TaskContext.authorityFor(overflowTask.taskId),
+            "queue overflow cannot issue Android authority")
+    } finally {
+        allowFinish.countDown()
+        saturatedExecutor.shutdownNow()
+        check(saturatedExecutor.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS))
+    }
+
     println("TaskContextV0: $checks/$checks PASS")
 }

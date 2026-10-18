@@ -13,6 +13,7 @@ import io.jarvis.mobile.agent.AgentCommandCancellation
 import io.jarvis.mobile.agent.AndroidOperationAuthority
 import io.jarvis.mobile.agent.runtime.LocalBrainShadowObserver
 import io.jarvis.mobile.agent.runtime.TaskContext
+import io.jarvis.mobile.agent.runtime.ShadowTaskQueue
 import io.jarvis.mobile.agent.runtime.cognitive.CognitiveAndroidVolumeObservation
 import io.jarvis.mobile.agent.runtime.cognitive.CognitiveAndroidTorchObservation
 import io.jarvis.mobile.agent.runtime.cognitive.GoalReasoningCore as Core
@@ -30,7 +31,7 @@ object LocalBrainFeature {
     private val captureSequence=AtomicLong()
     private val attempts=AtomicLong();private val candidates=AtomicLong();private val failures=AtomicLong();private val inspected=AtomicLong()
     private val pool=ThreadPoolExecutor(0,1,10,TimeUnit.SECONDS,ArrayBlockingQueue(1),
-        { r -> Thread(r,"Jarvis-LB-shadow").apply { isDaemon=true } },ThreadPoolExecutor.DiscardPolicy())
+        { r -> Thread(r,"Jarvis-LB-shadow").apply { isDaemon=true } },ThreadPoolExecutor.AbortPolicy())
 
     fun attach(context:Context,panel:LinearLayout) {
         if(!BuildConfig.APPLICATION_ID.endsWith(".lab") || !BuildConfig.LOCAL_BRAIN_SHADOW_ENABLED) return
@@ -60,16 +61,18 @@ object LocalBrainFeature {
         fun valid()=enabled && ownGeneration==generation.get() && active() &&
             AgentCommandCancellation.isActive(epoch) && TaskContext.isFresh(task)
         if(!valid()) { TaskContext.cancel(task); return }
-        pool.execute {
+        // Reject overflow explicitly. The newest shadow task must not remain QUEUED
+        // when a saturated one-slot worker silently discards its Runnable.
+        ShadowTaskQueue.submit(pool,task) {
             var bytes:ByteArray?=null
             try {
-                if(!valid()) return@execute
+                if(!valid()) return@submit
                 // Loading, JNI-free inference and release all happen on this worker.
                 check(Looper.myLooper()!=Looper.getMainLooper())
-                val lock=context.getSystemService(KeyguardManager::class.java) ?: return@execute
-                if(lock.isDeviceLocked || lock.isKeyguardLocked) return@execute
+                val lock=context.getSystemService(KeyguardManager::class.java) ?: return@submit
+                if(lock.isDeviceLocked || lock.isKeyguardLocked) return@submit
                 AndroidOperationAuthority.requireOwner(context)
-                if(!valid()) return@execute
+                if(!valid()) return@submit
                 attempts.incrementAndGet()
                 bytes=context.assets.open("local_brain/model-int8.bin").use { input ->
                     val bounded=ByteArray(LocalBrainModel.MAX_FILE_BYTES+1)
@@ -85,7 +88,7 @@ object LocalBrainFeature {
                 val hash=MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 255) }
                 check(hash==MODEL_SHA) { "MODEL_INTEGRITY" }
                 val result=LocalBrainModel.load(bytes).use { it.infer(text) }
-                if(!valid()) return@execute
+                if(!valid()) return@submit
                 if(result.decision==LocalBrainContract.Decision.CANDIDATE_ONLY) candidates.incrementAndGet()
                 val wantsVolume=result.capability in setOf(
                     LocalBrainContract.Capability.VOLUME_UP, LocalBrainContract.Capability.VOLUME_DOWN)
@@ -94,12 +97,12 @@ object LocalBrainFeature {
                 if((wantsVolume || wantsTorch) && valid()) {
                     // taskId stays the shadow identity. captureSequence below is only
                     // the Android observation number and must not be reused as either.
-                    val inspecting=TaskContext.advance(task,TaskContext.Stage.INSPECTING) ?: return@execute
+                    val inspecting=TaskContext.advance(task,TaskContext.Stage.INSPECTING) ?: return@submit
                     if(wantsVolume) {
-                        val audio=context.getSystemService(AudioManager::class.java) ?: return@execute
+                        val audio=context.getSystemService(AudioManager::class.java) ?: return@submit
                         val index=audio.getStreamVolume(AudioManager.STREAM_MUSIC)
                         val max=audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-                        if(max<=0 || index !in 0..max || !valid()) return@execute
+                        if(max<=0 || index !in 0..max || !valid()) return@submit
                         val now=SystemClock.elapsedRealtime()
                         val world=Core.World(captureSequence.incrementAndGet(),listOf(
                             Core.Observation(Core.Fact("audio.media.volume.index",index.toString()),now,Core.Source.DEVICE_ADAPTER),
