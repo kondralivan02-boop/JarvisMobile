@@ -11,7 +11,7 @@ fun main() {
     fun world(time:Long=now,source:Core.Source=Core.Source.DEVICE_ADAPTER)=Core.World(5,listOf(
         Core.Observation(Core.Fact("audio.media.volume.index","4"),time,source),
         Core.Observation(Core.Fact("audio.media.volume.max","10"),time,source)))
-    val candidate=Contract.Proposal(Contract.SpeechAct.COMMAND,Contract.Capability.VOLUME_UP,Contract.Decision.CANDIDATE_ONLY)
+    val candidate=Contract.Proposal(Contract.SpeechAct.COMMAND,Contract.Capability.VOLUME_UP,Contract.Decision.CANDIDATE_ONLY,slots=Contract.Slots(direction=Contract.Direction.UP,relativeSteps=1))
     fun inspect(w:Core.World=world(),current:Long=5,owner:Boolean=true,unlocked:Boolean=true,active:()->Boolean={true}) =
         Adapter.inspect(candidate,w,5,current,now,owner,unlocked,active)
     val result=inspect() as Adapter.Verdict.Hypothesis
@@ -44,10 +44,21 @@ fun main() {
     expect(!link.authorityGranted && !link.deviceEffectVerified && !link.nativeConfirmationSatisfied)
     expect(io.jarvis.mobile.agent.runtime.cognitive.CognitiveStepHandoff.runtimeEntry()==
         io.jarvis.mobile.agent.runtime.cognitive.CognitiveStepHandoff.Verdict.Disabled)
-    val down=candidate.copy(capability=Contract.Capability.VOLUME_DOWN)
+    val down=candidate.copy(capability=Contract.Capability.VOLUME_DOWN,slots=Contract.Slots(direction=Contract.Direction.DOWN,relativeSteps=1))
     val downLink=synapse(p=down).getOrThrow() as
         io.jarvis.mobile.agent.runtime.cognitive.CognitiveStepHandoff.Verdict.RequiresNativeGate
     expect(downLink.action==io.jarvis.mobile.agent.Action.SetVolume(30))
+    // Fail closed on inconsistent model-supplied slots, even when capability is recognized.
+    val wrongDirection=candidate.copy(slots=Contract.Slots(direction=Contract.Direction.DOWN,relativeSteps=1))
+    val wrongSteps=candidate.copy(slots=Contract.Slots(direction=Contract.Direction.UP,relativeSteps=2))
+    val missingSlots=candidate.copy(slots=Contract.Slots())
+    val extraVolumeSlot=candidate.copy(slots=Contract.Slots(enabled=true,direction=Contract.Direction.UP,relativeSteps=1))
+    for (bad in listOf(wrongDirection,wrongSteps,missingSlots,extraVolumeSlot)) {
+        expect(Adapter.inspect(bad,world(),5,5,now,true,true,{true}) is Adapter.Verdict.Rejected)
+        expect(synapse(p=bad).isFailure)
+    }
+    val mismatchedDown=down.copy(slots=Contract.Slots(direction=Contract.Direction.UP,relativeSteps=1))
+    expect(synapse(p=mismatchedDown).isFailure)
     expect(synapse(current=6).isFailure)
     expect(synapse(owner=false).isFailure)
     expect(synapse(active={false}).isFailure)
@@ -97,6 +108,8 @@ fun main() {
         Core.Observation(Core.Fact(torchKey,"true"),now,Core.Source.DEVICE_ADAPTER)))).isFailure)
     expect(torch(p=torchOn.copy(slots=Contract.Slots(enabled=false))).isFailure)
     expect(torch(p=torchOn.copy(slots=Contract.Slots())).isFailure)
+    expect(torch(p=torchOn.copy(slots=Contract.Slots(enabled=true,direction=Contract.Direction.UP))).isFailure)
+    expect(torch(p=torchOn.copy(slots=Contract.Slots(enabled=true,relativeSteps=1))).isFailure)
     expect(torch(p=candidate).isFailure) // A volume suggestion cannot trigger torch.
     expect(torch(epoch=6).isFailure)
     expect(torch(owner=false).isFailure)

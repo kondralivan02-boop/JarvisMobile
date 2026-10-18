@@ -27,6 +27,12 @@ object LocalBrainGoalAdapter {
             return Verdict.Rejected("CONTRADICTORY_WORLD")
         val goalAndCapability = when(p.capability) {
             LocalBrainContract.Capability.VOLUME_UP, LocalBrainContract.Capability.VOLUME_DOWN -> {
+                val expectedSlots=LocalBrainContract.Slots(
+                    direction=if(p.capability==LocalBrainContract.Capability.VOLUME_UP)
+                        LocalBrainContract.Direction.UP else LocalBrainContract.Direction.DOWN,
+                    relativeSteps=1
+                )
+                if(p.slots!=expectedSlots) return Verdict.Rejected("INCONSISTENT_SLOTS")
                 val delta=if(p.capability==LocalBrainContract.Capability.VOLUME_UP) 1 else -1
                 val indexKey="audio.media.volume.index";val maximumKey="audio.media.volume.max"
                 val current=fresh.singleOrNull { it.fact.key==indexKey }?.fact?.value?.toIntOrNull()
@@ -42,7 +48,7 @@ object LocalBrainGoalAdapter {
                 // This is a PURE contract test, not Android flashlight observation.
                 // Only a future vetted native adapter may supply actual torch state.
                 val intended=p.capability==LocalBrainContract.Capability.FLASHLIGHT_ON
-                if(p.slots.enabled!=intended) return Verdict.Rejected("INCONSISTENT_SLOTS")
+                if(p.slots!=LocalBrainContract.Slots(enabled=intended)) return Verdict.Rejected("INCONSISTENT_SLOTS")
                 val key="device.flashlight.enabled"
                 val state=fresh.singleOrNull { it.fact.key==key }?.fact?.value
                 if(state!="true" && state!="false") return Verdict.Rejected("MISSING_CONTEXT")
