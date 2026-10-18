@@ -279,7 +279,7 @@ class MainActivity : Activity() {
             contentDescription = "Отменить команду и остановить голос"
         })
         if (BuildConfig.APPLICATION_ID.endsWith(".lab")) {
-            val toggle = button("Микрофон: ВКЛ") { toggleMicrophonePrivacy() }
+            val toggle = button("МИК: ВКЛ") { toggleMicrophonePrivacy() }
             microphonePrivacyButton = toggle
             voiceRow.addView(toggle)
             updateMicrophonePrivacyUi()
@@ -999,7 +999,7 @@ class MainActivity : Activity() {
     private fun updateMicrophonePrivacyUi() {
         if (!BuildConfig.APPLICATION_ID.endsWith(".lab")) return
         val muted = microphoneMuted()
-        microphonePrivacyButton?.text = if (muted) "Микрофон: ВЫКЛ" else "Микрофон: ВКЛ"
+        microphonePrivacyButton?.text = if (muted) "МИК: ВЫКЛ" else "МИК: ВКЛ"
         microphonePrivacyButton?.backgroundTintList = android.content.res.ColorStateList.valueOf(
             if (muted) Color.rgb(57, 68, 76) else Color.rgb(49, 64, 72)
         )
