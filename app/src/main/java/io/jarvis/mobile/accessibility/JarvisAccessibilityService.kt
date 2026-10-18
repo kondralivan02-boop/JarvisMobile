@@ -123,6 +123,10 @@ class JarvisAccessibilityService : AccessibilityService() {
     override fun onUnbind(intent: android.content.Intent?): Boolean {
         invalidatePendingLabConfirmation()
         clearGestureIndicator()
+        if (io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab")) {
+            io.jarvis.mobile.ui.RuntimePresentation.stopObservingActivity(presentationObserver)
+            outsideActionOverlay.detach()
+        }
         if (instance === this) instance = null
         return super.onUnbind(intent)
     }
