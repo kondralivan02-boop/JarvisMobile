@@ -161,6 +161,17 @@ fun main() {
     val first=oldActive!!;expect(first())
     Observer.observe("второй",5) {true};expect(!first())
     val second=oldActive!!;Observer.install(null);expect(!second())
+    // Disable/reinstall during active(): never enqueue the captured stale sink.
+    var staleDispatches=0
+    val reusedSink=Observer.Sink { _,_,_ ->staleDispatches++ }
+    Observer.install(reusedSink)
+    Observer.observe("устаревший",5) { Observer.install(null);true }
+    expect(staleDispatches==0)
+    Observer.install(reusedSink)
+    Observer.observe("устаревший",5) { Observer.install(reusedSink);true }
+    expect(staleDispatches==0)
+    Observer.observe("актуальный",5) {true}
+    expect(staleDispatches==1)
     Observer.install { _,_,_ ->error("optional backend failed") }
     expect(runCatching { Observer.observe("фонарь",5) {true} }.isSuccess)
     expect(runCatching { Observer.observe("фонарь",5) {error("cancel callback failed")} }.isSuccess)
