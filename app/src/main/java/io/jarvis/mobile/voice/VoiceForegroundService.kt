@@ -354,6 +354,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         hearingEpoch += 1
         hearingDeferredSpeech = null
         hearingCapture.close()
+        VoiceClarificationShadow.reset()
         shuttingDown = true
         cancelTrackedTasks()
         commandGeneration.incrementAndGet()
@@ -796,6 +797,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         cancelTrackedTasks()
         VoiceTaskTrace.note(0L, VoiceTaskTrace.Event.CANCELLED, VoiceTaskTrace.Evidence.CANCELLED)
         AgentCommandCancellation.cancel()
+        VoiceClarificationShadow.reset()
         commandGeneration.incrementAndGet()
         interruptActiveCommand()
         ConfirmationTicketGate.discard(pendingConfirmationTicket)
@@ -833,7 +835,11 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         // Resolve the local fast-path before touching the saved OpenAI session.
         // Local phone commands must remain responsive even when the session is
         // expired or the device is completely offline.
-        val localMatch = AgentRuntime.matchLocal(command)
+        // The shadow cannot select or bypass the existing command route.
+        val shadowMeaning = runCatching {
+            VoiceClarificationShadow.observeAccepted(command, "voice:$traceId", SystemClock.elapsedRealtime())
+        }.getOrNull()
+        val localMatch = AgentRuntime.matchLocal(command, observeShadow = shadowMeaning == null)
         VoiceDiagnosticSession.recordRoute(traceId, command, localMatch != null)
         VoiceTaskTrace.note(
             traceId,

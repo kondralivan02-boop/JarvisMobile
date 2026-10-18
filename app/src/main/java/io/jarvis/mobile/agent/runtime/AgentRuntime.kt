@@ -65,13 +65,13 @@ object AgentRuntime {
             TaskContext.isMeaningFresh(it.token, epoch) }
     }
 
-    fun matchLocal(command: String, hasAttachment: Boolean = false): LocalCommandRouter.Match? {
+    fun matchLocal(command: String, hasAttachment: Boolean = false, observeShadow: Boolean = true): LocalCommandRouter.Match? {
         if (hasAttachment) return null
         val epoch = io.jarvis.mobile.agent.AgentCommandCancellation.snapshot()
         // Read-only shadow only. When a sink is installed, the observer opens a
         // TaskContext whose taskId is not this cancellation epoch and is not an
         // Android observation number. The shadow result cannot select the route.
-        LocalBrainShadowObserver.observe(command, epoch) {
+        if (observeShadow) LocalBrainShadowObserver.observe(command, epoch) {
             io.jarvis.mobile.agent.AgentCommandCancellation.isActive(epoch)
         }
         // The hypothesis is deliberately NOT used to choose this route.
