@@ -303,8 +303,9 @@ require(
 # recreate the foreground notification after STOP or mislabel a stopped session.
 for callback in ('onReadyForSpeech', 'onBeginningOfSpeech', 'onEndOfSpeech'):
     body = method(service, callback)
-    require('if (!running || !recognitionActive) return' in body
-            and body.find('if (!running || !recognitionActive) return') < body.find('updateNotification('),
+    guard = 'if (!running || !recognitionActive || microphoneMuted()) return'
+    require(guard in body
+            and body.find(guard) < body.find('updateNotification('),
             f'{callback}: ignore stale status before updating notification')
 notify = service[service.find('private fun updateNotification('):service.find('private fun buildNotification(')]
 require('if (!running) return' in notify
