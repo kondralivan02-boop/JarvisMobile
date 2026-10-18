@@ -25,7 +25,9 @@ fun main(args: Array<String>) {
             Case("включи фонарь и выключи музыку", LocalBrainContract.SpeechAct.AMBIGUOUS, "needs_scope_or_slots"),
             Case("настройки или громкость", LocalBrainContract.SpeechAct.AMBIGUOUS, "needs_scope_or_slots"),
             Case("если можешь открой настройки", LocalBrainContract.SpeechAct.AMBIGUOUS, "needs_scope_or_slots"),
-            Case("сделай звук на 70 процентов", LocalBrainContract.SpeechAct.AMBIGUOUS, "needs_scope_or_slots"),
+            // A digit is an explicit quantity. The veto returns this before the
+            // older needs_scope_or_slots digit clause, which is now unreachable.
+            Case("сделай звук на 70 процентов", LocalBrainContract.SpeechAct.AMBIGUOUS, "unsupported_quantity_or_time"),
             Case("почему громкость тихая", LocalBrainContract.SpeechAct.QUESTION, "question"),
             Case("расскажи как сделать музыку тише", LocalBrainContract.SpeechAct.EXPLANATION, "discussion"),
             Case("включи авиарежим", LocalBrainContract.SpeechAct.UNKNOWN, "unsupported_or_sensitive"),
