@@ -4,6 +4,7 @@
 This is a static source contract, not a JVM, Gradle or device test.
 """
 from pathlib import Path
+import re
 
 ROOT = Path(__file__).resolve().parents[1]
 voice = (ROOT / "app/src/main/java/io/jarvis/mobile/voice/VoiceForegroundService.kt").read_text()
@@ -33,9 +34,9 @@ for required in (
     "VoiceTaskTrace.Evidence.BLOCKED",
     "TaskEvidenceLedger.blocked(traceId)",
     "scheduleListen(250L)",
-    "return",
 ):
     assert required in blocked, f"VOICE_SHADOW: missing terminal evidence/rearm {required}"
+assert re.search(r"(?m)^\\s*return\\s*$", blocked), "VOICE_SHADOW: missing terminal return"
 for forbidden in ("AgentRuntime.matchLocal(", "AgentRuntime.plan(", "ownerGate.", "orchestrator."):
     assert forbidden not in blocked, f"VOICE_SHADOW: execution in quarantine: {forbidden}"
 
