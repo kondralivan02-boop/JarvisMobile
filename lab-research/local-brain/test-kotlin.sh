@@ -21,3 +21,9 @@ kotlinc "$root/app/src/lab/java/io/jarvis/mobile/localbrain/LocalBrainContract.k
  "$root/app/src/lab/java/io/jarvis/mobile/localbrain/LocalBrainModel.kt" \
  "$root/lab-research/local-brain/LocalBrainModelTest.kt" -include-runtime -d "$tmp/brain.jar"
 java -jar "$tmp/brain.jar" "$root/lab-research/local-brain/v2/model-int8.bin" "$tmp/cases.tsv"
+
+# Strict Cyrillic veto regression uses the same checked-in INT8 weights.
+kotlinc "$root/app/src/lab/java/io/jarvis/mobile/localbrain/LocalBrainContract.kt" \
+ "$root/app/src/lab/java/io/jarvis/mobile/localbrain/LocalBrainModel.kt" \
+ "$root/lab-research/local-brain/LocalBrainVetoUnicodeTest.kt" -include-runtime -d "$tmp/brain-veto.jar"
+java -jar "$tmp/brain-veto.jar" "$root/lab-research/local-brain/v2/model-int8.bin"
