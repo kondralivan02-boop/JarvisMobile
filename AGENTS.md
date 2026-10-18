@@ -52,3 +52,21 @@ Before reporting project state, ask:
 5. Am I following the latest user framing instead of the evidence?
 
 If answers 1–2 are empty, the state is **UNVERIFIED**.
+
+## Cloud Agent
+
+The Cloud Agent image provides JDK 21 (`JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64`), Gradle 9.6.0, and the Android SDK at `/opt/android-sdk` (`platforms/android-37.0`, build-tools `36.0.0`, platform-tools).
+
+- Run `gradle`, not `./gradlew`. `gradle/wrapper/gradle-wrapper.jar` is not in the repository, so the wrapper cannot start. The `gradle` command on `PATH` exports `ANDROID_HOME=/opt/android-sdk`.
+- Install platform `platforms;android-37.0`. The id `platforms;android-37` in `.github/workflows/android-build.yml` is no longer in the SDK repository.
+- Contract checks, then the debug build, match CI:
+
+```
+python3 scripts/validate_action_contract.py
+python3 scripts/validate_security_contract.py
+python3 scripts/validate_attachment_contract.py
+python3 scripts/validate_ui_contract.py
+gradle --no-daemon :app:assembleDebug
+```
+
+`JARVIS_OWNER_DEVICE_SHA256` and `JARVIS_OWNER_ACCOUNT_SHA256` are optional. Unset values build the enrollment-only variant.
