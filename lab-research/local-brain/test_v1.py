@@ -9,7 +9,7 @@ class Contracts(unittest.TestCase):
         cap=np.array([0,11]); act=np.array([0,2])
         loss,g=m.loss_grad(x,cap,act)
         for name in m.p:
-            idx=tuple(0 for _ in m.p[name].shape)
+            idx=np.unravel_index(np.abs(g[name]).argmax(),g[name].shape)
             old=m.p[name][idx]; eps=1e-4
             m.p[name][idx]=old+eps; hi=m.loss_grad(x,cap,act)[0]
             m.p[name][idx]=old-eps; lo=m.loss_grad(x,cap,act)[0]
