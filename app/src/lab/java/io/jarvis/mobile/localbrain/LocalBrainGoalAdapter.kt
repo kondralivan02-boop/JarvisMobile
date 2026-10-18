@@ -6,6 +6,17 @@ import io.jarvis.mobile.agent.runtime.cognitive.GoalReasoningCore as Core
 
 /** Read-only Lab reasoning. Device facts are caller-supplied, never attested here. */
 object LocalBrainGoalAdapter {
+    /** Only complete, unconstrained torch hypotheses may trigger a native READ-ONLY sample. */
+    fun torchPreviewTarget(p: LocalBrainContract.Proposal): Boolean? {
+        if (p.decision != LocalBrainContract.Decision.CANDIDATE_ONLY ||
+            p.constraints.isNotEmpty() || p.missingSlots.isNotEmpty()) return null
+        return when (p.capability) {
+            LocalBrainContract.Capability.FLASHLIGHT_ON -> if (p.slots.enabled == true) true else null
+            LocalBrainContract.Capability.FLASHLIGHT_OFF -> if (p.slots.enabled == false) false else null
+            else -> null
+        }
+    }
+
     sealed interface Verdict {
         data class Rejected(val reason:String):Verdict
         data class Hypothesis(val proposal:Core.Proposal):Verdict {

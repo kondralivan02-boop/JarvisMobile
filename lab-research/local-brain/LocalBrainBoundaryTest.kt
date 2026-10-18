@@ -88,6 +88,19 @@ fun main() {
         Contract.Decision.CANDIDATE_ONLY,slots=Contract.Slots(enabled=true))
     val torchOff=torchOn.copy(capability=Contract.Capability.FLASHLIGHT_OFF,
         slots=Contract.Slots(enabled=false))
+    // A model hypothesis must not even start native read-only observation when
+    // its typed torch slot is inconsistent, constrained or incomplete.
+    expect(Adapter.torchPreviewTarget(torchOn) == true)
+    expect(Adapter.torchPreviewTarget(torchOff) == false)
+    expect(Adapter.torchPreviewTarget(torchOn.copy(slots=Contract.Slots())) == null)
+    expect(Adapter.torchPreviewTarget(torchOff.copy(slots=Contract.Slots())) == null)
+    expect(Adapter.torchPreviewTarget(torchOn.copy(slots=Contract.Slots(enabled=false))) == null)
+    expect(Adapter.torchPreviewTarget(torchOff.copy(slots=Contract.Slots(enabled=true))) == null)
+    expect(Adapter.torchPreviewTarget(torchOn.copy(constraints=setOf("negation"))) == null)
+    expect(Adapter.torchPreviewTarget(torchOff.copy(missingSlots=setOf("target"))) == null)
+    expect(Adapter.torchPreviewTarget(candidate) == null)
+    expect(Adapter.torchPreviewTarget(Contract.Proposal(Contract.SpeechAct.QUESTION,
+        null,Contract.Decision.ABSTAIN)) == null)
     fun torch(p:Contract.Proposal=torchOn,w:Core.World=torchWorld(),epoch:Long=5,
               owner:Boolean=true,unlocked:Boolean=true,active:()->Boolean={true}) =
         Adapter.inspectHandoffReadOnly(p,w,18,5,epoch,now,owner,unlocked,active)

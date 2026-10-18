@@ -107,11 +107,13 @@ object LocalBrainFeature {
                 ) && valid()) {
                     // The Android system reports the actual torch state via a short-lived
                     // CameraManager callback. Never write torch state from model output.
-                    val requested = result.capability == LocalBrainContract.Capability.FLASHLIGHT_ON
-                    val preview = CognitiveAndroidTorchObservation.inspectReadOnly(
-                        context, epoch + 1, epoch, requested
-                    )
-                    if(preview.isSuccess && valid()) inspected.incrementAndGet()
+                    val requested = LocalBrainGoalAdapter.torchPreviewTarget(result)
+                    if (requested != null && valid()) {
+                        val preview = CognitiveAndroidTorchObservation.inspectReadOnly(
+                            context, epoch + 1, epoch, requested
+                        )
+                        if (preview.isSuccess && valid()) inspected.incrementAndGet()
+                    }
                 }
             } catch (_:Exception) { if(valid()) failures.incrementAndGet() }
             finally { bytes?.fill(0) }
