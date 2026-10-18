@@ -21,6 +21,7 @@ python3 scripts/validate_security_contract.py
 python3 scripts/validate_operation_authority.py
 python3 scripts/validate_action_contract.py
 python3 scripts/validate_voice_lifecycle.py
+python3 scripts/validate_voice_clarification_quarantine.py
 python3 scripts/validate_user_wake_name.py
 python3 scripts/validate_hearing_integration.py
 python3 scripts/validate_voice_startup.py
