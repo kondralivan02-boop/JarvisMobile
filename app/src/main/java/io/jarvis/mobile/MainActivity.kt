@@ -109,7 +109,6 @@ class MainActivity : Activity() {
     private var voiceModeButton: Button? = null
     private var microphonePrivacyButton: Button? = null
     private var accessibilityStatus: TextView? = null
-    private var accessibilitySetupButton: Button? = null
     private var handsFreeSwitch: android.widget.Switch? = null
     private var resumedForHandsFree = false
     private var voiceModeStartRequested = false
@@ -279,18 +278,6 @@ class MainActivity : Activity() {
         }
         root.addView(voiceRow)
 
-        if (BuildConfig.APPLICATION_ID.endsWith(".lab")) {
-            accessibilityStatus = TextView(this).apply {
-                setTextColor(Color.rgb(203, 215, 221))
-                textSize = 13f
-                setPadding(0, dp(6), 0, dp(2))
-            }.also { root.addView(it) }
-            accessibilitySetupButton = button("Настроить управление экраном") {
-                // Android must require explicit user consent; never toggle accessibility here.
-                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            }.also { root.addView(it) }
-            refreshAccessibilityStatus()
-        }
 
         val settingsPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -320,6 +307,14 @@ class MainActivity : Activity() {
             addView(controls)
         }
         settingsPanel.addView(controlsScroll)
+        if (BuildConfig.APPLICATION_ID.endsWith(".lab")) {
+            accessibilityStatus = TextView(this).apply {
+                setTextColor(Color.rgb(203, 215, 221))
+                textSize = 13f
+                setPadding(dp(8), dp(4), dp(8), dp(4))
+            }.also { settingsPanel.addView(it) }
+            refreshAccessibilityStatus()
+        }
         if (BuildConfig.APPLICATION_ID.endsWith(".lab")) {
             settingsPanel.addView(TextView(this).apply {
                 text = "Как ко мне обращаться?"
@@ -983,8 +978,6 @@ class MainActivity : Activity() {
             AccessibilityConnectionPolicy.State.UNKNOWN ->
                 "Статус управления экраном неизвестен. Проверь системные настройки"
         }
-        accessibilitySetupButton?.visibility =
-            if (state == AccessibilityConnectionPolicy.State.CONNECTED) View.GONE else View.VISIBLE
     }
 
     private fun microphoneMuted(): Boolean =
