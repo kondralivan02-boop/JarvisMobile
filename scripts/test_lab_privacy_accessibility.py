@@ -12,9 +12,9 @@ controller = (root / "app/src/main/java/io/jarvis/mobile/voice/VoiceController.k
 diag = (root / "app/src/main/java/io/jarvis/mobile/diagnostics/RuntimeDiagnostics.kt").read_text(encoding="utf-8")
 status = (root / "app/src/main/java/io/jarvis/mobile/accessibility/JarvisAccessibilityStatus.kt").read_text(encoding="utf-8")
 checks = {
-    "visible explicit microphone switch": 'button("МИКРОФОН ВЫКЛ")' in main,
+    "compact microphone switch": 'button("Микрофон: ВКЛ")' in main and "voiceRow.addView(toggle)" in main,
     "synchronous persisted lock": '.putBoolean(LabMicrophonePrivacyGate.MUTED_KEY, disable).commit()' in main,
-    "mute calls foreground stop": 'stopCurrentCommand()' in main[main.index("private fun toggleMicrophonePrivacy()"):main.index("private fun toggleVoiceMode()")],
+    "mute does not stop Jarvis": 'stopCurrentCommand()' not in main[main.index("private fun toggleMicrophonePrivacy()"):main.index("private fun toggleVoiceMode()")],
     "voice foreground start guard": 'ACTION_START -> {\n                if (microphoneMuted())' in service,
     "voice listening guard": 'private fun listenNow() {\n        if (microphoneMuted())' in service,
     "voice retry guard": 'if (!running || microphoneMuted()) return' in service,
