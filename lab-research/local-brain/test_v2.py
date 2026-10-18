@@ -35,6 +35,32 @@ class NeuralV2(unittest.TestCase):
     def test_slots_never_supply_sensitive_parameters(self):
         for cap in b.CAPS:
             self.assertTrue(set(b.slots_for(cap))<={'enabled','direction','relative_steps','media_state'})
+    def test_quantity_and_time_scope_not_silently_dropped(self):
+        # A fixed-slot v2 cannot execute multiple steps or future commands.
+        # Both written and digit quantities must stay outside CANDIDATE_ONLY.
+        inputs = [
+            'сделай громче на два шага',
+            'прибавь громкость на пять делений',
+            'сделай потише через минуту',
+            'позже включи фонарик',
+            'включи фонарик завтра',
+            'сделай громче на 2 шага',
+            'прибавь громкость на 5 делений',
+            'прибавь громкость на одну ступень',
+            'включи фонарик после звонка',
+            'выключи фонарик вечером',
+        ]
+        d=json.loads((v.OUT/'model-int8.json').read_text())
+        m=v.Network.from_export(d)
+        for text in inputs:
+            with self.subTest(text=text):
+                proposal=b.predict(m,text,d['threshold'],d['margin_threshold'])
+                self.assertEqual(proposal['decision'],'CLARIFY')
+                self.assertIsNone(proposal['capability_id'])
+                self.assertEqual(proposal['constraints'],['needs_scope_or_slots'])
+        for clean in ['включи фонарик', 'прибавь громкость', 'сделай тише']:
+            self.assertIsNone(b.veto(clean),clean)
+
     def test_normalization_bounds_and_no_auto_cloud(self):
         m=v.Network()
         for text in ['', 'а'*1000,'отправь пароль','не не включай свет']:

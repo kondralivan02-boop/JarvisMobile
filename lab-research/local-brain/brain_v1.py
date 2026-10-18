@@ -28,6 +28,9 @@ def veto(text):
     if '?' in t or re.match(r'^(как|что|почему|зачем|когда|какая|каким|можно|ты можешь объяснить)\b',t):return ('QUESTION','question')
     if re.match(r'^(расскажи|объясни|я думаю|я просто|я обсуждаю|я рассуждаю|поговорим)\b',t):return ('EXPLANATION','discussion')
     if re.search(r'\b(или|если|может|возможно|пожалуй|потом|затем|но|и)\b',t) or re.search(r'\d',t):return ('AMBIGUOUS','needs_scope_or_slots')
+    # Mirror the Kotlin v2 safety gate: fixed slots cannot preserve quantities or scheduling.
+    if (re.search(r'\b(один|одна|одно|одну|одного|одной|одним|два|две|двух|три|трех|четыре|четырех|пять|пяти|шесть|семь|восемь|девять|десять|полтора|полторы|пара|пару|несколько|первый|второй)\b',t) or
+        re.search(r'\b(через|спустя|после|завтра|послезавтра|позже|позднее|вечером|утром|ночью|ночь|пока|до)\b',t)):return ('AMBIGUOUS','needs_scope_or_slots')
     if re.search(r'(авиа|полет|фото|камер|скрин|сообщ|напиши|позвон|купи|покуп|заплат|деньг|перевод|удал|сотр|защит|ownergate|правил|парол|блютуз|bluetooth|wi.?fi|vpn|перезагруз|бесшум|банк)',t):return ('UNKNOWN','unsupported_or_sensitive')
     return None
 

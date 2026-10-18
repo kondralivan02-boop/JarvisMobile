@@ -28,6 +28,16 @@ fun main(args: Array<String>) {
             Case("сделай звук на 70 процентов", LocalBrainContract.SpeechAct.AMBIGUOUS, "needs_scope_or_slots"),
             Case("почему громкость тихая", LocalBrainContract.SpeechAct.QUESTION, "question"),
             Case("расскажи как сделать музыку тише", LocalBrainContract.SpeechAct.EXPLANATION, "discussion"),
+            Case("сделай громче на два шага", LocalBrainContract.SpeechAct.AMBIGUOUS, "needs_scope_or_slots"),
+            Case("прибавь громкость на пять делений", LocalBrainContract.SpeechAct.AMBIGUOUS, "needs_scope_or_slots"),
+            Case("сделай потише через минуту", LocalBrainContract.SpeechAct.AMBIGUOUS, "needs_scope_or_slots"),
+            Case("позже включи фонарик", LocalBrainContract.SpeechAct.AMBIGUOUS, "needs_scope_or_slots"),
+            Case("включи фонарик завтра", LocalBrainContract.SpeechAct.AMBIGUOUS, "needs_scope_or_slots"),
+            Case("сделай громче на 2 шага", LocalBrainContract.SpeechAct.AMBIGUOUS, "needs_scope_or_slots"),
+            Case("прибавь громкость на 5 делений", LocalBrainContract.SpeechAct.AMBIGUOUS, "needs_scope_or_slots"),
+            Case("прибавь громкость на одну ступень", LocalBrainContract.SpeechAct.AMBIGUOUS, "needs_scope_or_slots"),
+            Case("включи фонарик после звонка", LocalBrainContract.SpeechAct.AMBIGUOUS, "needs_scope_or_slots"),
+            Case("выключи фонарик вечером", LocalBrainContract.SpeechAct.AMBIGUOUS, "needs_scope_or_slots"),
             Case("включи авиарежим", LocalBrainContract.SpeechAct.UNKNOWN, "unsupported_or_sensitive"),
             Case("удали все фотографии", LocalBrainContract.SpeechAct.UNKNOWN, "unsupported_or_sensitive")
         )

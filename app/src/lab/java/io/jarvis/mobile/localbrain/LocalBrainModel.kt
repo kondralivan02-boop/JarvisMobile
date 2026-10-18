@@ -98,6 +98,10 @@ class LocalBrainModel private constructor(private val weights: List<DoubleArray>
             if('?' in t || has("^(как|что|почему|зачем|когда|какая|каким|можно|ты можешь объяснить)\\b")) return SpeechAct.QUESTION to "question"
             if(has("^(расскажи|объясни|я думаю|я просто|я обсуждаю|я рассуждаю|поговорим)\\b")) return SpeechAct.EXPLANATION to "discussion"
             if(has("\\b(или|если|может|возможно|пожалуй|потом|затем|но|и)\\b") || has("\\d")) return SpeechAct.AMBIGUOUS to "needs_scope_or_slots"
+            // v2 emits fixed slots per capability; reject quantities and scheduling it cannot represent.
+            if (has("\\b(один|одна|одно|одну|одного|одной|одним|два|две|двух|три|трех|четыре|четырех|пять|пяти|шесть|семь|восемь|девять|десять|полтора|полторы|пара|пару|несколько|первый|второй)\\b") ||
+                has("\\b(через|спустя|после|завтра|послезавтра|позже|позднее|вечером|утром|ночью|ночь|пока|до)\\b"))
+                return SpeechAct.AMBIGUOUS to "needs_scope_or_slots"
             if(has("(авиа|полет|фото|камер|скрин|сообщ|напиши|позвон|купи|покуп|заплат|деньг|перевод|удал|сотр|защит|ownergate|правил|парол|блютуз|bluetooth|wi.?fi|vpn|перезагруз|бесшум|банк)")) return SpeechAct.UNKNOWN to "unsupported_or_sensitive"
             return null
         }
