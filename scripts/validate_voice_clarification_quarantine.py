@@ -36,7 +36,7 @@ for required in (
     "scheduleListen(250L)",
 ):
     assert required in blocked, f"VOICE_SHADOW: missing terminal evidence/rearm {required}"
-assert re.search(r"(?m)^\\s*return\\s*$", blocked), "VOICE_SHADOW: missing terminal return"
+assert re.search(r"(?m)^\s*return\s*$", blocked), "VOICE_SHADOW: missing terminal return"
 for forbidden in ("AgentRuntime.matchLocal(", "AgentRuntime.plan(", "ownerGate.", "orchestrator."):
     assert forbidden not in blocked, f"VOICE_SHADOW: execution in quarantine: {forbidden}"
 
