@@ -16,28 +16,15 @@ fun main() {
     BuildConfig.LOCAL_BRAIN_SHADOW_ENABLED = true
     AgentCommandCancellation.epoch = 7
     VoiceClarificationShadow.reset()
-    verify(!VoiceClarificationShadow.shouldQuarantine("убавь громкость"), "sink OFF does not change routing")
     verify(observe("убавь громкость", "v1", 1_000) == null, "OFF without installed sink")
     verify(TaskContext.current() == null, "OFF allocates no task")
     LocalBrainShadowObserver.install(LocalBrainShadowObserver.Sink { _, _, _ -> })
     BuildConfig.APPLICATION_ID = "io.jarvis.mobile"
-    verify(!VoiceClarificationShadow.shouldQuarantine("убавь громкость"), "stable build never quarantines")
     verify(observe("убавь громкость", "v2", 1_000) == null, "stable build blocked")
     BuildConfig.APPLICATION_ID = "io.jarvis.mobile.lab"
     BuildConfig.LOCAL_BRAIN_SHADOW_ENABLED = false
-    verify(!VoiceClarificationShadow.shouldQuarantine("убавь громкость"), "build flag OFF never quarantines")
     verify(observe("убавь громкость", "v3", 1_000) == null, "build flag OFF")
     BuildConfig.LOCAL_BRAIN_SHADOW_ENABLED = true
-    verify(VoiceClarificationShadow.shouldQuarantine("Убавь громкость"), "first turn quarantined")
-    verify(VoiceClarificationShadow.shouldQuarantine("на два деления"), "second turn quarantined")
-    verify(VoiceClarificationShadow.shouldQuarantine("на 10 делений"), "numeric second turn quarantined")
-    verify(VoiceClarificationShadow.shouldQuarantine("на 11 делений"), "unsupported quantity blocked")
-    verify(VoiceClarificationShadow.shouldQuarantine("убавь громкость, но не выключай"), "modifiers blocked")
-    verify(!VoiceClarificationShadow.shouldQuarantine("включи фонарик"), "unrelated local route preserved")
-    verify(VoiceClarificationShadow.shouldQuarantine("убавь громкость."), "punctuation blocked")
-    verify(VoiceClarificationShadow.shouldQuarantine("на два деления если играет музыка"), "conditions blocked")
-    verify(VoiceClarificationShadow.shouldQuarantine("на два деления; открой камеру"), "mixed request blocked")
-    verify(!VoiceClarificationShadow.shouldQuarantine("увеличь громкость"), "other intent unchanged")
     verify(observe("убавь громкость, но не выключай", "v4", 1_000) == null, "modifiers not dropped")
     verify(observe("убавь громкость.", "v5", 1_000) == null, "exact grammar only")
 
@@ -79,7 +66,6 @@ fun main() {
     verify(observe("на два деления", "reset2", 50_100) == null, "no post-reset attachment")
     val disabled = requireNotNull(observe("убавь громкость", "off", 60_000))
     LocalBrainShadowObserver.install(null)
-    verify(!VoiceClarificationShadow.shouldQuarantine("на два деления"), "switch OFF restores routing")
     verify(observe("на два деления", "off2", 60_100) == null, "switch OFF")
     verify(!TaskContext.isMeaningFresh(disabled.token, 7), "OFF invalidates context")
     verify(TaskContext.current() == null, "no live task after OFF")

@@ -18,13 +18,9 @@ The original `TaskContext` holds the single task, its revision and both
 turn IDs. ASR output is only a hypothesis; USER_TURN labels provenance,
 not owner identity or permission.
 
-When the Lab build flag AND the UI shadow sink are enabled, a supported
-volume turn and near-misses with unsupported modifiers/conditions are quarantined **before** LocalCommandRouter,
-authentication, Android dispatch, and cloud planning. The voice task ledger
-records BLOCKED, and recognition is rearmed without a success claim.
-This remains true if the optional meaning computation fails, or the sink is
-enabled at either gate read around observation. With shadow OFF, stable routing is unchanged.
-Unrelated phrases continue through the existing guarded route. No Android action,
+When a phrase is recognized, the code skips only duplicate optional
+model-shadow observation. It does **not** skip LocalCommandRouter,
+OwnerGate, ActionEngine or the existing cloud decision. No Android action,
 cloud call, background capture, storage, TTS clarification prompt, or
 unaddressed follow-up is introduced by the adapter. The existing routing
 can still execute a separately authorized command, independent of this
