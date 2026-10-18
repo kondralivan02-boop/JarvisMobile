@@ -1024,13 +1024,18 @@ class MainActivity : Activity() {
             return
         }
         if (disable) {
-            prefs.edit().putBoolean(LabHandsFreeStartPolicy.ENABLED_KEY, false).commit()
-            if (handsFreeSwitch?.isChecked == true) handsFreeSwitch?.isChecked = false
-            voice.cancelListening()
-            stopCurrentCommand()
+            // This is NOT the STOP button: never cancel an agent task or TTS.
+            voice.stopMicrophoneCapture()
             io.jarvis.mobile.hearing.HearingBackendWarmup.releaseIdle()
-        } else {
-            voiceStatus?.text = "Микрофон разрешён, голосовой режим не запущен"
+        }
+        if (VoiceForegroundService.serviceRunning) {
+            runCatching {
+                startService(Intent(this, VoiceForegroundService::class.java)
+                    .setAction(VoiceForegroundService.ACTION_MICROPHONE_PRIVACY_CHANGED))
+            }.onFailure { error ->
+                append("MICROPHONE PRIVACY ERROR: " + error.javaClass.simpleName)
+                voiceStatus?.text = "Изменение захвата не подтверждено службой"
+            }
         }
         updateMicrophonePrivacyUi()
     }
