@@ -5,6 +5,23 @@ import brain_v1 as b
 import brain_v2 as v
 
 class NeuralV2(unittest.TestCase):
+    def test_explicit_quantities_delays_cannot_disappear(self):
+        samples=[
+            'сделай громче на два шага','прибавь громкость на пять делений',
+            'сделай потише через минуту','позже включи фонарик',
+            'включи фонарик завтра','сделай громче на 2 шага',
+            'сделай громче на один шаг','сделай громче на 1 шаг',
+            'через час выключи фонарик','включи фонарик послезавтра',
+            'выключи фонарик во вторник','сделай громче дважды',
+            'включи фонарик только если темно','уменьши громкость наполовину'
+        ]
+        for utterance in samples:
+            with self.subTest(utterance=utterance):
+                self.assertEqual(b.veto(utterance),('AMBIGUOUS','unsupported_quantity_or_time'))
+        for plain in ['включи фонарик','сделай громче','убавь громкость']:
+            with self.subTest(plain=plain):
+                self.assertIsNone(b.veto(plain))
+
     def test_nonzero_gradient_all_parameters(self):
         m=v.Network(seed=7);x=b.encode(['включи свет','объясни звук']);y=np.array([0,11]);a=np.array([0,2])
         _,g=m.loss_grad(x,y,a)

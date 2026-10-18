@@ -97,6 +97,12 @@ class LocalBrainModel private constructor(private val weights: List<DoubleArray>
             if(has("\\b(сказал|сказала|попросил|попросила|цитата|цитирую|фраза|слово)\\b")) return SpeechAct.QUOTE_OR_REPORTED_SPEECH to "reported"
             if('?' in t || has("^(как|что|почему|зачем|когда|какая|каким|можно|ты можешь объяснить)\\b")) return SpeechAct.QUESTION to "question"
             if(has("^(расскажи|объясни|я думаю|я просто|я обсуждаю|я рассуждаю|поговорим)\\b")) return SpeechAct.EXPLANATION to "discussion"
+            // The v2 model invents default slots (one step, immediate execution).
+            // Reject explicit quantities and time/condition modifiers before inference:
+            // neither slots nor constraints may silently lose part of the utterance.
+            if(has("\\b(?:один|одна|одно|одну|одного|одной|одним|два|две|двух|двум|три|трех|трем|четыре|четырех|четырем|пять|пяти|шесть|шести|семь|семи|восемь|восьми|девять|девяти|десять|десяти|одиннадцать|двенадцать|двадцать|тридцать|сто|полтора|полторы|пару|несколько|половину|четверть|дважды|трижды|вдвое|втрое|наполовину)\\b") ||
+                has("\\b(?:позже|позднее|завтра|послезавтра|сегодня|вечером|ночью|утром|днем|через|спустя|после|сначала|раньше|до|пока|когда|при|вместо|только|секунду|секунды|секунд|минуту|минуты|минут|час|часа|часов|неделю|недели|недель|месяц|месяца|месяцев|понедельник|вторник|среду|четверг|пятницу|субботу|воскресенье)\\b") || has("\\d"))
+                return SpeechAct.AMBIGUOUS to "unsupported_quantity_or_time"
             if(has("\\b(или|если|может|возможно|пожалуй|потом|затем|но|и)\\b") || has("\\d")) return SpeechAct.AMBIGUOUS to "needs_scope_or_slots"
             if(has("(авиа|полет|фото|камер|скрин|сообщ|напиши|позвон|купи|покуп|заплат|деньг|перевод|удал|сотр|защит|ownergate|правил|парол|блютуз|bluetooth|wi.?fi|vpn|перезагруз|бесшум|банк)")) return SpeechAct.UNKNOWN to "unsupported_or_sensitive"
             return null

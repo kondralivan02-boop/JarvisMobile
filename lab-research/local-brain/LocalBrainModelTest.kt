@@ -19,6 +19,26 @@ fun main(args:Array<String>) {
             check(!p.authorityGranted && !p.deviceEffectVerified && !p.calibratedProbability)
             count++
         }
+        // Semantic coverage: unsupported quantities and delays must not become
+        // one immediate step. All inputs go through the actual INT8 model path.
+        val unsupported = listOf(
+            "сделай громче на два шага", "прибавь громкость на пять делений",
+            "сделай потише через минуту", "позже включи фонарик",
+            "включи фонарик завтра", "сделай громче на 2 шага",
+            "сделай громче на один шаг", "сделай громче на 1 шаг",
+            "через час выключи фонарик", "включи фонарик послезавтра",
+            "выключи фонарик во вторник", "сделай громче дважды",
+            "включи фонарик только если темно", "уменьши громкость наполовину"
+        )
+        for (utterance in unsupported) {
+            val guess = model.infer(utterance)
+            check(guess.decision == LocalBrainContract.Decision.CLARIFY &&
+                guess.capability == null && guess.slots == LocalBrainContract.Slots() &&
+                guess.constraints.contains("unsupported_quantity_or_time")) {
+                "LOST_SEMANTIC_MODIFIER: $utterance -> $guess"
+            }
+        }
+        println("LOCAL BRAIN SEMANTIC MODIFIERS: ${unsupported.size}/${unsupported.size} CLARIFY")
         check(model.infer("").decision==LocalBrainContract.Decision.ABSTAIN)
         check(model.infer("а".repeat(4096)).capability==null)
         repeat(20) { model.infer("пожалуйста прибавь громкость") }
