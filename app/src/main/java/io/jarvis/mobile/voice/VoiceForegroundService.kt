@@ -177,20 +177,6 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     private var deliveringLocalHearing = false
     private var hearingDeferredSpeech: String? = null
     private var hearingDeferredEpoch = 0L
-    private var deferredMuteRetries = 0
-    private val deferredMuteReply = object : Runnable {
-        override fun run() {
-            if (!running || !microphoneMuted() || shuttingDown) return
-            val reply = hearingDeferredSpeech ?: return
-            if (io.jarvis.mobile.hearing.PcmCapture.anyBusy()) {
-                if (deferredMuteRetries++ < 20) mainHandler.postDelayed(this, 100L)
-                return
-            }
-            hearingDeferredSpeech = null
-            deferredMuteRetries = 0
-            if (AgentCommandCancellation.isActive(hearingDeferredEpoch)) speak(reply)
-        }
-    }
     private var hearingEpoch = 0L
     private fun microphoneMuted(): Boolean =
         io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab") &&
