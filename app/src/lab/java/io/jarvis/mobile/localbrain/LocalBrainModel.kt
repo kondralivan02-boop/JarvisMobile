@@ -87,7 +87,10 @@ class LocalBrainModel private constructor(private val weights: List<DoubleArray>
             return LocalBrainModel(weights,threshold,margin)
         }
         private fun veto(t:String):Pair<SpeechAct,String>? {
-            fun has(pattern:String)=Regex(pattern).containsMatchIn(t)
+            // Enable Unicode word boundaries for Cyrillic veto tokens.
+            fun has(pattern:String) =
+                java.util.regex.Pattern.compile(pattern, java.util.regex.Pattern.UNICODE_CHARACTER_CLASS)
+                    .matcher(t).find()
             if(t.isBlank() || t.length>128) return SpeechAct.UNKNOWN to "input_bounds"
             if(t.any { it in "«»\"“”" }) return SpeechAct.QUOTE_OR_REPORTED_SPEECH to "quoted"
             if(has("\\b(не|нет|без|нельзя|запрещаю|никогда)\\b")) return SpeechAct.PROHIBITION to "negation"
