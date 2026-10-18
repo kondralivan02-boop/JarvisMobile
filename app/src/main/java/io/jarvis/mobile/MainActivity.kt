@@ -21,6 +21,7 @@ import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageButton
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -115,7 +116,7 @@ class MainActivity : Activity() {
     private lateinit var emptyChatHint: TextView
     private var voiceStatus: TextView? = null
     private var voiceModeButton: Button? = null
-    private var microphonePrivacyButton: Button? = null
+    private var microphonePrivacyButton: ImageButton? = null
     private var accessibilityStatus: TextView? = null
     private var handsFreeSwitch: android.widget.Switch? = null
     private var resumedForHandsFree = false
@@ -279,9 +280,20 @@ class MainActivity : Activity() {
             contentDescription = "Отменить команду и остановить голос"
         })
         if (BuildConfig.APPLICATION_ID.endsWith(".lab")) {
-            val toggle = button("МИК: ВКЛ") { toggleMicrophonePrivacy() }
+            val toggle = ImageButton(this).apply {
+                setBackground(GradientDrawable().apply {
+                    cornerRadius = dp(22).toFloat()
+                    setColor(Color.rgb(43, 43, 43))
+                    setStroke(dp(1), Color.rgb(62, 62, 62))
+                })
+                setPadding(dp(10), dp(10), dp(10), dp(10))
+                isFocusable = true
+                setOnClickListener { toggleMicrophonePrivacy() }
+            }
             microphonePrivacyButton = toggle
-            voiceRow.addView(toggle)
+            voiceRow.addView(toggle, LinearLayout.LayoutParams(dp(44), dp(44)).apply {
+                marginStart = dp(6)
+            })
             updateMicrophonePrivacyUi()
         }
         root.addView(voiceRow)
@@ -999,12 +1011,15 @@ class MainActivity : Activity() {
     private fun updateMicrophonePrivacyUi() {
         if (!BuildConfig.APPLICATION_ID.endsWith(".lab")) return
         val muted = microphoneMuted()
-        microphonePrivacyButton?.text = if (muted) "МИК: ВЫКЛ" else "МИК: ВКЛ"
-        microphonePrivacyButton?.backgroundTintList = android.content.res.ColorStateList.valueOf(
-            if (muted) Color.rgb(57, 68, 76) else Color.rgb(49, 64, 72)
+        microphonePrivacyButton?.setImageResource(
+            if (muted) R.drawable.ic_jarvis_microphone_off else R.drawable.ic_jarvis_microphone
         )
         microphonePrivacyButton?.contentDescription =
-            if (muted) "Разрешить захват речи" else "Выключить микрофон, не останавливая Jarvis"
+            if (muted) "Включить микрофон Jarvis" else "Выключить микрофон Jarvis, не останавливая помощника"
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            microphonePrivacyButton?.stateDescription =
+                if (muted) "Микрофон выключен" else "Микрофон включён"
+        }
         microphoneButton?.isEnabled = !muted
         handsFreeSwitch?.isEnabled = !muted
         if (muted) voiceStatus?.text = "Микрофон выключен · Jarvis работает"
