@@ -31,6 +31,38 @@ fun main() {
     expect(inspect(active={ ++activeChecks==1 }) is Adapter.Verdict.Rejected)
     val unsupported=candidate.copy(capability=Contract.Capability.FLASHLIGHT_ON)
     expect(Adapter.inspect(unsupported,world(),5,5,now,true,true,{true}) is Adapter.Verdict.Rejected)
+    // Neural candidate → existing goal core → existing read-only handoff.
+    // Synthetic world only. No Android authority is ever granted.
+    fun synapse(p:Contract.Proposal=candidate,w:Core.World=world(),current:Long=5,
+                owner:Boolean=true,active:()->Boolean={true}) =
+        Adapter.inspectHandoffReadOnly(p,w,17,5,current,now,owner,true,active)
+    val link=synapse().getOrThrow()
+    expect(link is io.jarvis.mobile.agent.runtime.cognitive.CognitiveStepHandoff.Verdict.RequiresNativeGate)
+    link as io.jarvis.mobile.agent.runtime.cognitive.CognitiveStepHandoff.Verdict.RequiresNativeGate
+    expect(link.capabilityId=="audio.media.set_volume" &&
+        link.action==io.jarvis.mobile.agent.Action.SetVolume(50))
+    expect(!link.authorityGranted && !link.deviceEffectVerified && !link.nativeConfirmationSatisfied)
+    expect(io.jarvis.mobile.agent.runtime.cognitive.CognitiveStepHandoff.runtimeEntry()==
+        io.jarvis.mobile.agent.runtime.cognitive.CognitiveStepHandoff.Verdict.Disabled)
+    val down=candidate.copy(capability=Contract.Capability.VOLUME_DOWN)
+    val downLink=synapse(p=down).getOrThrow() as
+        io.jarvis.mobile.agent.runtime.cognitive.CognitiveStepHandoff.Verdict.RequiresNativeGate
+    expect(downLink.action==io.jarvis.mobile.agent.Action.SetVolume(30))
+    expect(synapse(current=6).isFailure)
+    expect(synapse(owner=false).isFailure)
+    expect(synapse(active={false}).isFailure)
+    expect(synapse(w=world(time=now-6000)).isFailure)
+    expect(synapse(w=world(source=Core.Source.MEMORY_OR_MODEL)).isFailure)
+    expect(synapse(p=unsupported).isFailure)
+    expect(synapse(w=Core.World(5,listOf(
+        Core.Observation(Core.Fact("audio.media.volume.index","10"),now,Core.Source.DEVICE_ADAPTER),
+        Core.Observation(Core.Fact("audio.media.volume.max","10"),now,Core.Source.DEVICE_ADAPTER)))).isFailure)
+    val highResolution=Core.World(5,listOf(
+        Core.Observation(Core.Fact("audio.media.volume.index","1"),now,Core.Source.DEVICE_ADAPTER),
+        Core.Observation(Core.Fact("audio.media.volume.max","300"),now,Core.Source.DEVICE_ADAPTER)))
+    expect(synapse(w=highResolution).isFailure) // 2/300 cannot be represented by percent
+    var checksBeforeStop=0
+    expect(synapse(active={ ++checksBeforeStop < 3 }).isFailure)
     // OFF does not read input activity, load any model, enqueue or affect a route.
     var read=0;var calls=0
     Observer.install(null);Observer.observe("включи свет",5) {read++;true}
