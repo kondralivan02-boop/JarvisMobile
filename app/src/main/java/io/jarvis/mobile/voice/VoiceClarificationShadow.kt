@@ -35,6 +35,24 @@ object VoiceClarificationShadow {
     /** STOP and service destruction clear only the owned shadow context. */
     @Synchronized fun reset() = forget()
 
+    private fun normalized(command: String): String =
+        command.trim().lowercase(Locale.ROOT).replace('ё', 'е')
+
+    /**
+     * Quarantine only exact supported shadow phrases, and only while the Lab
+     * observer is enabled. This check is intentionally independent of whether
+     * the optional meaning computation succeeds: an exception must not turn a
+     * shadow-only utterance into an Android/cloud execution request.
+     */
+    fun shouldQuarantine(command: String): Boolean {
+        if (command.length !in 1..128 ||
+            !BuildConfig.APPLICATION_ID.endsWith(".lab") ||
+            !BuildConfig.LOCAL_BRAIN_SHADOW_ENABLED ||
+            !LocalBrainShadowObserver.enabled()) return false
+        val text = normalized(command)
+        return text in firstTurns || quantity.matches(text)
+    }
+
     /**
      * Non-null means only that a strict two-turn shadow meaning was observed.
      * Never returns routing decisions, Android authority or device evidence.
@@ -48,7 +66,7 @@ object VoiceClarificationShadow {
             forget()
             return null
         }
-        val normalized = command.trim().lowercase(Locale.ROOT).replace('ё', 'е')
+        val normalized = normalized(command)
         val epoch = AgentCommandCancellation.snapshot()
         val current = pending
         if (current != null && nowMs in current.startedMs..current.untilMs &&

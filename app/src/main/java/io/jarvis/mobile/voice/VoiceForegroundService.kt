@@ -835,11 +835,21 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         // Resolve the local fast-path before touching the saved OpenAI session.
         // Local phone commands must remain responsive even when the session is
         // expired or the device is completely offline.
-        // The shadow cannot select or bypass the existing command route.
+        // Shadow-only phrases must never fall through to cloud planning or
+        // Android routing. Latch the gate on both sides of the optional
+        // observer so sink toggles and observer failures fail closed.
+        val quarantineBefore = VoiceClarificationShadow.shouldQuarantine(command)
         val shadowMeaning = runCatching {
             VoiceClarificationShadow.observeAccepted(command, "voice:$traceId", SystemClock.elapsedRealtime())
         }.getOrNull()
-        val localMatch = AgentRuntime.matchLocal(command, observeShadow = shadowMeaning == null)
+        if (quarantineBefore || shadowMeaning != null ||
+            VoiceClarificationShadow.shouldQuarantine(command)) {
+            VoiceTaskTrace.note(traceId, VoiceTaskTrace.Event.SHADOW_ONLY, VoiceTaskTrace.Evidence.BLOCKED)
+            TaskEvidenceLedger.blocked(traceId)
+            scheduleListen(250L)
+            return
+        }
+        val localMatch = AgentRuntime.matchLocal(command)
         VoiceDiagnosticSession.recordRoute(traceId, command, localMatch != null)
         VoiceTaskTrace.note(
             traceId,
