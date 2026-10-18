@@ -91,6 +91,10 @@ class JarvisAccessibilityService : AccessibilityService() {
         }
         invalidatePendingLabConfirmation()
         instance = this
+        if (io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab")) {
+            outsideActionOverlay.attach()
+            io.jarvis.mobile.ui.RuntimePresentation.observeActivity(presentationObserver)
+        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
