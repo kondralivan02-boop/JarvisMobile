@@ -3,7 +3,7 @@ package io.jarvis.mobile.agent.runtime.cognitive
 import io.jarvis.mobile.agent.runtime.TaskContext
 import io.jarvis.mobile.agent.AgentCommandCancellation
 
-/** Lab-only preview. Samples and origin labels are caller supplied, never device evidence. */
+/** Lab-only preview. Caller volume is synthetic and never trusted as Android device evidence. */
 object MeaningGoalConnector {
     data class Preview(val token: TaskContext.MeaningToken, val target: Int,
         val proposal: GoalReasoningCore.Proposal) {
@@ -27,7 +27,7 @@ object MeaningGoalConnector {
         val proposal = GoalReasoningCore.propose(
             GoalReasoningCore.Goal(setOf(goal)),
             GoalReasoningCore.World(token.revision, listOf(GoalReasoningCore.Observation(
-                fact, nowMs, GoalReasoningCore.Source.DEVICE_ADAPTER))),
+                fact, nowMs, GoalReasoningCore.Source.CALLER_SUPPLIED))),
             listOf(GoalReasoningCore.Capability("audio.media.set_volume", setOf(fact), setOf(goal), setOf(key))), nowMs)
         if (!AgentCommandCancellation.isActive(currentEpoch) || !TaskContext.isMeaningFresh(token, currentEpoch)) return null
         return Preview(token, target, proposal)

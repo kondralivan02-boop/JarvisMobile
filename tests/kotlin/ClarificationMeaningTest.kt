@@ -2,6 +2,7 @@ package io.jarvis.mobile.agent.runtime
 
 import io.jarvis.mobile.agent.runtime.cognitive.MeaningGoalConnector
 import io.jarvis.mobile.agent.AgentCommandCancellation
+import io.jarvis.mobile.agent.runtime.cognitive.GoalReasoningCore
 
 fun main(args: Array<String>) {
     if (args.firstOrNull() == "--restart") {
@@ -41,7 +42,9 @@ fun main(args: Array<String>) {
     verify(TaskContext.clarifyMeaning(missing.token, 0, TaskContext.Turn("invalid", TaskContext.Origin.USER_TURN), 7) == null, "zero is not a default")
     val complete = requireNotNull(TaskContext.clarifyMeaning(missing.token, 2, TaskContext.Turn("second", TaskContext.Origin.USER_TURN), 7))
     val preview = requireNotNull(MeaningGoalConnector.preview(complete.token, 8, 15, 7, 1000))
-    verify(preview.target == 6 && !preview.authorityGranted && !preview.deviceEffectVerified, "two steps proposed without authority or evidence")
+    verify(preview.target == 6 && !preview.authorityGranted && !preview.deviceEffectVerified, "two steps previewed without authority or evidence")
+    verify(preview.proposal == GoalReasoningCore.Proposal.CannotPlan(GoalReasoningCore.Reason.NO_SAFE_PLAN),
+        "caller-supplied volume cannot become trusted DEVICE_ADAPTER observation or a plan")
     verify(MeaningGoalConnector.preview(complete.token, 1, 15, 7, 1000) == null, "insufficient volume must not silently reduce requested quantity")
     verify(!TaskContext.isMeaningFresh(missing.token, 7), "old meaning cannot support result")
     TaskContext.cancel(requireNotNull(TaskContext.current()))
@@ -64,6 +67,10 @@ fun main(args: Array<String>) {
     verify(MeaningGoalConnector.preview(beforeStop.token, 8, 15, stopEpoch, 1000) != null, "preview exists before real STOP")
     AgentCommandCancellation.cancel()
     verify(MeaningGoalConnector.preview(beforeStop.token, 8, 15, stopEpoch, 1000) == null, "replayed old epoch after actual STOP cannot produce preview")
+    verify(TaskContext.meaning(beforeStop.token, stopEpoch) == null, "direct meaning lookup must reject replayed epoch after STOP")
+    verify(!TaskContext.isMeaningFresh(beforeStop.token, stopEpoch), "freshness must reject replayed epoch after STOP")
+    verify(TaskContext.clarifyMeaning(beforeStop.token, 3, TaskContext.Turn("stale-epoch", TaskContext.Origin.USER_TURN), stopEpoch) == null,
+        "direct clarification must reject replayed epoch after STOP")
     verify(TaskContext.clarifyMeaning(beforeStop.token, 2, TaskContext.Turn("after-stop", TaskContext.Origin.USER_TURN), AgentCommandCancellation.snapshot()) == null, "real STOP cancellation epoch rejects second turn")
     val java = java.io.File(System.getProperty("java.home"), "bin/java").path
     val child = ProcessBuilder(java, "-cp", System.getProperty("java.class.path"),

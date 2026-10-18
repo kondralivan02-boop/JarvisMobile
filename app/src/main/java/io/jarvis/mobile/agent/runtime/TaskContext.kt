@@ -1,5 +1,6 @@
 package io.jarvis.mobile.agent.runtime
 
+import io.jarvis.mobile.agent.AgentCommandCancellation
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
@@ -132,7 +133,8 @@ object TaskContext {
 
     /** Explicit structured input only. Origin labels are provenance, not authentication. */
     fun beginMeaning(task: Task, meaning: Meaning, turn: Turn, currentEpoch: Long): MeaningSnapshot? {
-        if (turn.origin != Origin.USER_TURN || task.cancellationEpoch != currentEpoch) return null
+        if (turn.origin != Origin.USER_TURN || task.cancellationEpoch != currentEpoch ||
+            !AgentCommandCancellation.isActive(currentEpoch)) return null
         val frozen = meaning.copy(
             conditions = java.util.Collections.unmodifiableList(ArrayList(meaning.conditions)),
             negations = java.util.Collections.unmodifiableSet(LinkedHashSet(meaning.negations)),
@@ -140,16 +142,19 @@ object TaskContext {
             unsupported = java.util.Collections.unmodifiableSet(LinkedHashSet(meaning.unsupported)))
         while (true) {
             val current = slot.get()
-            if (current.meaning != null || !live(current, task)) return null
+            if (current.meaning != null || !live(current, task) ||
+                !AgentCommandCancellation.isActive(currentEpoch)) return null
             val snapshot = MeaningSnapshot(MeaningToken(processId, task.taskId,
                 task.requestGeneration, currentEpoch, 1), frozen, listOf(turn))
-            if (slot.compareAndSet(current, current.copy(meaning = snapshot))) return snapshot
+            if (slot.compareAndSet(current, current.copy(meaning = snapshot)))
+                return snapshot.takeIf { AgentCommandCancellation.isActive(currentEpoch) }
         }
     }
 
     /** Fills only the missing quantity. A second turn cannot erase conditions or prohibitions. */
     fun clarifyMeaning(token: MeaningToken, downSteps: Int, turn: Turn, currentEpoch: Long): MeaningSnapshot? {
-        if (turn.origin != Origin.USER_TURN || downSteps !in 1..10) return null
+        if (turn.origin != Origin.USER_TURN || downSteps !in 1..10 ||
+            !AgentCommandCancellation.isActive(currentEpoch)) return null
         while (true) {
             val current = slot.get()
             val previous = freshMeaning(current, token, currentEpoch) ?: return null
@@ -157,7 +162,8 @@ object TaskContext {
             val next = previous.copy(token = token.copy(revision = token.revision + 1),
                 meaning = previous.meaning.copy(downSteps = downSteps),
                 turns = java.util.Collections.unmodifiableList(previous.turns + turn))
-            if (slot.compareAndSet(current, current.copy(meaning = next))) return next
+            if (slot.compareAndSet(current, current.copy(meaning = next)))
+                return next.takeIf { AgentCommandCancellation.isActive(currentEpoch) }
         }
     }
 
@@ -173,10 +179,13 @@ object TaskContext {
     } == true && current.generation == task.requestGeneration
 
     private fun freshMeaning(current: Slot, token: MeaningToken, currentEpoch: Long): MeaningSnapshot? {
+        // The caller may replay an old epoch: equality with the token is not STOP evidence.
+        if (!AgentCommandCancellation.isActive(currentEpoch)) return null
         val snapshot = current.meaning ?: return null
         val task = current.task ?: return null
         return snapshot.takeIf { token.processId == processId && token == it.token &&
-            token.epoch == currentEpoch && live(current, task) }
+            token.epoch == currentEpoch && live(current, task) &&
+            AgentCommandCancellation.isActive(currentEpoch) }
     }
 
     /** Same id and request generation, and not yet cancelled or closed. */

@@ -25,7 +25,7 @@ object GoalReasoningCore {
     }
 
     /** Caller-supplied source labels are NOT proof of actual Android state. */
-    enum class Source { DEVICE_ADAPTER, MEMORY_OR_MODEL }
+    enum class Source { DEVICE_ADAPTER, CALLER_SUPPLIED, MEMORY_OR_MODEL }
     data class Observation(val fact: Fact, val timestampMs: Long, val source: Source)
     data class World(val epoch: Long, val observations: List<Observation>) {
         init {
