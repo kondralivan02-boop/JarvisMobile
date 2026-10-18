@@ -11,8 +11,8 @@ object LocalBrainGoalAdapter {
         if (p.decision != LocalBrainContract.Decision.CANDIDATE_ONLY ||
             p.constraints.isNotEmpty() || p.missingSlots.isNotEmpty()) return null
         return when (p.capability) {
-            LocalBrainContract.Capability.FLASHLIGHT_ON -> if (p.slots.enabled == true) true else null
-            LocalBrainContract.Capability.FLASHLIGHT_OFF -> if (p.slots.enabled == false) false else null
+            LocalBrainContract.Capability.FLASHLIGHT_ON -> if (p.slots == LocalBrainContract.Slots(enabled = true)) true else null
+            LocalBrainContract.Capability.FLASHLIGHT_OFF -> if (p.slots == LocalBrainContract.Slots(enabled = false)) false else null
             else -> null
         }
     }

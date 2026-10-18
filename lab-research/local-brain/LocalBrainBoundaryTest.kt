@@ -96,6 +96,12 @@ fun main() {
     expect(Adapter.torchPreviewTarget(torchOff.copy(slots=Contract.Slots())) == null)
     expect(Adapter.torchPreviewTarget(torchOn.copy(slots=Contract.Slots(enabled=false))) == null)
     expect(Adapter.torchPreviewTarget(torchOff.copy(slots=Contract.Slots(enabled=true))) == null)
+    expect(Adapter.torchPreviewTarget(torchOn.copy(slots=Contract.Slots(enabled=true,
+        direction=Contract.Direction.UP))) == null)
+    expect(Adapter.torchPreviewTarget(torchOff.copy(slots=Contract.Slots(enabled=false,
+        relativeSteps=1))) == null)
+    expect(Adapter.torchPreviewTarget(torchOn.copy(slots=Contract.Slots(enabled=true,
+        mediaState=Contract.MediaState.PLAYING))) == null)
     expect(Adapter.torchPreviewTarget(torchOn.copy(constraints=setOf("negation"))) == null)
     expect(Adapter.torchPreviewTarget(torchOff.copy(missingSlots=setOf("target"))) == null)
     expect(Adapter.torchPreviewTarget(candidate) == null)
