@@ -1,5 +1,7 @@
 # JarvisMobile — current Codex handoff
 
+> **Продуктовое решение владельца от 18.10.2026:** [docs/JARVIS_LAB_PRODUCT_DIRECTION.md](docs/JARVIS_LAB_PRODUCT_DIRECTION.md). Это контрольная точка развития **Jarvis Lab**: локальный агент для управления устройством; собственная компактная специализированная модель; OpenAI сохраняется как отключаемый облачный провайдер; приоритет — рабочий релиз. Документ не заменяет технические правила, тесты или текущий код.
+
 Updated: 2026-10-10
 
 ## Current JarvisLab PR #10: build blocker fixed, Android build pending
