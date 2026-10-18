@@ -243,6 +243,27 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             return START_NOT_STICKY
         }
         when (requestedAction) {
+            ACTION_MICROPHONE_PRIVACY_CHANGED -> {
+                // This action changes capture only. The agent, service and TTS stay alive.
+                if (!io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab") || !running) {
+                    if (!running) stopSelf()
+                    return START_NOT_STICKY
+                }
+                when (LabMicrophonePrivacyGate.transition(microphoneMuted(), running)) {
+                    LabMicrophonePrivacyGate.CaptureTransition.PAUSE -> {
+                        awaitingCommand = false
+                        commandDeadlineMs = 0L
+                        stopListening()
+                        updateNotification("Микрофон выключен · Jarvis работает")
+                    }
+                    LabMicrophonePrivacyGate.CaptureTransition.RESUME -> {
+                        updateNotification("Микрофон включён · Jarvis работает")
+                        scheduleListen(0L)
+                    }
+                    LabMicrophonePrivacyGate.CaptureTransition.NONE -> Unit
+                }
+                return START_NOT_STICKY
+            }
             ACTION_SPEAK -> {
                 val epoch=intent?.getLongExtra("cancellation_epoch", -1L) ?: -1L
                 if (running && !shuttingDown && AgentCommandCancellation.isActive(epoch)) {
@@ -288,8 +309,10 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
 
             ACTION_START -> {
                 if (microphoneMuted()) {
-                    stopListening()
-                    stopSelf()
+                    if (running) {
+                        stopListening()
+                        updateNotification("Микрофон выключен · Jarvis работает")
+                    } else stopSelf()
                     return START_NOT_STICKY
                 }
                 if (shuttingDown) return START_NOT_STICKY
@@ -378,7 +401,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     }
 
     override fun onReadyForSpeech(params: android.os.Bundle?) {
-        if (!running || !recognitionActive) return
+        if (!running || !recognitionActive || microphoneMuted()) return
         VoiceStartupTrace.mark(VoiceStartupTrace.Stage.SYSTEM_READY)
         io.jarvis.mobile.ui.RuntimePresentation.listening()
         updateNotification(
@@ -388,7 +411,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     }
 
     override fun onBeginningOfSpeech() {
-        if (!running || !recognitionActive) return
+        if (!running || !recognitionActive || microphoneMuted()) return
         io.jarvis.mobile.ui.RuntimePresentation.userSpeech(true)
         updateNotification("Слышу речь…")
     }
@@ -397,7 +420,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     override fun onBufferReceived(buffer: ByteArray?) = Unit
 
     override fun onEndOfSpeech() {
-        if (!running || !recognitionActive) return
+        if (!running || !recognitionActive || microphoneMuted()) return
         io.jarvis.mobile.ui.RuntimePresentation.recognizing()
         updateNotification("Распознаю…")
     }
@@ -405,7 +428,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     override fun onError(error: Int) {
         // A cancelled recognizer can deliver a late callback: do not count
         // it as a new recognition error or a new task event.
-        if (!recognitionActive || !running) {
+        if (!recognitionActive || !running || microphoneMuted()) {
             return
         }
         recognitionActive = false
@@ -509,7 +532,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     override fun onEvent(eventType: Int, params: android.os.Bundle?) = Unit
 
     override fun onResults(results: android.os.Bundle?) {
-        if (!recognitionActive || !running) return
+        if (!recognitionActive || !running || microphoneMuted()) return
         recognitionActive = false
         mainHandler.removeCallbacks(listenRunnable)
 
@@ -1131,7 +1154,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             VoiceStartupTrace.mark(VoiceStartupTrace.Stage.LISTEN_REQUESTED)
             val started = hearingCapture.start { result ->
                 mainHandler.post {
-                    if (!running || shuttingDown || hearingEpoch != epoch) return@post
+                    if (!running || shuttingDown || microphoneMuted() || hearingEpoch != epoch) return@post
                     if (!AgentCommandCancellation.isActive(commandEpoch)) {
                         hearingDeferredSpeech = null
                         scheduleListen(100L)
@@ -1387,6 +1410,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
 
         const val ACTION_SPEAK = "io.jarvis.mobile.voice.SPEAK"
         const val ACTION_START = "io.jarvis.mobile.voice.START"
+        const val ACTION_MICROPHONE_PRIVACY_CHANGED = "io.jarvis.mobile.voice.MICROPHONE_PRIVACY_CHANGED"
         const val ACTION_STOP = "io.jarvis.mobile.voice.STOP"
         const val ACTION_CANCEL_COMMAND = "io.jarvis.mobile.voice.CANCEL_COMMAND"
 
