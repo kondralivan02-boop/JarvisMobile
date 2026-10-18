@@ -134,6 +134,10 @@ class JarvisAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         invalidatePendingLabConfirmation()
         clearGestureIndicator()
+        if (io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab")) {
+            io.jarvis.mobile.ui.RuntimePresentation.stopObservingActivity(presentationObserver)
+            outsideActionOverlay.detach()
+        }
         if (instance === this) instance = null
         super.onDestroy()
     }
