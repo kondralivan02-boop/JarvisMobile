@@ -172,6 +172,15 @@ object TaskContext {
 
     fun isMeaningFresh(token: MeaningToken, currentEpoch: Long): Boolean = meaning(token, currentEpoch) != null
 
+    /**
+     * Read-only view of the live meaning on the current task, if still fresh.
+     * Does not allocate, cancel, or advance ownership.
+     */
+    fun currentMeaningIfFresh(currentEpoch: Long): MeaningSnapshot? {
+        val snap = slot.get().meaning ?: return null
+        return meaning(snap.token, currentEpoch)
+    }
+
     private fun live(current: Slot, task: Task): Boolean = current.task?.let {
         it.taskId == task.taskId && it.requestGeneration == task.requestGeneration &&
             it.cancellationEpoch == task.cancellationEpoch &&

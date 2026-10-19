@@ -49,9 +49,16 @@ object AgentRuntime {
             !LocalBrainShadowObserver.enabled()) return null
         val epoch = io.jarvis.mobile.agent.AgentCommandCancellation.snapshot()
         val result = TaskContext.beginMeaning(task, meaning, turn, epoch) ?: return null
-        return result.takeIf { LocalBrainShadowObserver.enabled() &&
+        val fresh = result.takeIf { LocalBrainShadowObserver.enabled() &&
             io.jarvis.mobile.agent.AgentCommandCancellation.isActive(epoch) &&
-            TaskContext.isMeaningFresh(it.token, epoch) }
+            TaskContext.isMeaningFresh(it.token, epoch) } ?: return null
+        // Э2.1: observe existing structured meaning only — never parse command text.
+        if (fresh.meaning.downSteps != null && CognitiveShadowPort.enabled()) {
+            observeExistingStructuredVolumeMeaning(
+                volumeIndex = null, volumeMax = null, shouldContinue = { true }
+            )
+        }
+        return fresh
     }
 
     fun clarifyShadowMeaning(token: TaskContext.MeaningToken, downSteps: Int,
@@ -60,9 +67,15 @@ object AgentRuntime {
             !LocalBrainShadowObserver.enabled()) return null
         val epoch = io.jarvis.mobile.agent.AgentCommandCancellation.snapshot()
         val result = TaskContext.clarifyMeaning(token, downSteps, turn, epoch) ?: return null
-        return result.takeIf { LocalBrainShadowObserver.enabled() &&
+        val fresh = result.takeIf { LocalBrainShadowObserver.enabled() &&
             io.jarvis.mobile.agent.AgentCommandCancellation.isActive(epoch) &&
-            TaskContext.isMeaningFresh(it.token, epoch) }
+            TaskContext.isMeaningFresh(it.token, epoch) } ?: return null
+        if (fresh.meaning.downSteps != null && CognitiveShadowPort.enabled()) {
+            observeExistingStructuredVolumeMeaning(
+                volumeIndex = null, volumeMax = null, shouldContinue = { true }
+            )
+        }
+        return fresh
     }
 
     fun matchLocal(command: String, hasAttachment: Boolean = false, observeShadow: Boolean = true): LocalCommandRouter.Match? {
@@ -74,73 +87,112 @@ object AgentRuntime {
         if (observeShadow) LocalBrainShadowObserver.observe(command, epoch) {
             io.jarvis.mobile.agent.AgentCommandCancellation.isActive(epoch)
         }
-        // Cognitive Core shadow (Э2): OFF unless an adapter is installed.
-        // Never supplies volume structure from free text (no phrase dictionary).
-        // Observation cannot select this route or reach ActionEngine.
+        // Cognitive Core shadow (Э2.1): OFF unless adapter installed. Never builds
+        // meaning from [command] text. Only observes an already-structured TaskContext
+        // meaning (e.g. after beginShadowMeaning/clarify). Cannot select this route.
         if (observeShadow && CognitiveShadowPort.enabled()) {
-            // No VolumeHint from command text — skip structured observe on this path.
-            // Diagnostic structured observe uses [observeCognitiveVolumeShadow].
+            observeExistingStructuredVolumeMeaning(
+                volumeIndex = null, volumeMax = null, shouldContinue = {
+                    io.jarvis.mobile.agent.AgentCommandCancellation.isActive(epoch)
+                }
+            )
         }
         // The hypothesis is deliberately NOT used to choose this route.
         return LocalCommandRouter.match(command)
     }
 
     /**
-     * Э2 diagnostic / Lab-only: pass structured volume meaning (not free-text
-     * synonyms) through [CognitiveShadowPort] with currency from TaskContext +
-     * [AgentCommandCancellation]. Result is observation only — never executed.
-     * Failures never throw into the caller.
+     * Э2.1: observe the **existing** TaskContext task + meaning. Does not call
+     * [TaskContext.begin] or [TaskContext.cancel]. Without a live structured
+     * volume meaning (downSteps), returns [CognitiveShadowPort.Observation.Skipped].
+     * Optional [volumeIndex]/[volumeMax] supply synthetic diagnostic world facts
+     * only when a WorldEpochProvider is installed; they are not trusted device reads.
      */
-    fun observeCognitiveVolumeShadow(
-        volume: CognitiveShadowPort.VolumeHint,
+    fun observeExistingStructuredVolumeMeaning(
+        volumeIndex: Int?,
+        volumeMax: Int?,
         originUserTurn: Boolean = true,
         shouldContinue: () -> Boolean = { true }
     ): CognitiveShadowPort.Observation {
         if (!CognitiveShadowPort.enabled()) return CognitiveShadowPort.Observation.Disabled
-        // Provenance: MODEL/CELL cannot enter as a user command (no phrase laundering).
         if (!originUserTurn) return CognitiveShadowPort.Observation.Rejected("NON_USER_ORIGIN")
         val epoch = io.jarvis.mobile.agent.AgentCommandCancellation.snapshot()
         if (!io.jarvis.mobile.agent.AgentCommandCancellation.isActive(epoch) || !shouldContinue()) {
             return CognitiveShadowPort.Observation.Rejected("CANCELLED_BEFORE")
         }
         return runCatching {
-            val task = TaskContext.begin(epoch)
-            try {
-                val meaning = TaskContext.Meaning(downSteps = volume.downSteps)
-                val turn = TaskContext.Turn(id = "e2-vol-" + task.taskId, origin = TaskContext.Origin.USER_TURN)
-                val snap = TaskContext.beginMeaning(task, meaning, turn, epoch)
-                    ?: return@runCatching CognitiveShadowPort.Observation.Rejected("MEANING_BEGIN")
-                if (!TaskContext.isMeaningFresh(snap.token, epoch) ||
-                    !io.jarvis.mobile.agent.AgentCommandCancellation.isActive(epoch) ||
-                    !shouldContinue()
-                ) {
-                    return@runCatching CognitiveShadowPort.Observation.Rejected("STALE_BEFORE")
-                }
-                val currency = CognitiveShadowPort.TrustedCurrency(
-                    taskId = task.taskId,
-                    requestGeneration = task.requestGeneration,
-                    sessionGeneration = 3L,
-                    cancellationEpoch = epoch,
-                    meaningRevision = snap.token.revision,
-                    worldEpoch = volume.worldEpoch
+            val task = TaskContext.current()
+                ?: return@runCatching CognitiveShadowPort.Observation.Skipped
+            if (!TaskContext.isFresh(task)) {
+                return@runCatching CognitiveShadowPort.Observation.Rejected("STALE_TASK")
+            }
+            val snap = TaskContext.currentMeaningIfFresh(epoch)
+                ?: return@runCatching CognitiveShadowPort.Observation.Skipped
+            val steps = snap.meaning.downSteps
+                ?: return@runCatching CognitiveShadowPort.Observation.Skipped
+            if (snap.turns.any { it.origin != TaskContext.Origin.USER_TURN }) {
+                return@runCatching CognitiveShadowPort.Observation.Rejected("NON_USER_ORIGIN")
+            }
+            val facts = when {
+                volumeIndex != null && volumeMax != null -> volumeIndex to volumeMax
+                else -> CognitiveShadowPort.sampleVolumeFacts()
+            }
+            val index = facts?.first
+            val max = facts?.second
+            if (index == null || max == null || max <= 0 || index !in 0..max) {
+                // Structured meaning exists, but no volume world provider/facts.
+                // Do not invent device observations from free text.
+                return@runCatching CognitiveShadowPort.Observation.Skipped
+            }
+            val currency = CognitiveShadowPort.TrustedCurrency(
+                taskId = task.taskId,
+                requestGeneration = task.requestGeneration,
+                cancellationEpoch = epoch,
+                meaningRevision = snap.token.revision,
+                sessionGeneration = CognitiveShadowPort.sampleSessionGeneration(),
+                worldEpoch = CognitiveShadowPort.sampleWorldEpoch()
+            )
+            currency.requireComplete()?.let {
+                return@runCatching CognitiveShadowPort.Observation.Rejected(it)
+            }
+            val volume = CognitiveShadowPort.VolumeHint(steps, index, max)
+            val raw = CognitiveShadowPort.observe(
+                CognitiveShadowPort.Request(
+                    currency = currency,
+                    volume = volume,
+                    originUserTurn = true,
+                    expectedProvenance = CognitiveShadowPort.worldProvenance()
                 )
-                CognitiveShadowPort.observe(
-                    CognitiveShadowPort.Request(
-                        currency = currency,
-                        volume = volume,
-                        originUserTurn = true
-                    )
-                ) {
-                    io.jarvis.mobile.agent.AgentCommandCancellation.isActive(epoch) &&
-                        shouldContinue() &&
-                        TaskContext.isFresh(task) &&
-                        TaskContext.isMeaningFresh(snap.token, epoch)
-                }
-            } finally {
-                TaskContext.cancel(task)
+            ) {
+                io.jarvis.mobile.agent.AgentCommandCancellation.isActive(epoch) &&
+                    shouldContinue() &&
+                    TaskContext.isFresh(task) &&
+                    TaskContext.isMeaningFresh(snap.token, epoch)
+            }
+            CognitiveShadowPort.verifySeen(raw, currency) {
+                io.jarvis.mobile.agent.AgentCommandCancellation.isActive(epoch) &&
+                    shouldContinue() &&
+                    TaskContext.isFresh(task) &&
+                    TaskContext.isMeaningFresh(snap.token, epoch)
             }
         }.getOrElse { CognitiveShadowPort.Observation.Rejected("RUNTIME_ERROR") }
     }
+
+    /**
+     * Diagnostic helper: caller must already own a live TaskContext meaning.
+     * Prefer [observeExistingStructuredVolumeMeaning]. Kept name for Lab UI scripts.
+     */
+    fun observeCognitiveVolumeShadow(
+        volume: CognitiveShadowPort.VolumeHint,
+        originUserTurn: Boolean = true,
+        shouldContinue: () -> Boolean = { true }
+    ): CognitiveShadowPort.Observation =
+        observeExistingStructuredVolumeMeaning(
+            volumeIndex = volume.volumeIndex,
+            volumeMax = volume.volumeMax,
+            originUserTurn = originUserTurn,
+            shouldContinue = shouldContinue
+        )
 
     fun confirm(
         orchestrator: AgentOrchestrator,
