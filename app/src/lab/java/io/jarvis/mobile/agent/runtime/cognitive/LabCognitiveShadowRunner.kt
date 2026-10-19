@@ -816,10 +816,14 @@ object LabCognitiveShadowRunner {
             }
         }
 
-        probe("runtime_trusted_device_world_factEligible") {
-            CognitiveShadowPort.installSessionProvider { 1L }
+        probe("trusted_path_closed_no_factEligible") {
+            check(
+                CognitiveShadowPort.RuntimeTrustedDeviceAccess.enable() ==
+                    "TRUSTED_DEVICE_PATH_CLOSED"
+            )
+            check(!CognitiveShadowPort.isTrustedDeviceFactSource())
+            CognitiveShadowDiagnosticProviders.install()
             CognitiveShadowPort.install(CognitiveShadowLabAdapter)
-            check(CognitiveShadowPort.RuntimeTrustedDeviceAccess.enable() == "OK")
             val (task, _) = prepareExistingVolumeMeaning(2)
             try {
                 val obs = AgentRuntime.observeCognitiveVolumeShadow(
@@ -827,13 +831,12 @@ object LabCognitiveShadowRunner {
                 )
                 check(obs is CognitiveShadowPort.Observation.VerifiedSeen) { "got $obs" }
                 val v = obs as CognitiveShadowPort.Observation.VerifiedSeen
-                check(v.factEligible)
-                check(v.provenance == CognitiveShadowPort.Provenance.DEVICE_ADAPTER_CLAIM)
+                check(!v.factEligible)
+                check(v.provenance == CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC)
                 check(v.androidDispatchCount == 0L)
-                "factEligible=true provenance=DEVICE_ADAPTER_CLAIM dispatch=0"
+                "path CLOSED; factEligible=false synthetic dispatch=0"
             } finally {
                 cleanupPreparedTask(task)
-                CognitiveShadowPort.RuntimeTrustedDeviceAccess.disable()
             }
         }
 
@@ -885,7 +888,8 @@ object LabCognitiveShadowRunner {
                 "VerifiedSeen is port-sealed; public world-provider install is always synthetic (factEligible=false).",
                 "Production TaskStateSource is private/fixed; public install/replace/token mint refuse.",
                 "Isolated harness alone may replace its own source for TASK_SOURCE_REPLACED races.",
-                "Trusted device world is private runtime-owned; OFF by default; public trusted install FORBIDDEN.",
+                "Trusted Android path CLOSED (Э3.1-FIX HOLD): no public enable/set/bump; factEligible=false.",
+                "Caller volume hints always synthetic; public trusted install FORBIDDEN.",
                 "pass=$passCount fail=$failCount inconclusive=$incCount"
             ),
             deviceScopeNote =

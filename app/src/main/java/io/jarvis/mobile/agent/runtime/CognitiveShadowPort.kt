@@ -4,13 +4,14 @@ import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Neutral read-only Cognitive Core ↔ AgentRuntime boundary (Э3.1).
+ * Neutral read-only Cognitive Core ↔ AgentRuntime boundary (Э3.1-FIX).
  *
  * Lives in src/main so AgentRuntime can call it without depending on src/lab.
  * Production task currency is read from a **private fixed** [RuntimeTaskStateSource].
- * Trusted device world/volume is a **private runtime-owned** provider, OFF by default;
- * public install paths cannot mint [DeviceTrustToken] or inject a trusted provider.
- * [Isolated] is a separate engine for JVM/lab races and cannot mutate production.
+ * Trusted Android path is **CLOSED (HOLD)**: no public enable/set/bump, no hardcoded
+ * trusted defaults, [factEligible] stays false until a real read-only Android sampler
+ * is privately owned. Public installs cannot mint [DeviceTrustToken] or inject trust.
+ * Provider mutation + currency sample share one lock (atomic snapshot).
  */
 object CognitiveShadowPort {
     data class VolumeHint(
@@ -74,7 +75,9 @@ object CognitiveShadowPort {
     data class Request(
         val currency: TrustedCurrency,
         val volume: VolumeHint,
-        val originUserTurn: Boolean = true
+        val originUserTurn: Boolean = true,
+        /** Caller-supplied volume numbers are always synthetic — never factEligible. */
+        val callerSuppliedVolumeHint: Boolean = false
     )
 
     data class TypedShadowProposal(
@@ -218,34 +221,19 @@ object CognitiveShadowPort {
         private val fixedIdentitySource: TaskStateSource,
         private val allowSourceMutation: Boolean
     ) {
+        private val providerGate = Any()
+
         @Volatile private var adapter: Adapter? = null
         @Volatile private var sessionProvider: SessionGenerationProvider? = null
         @Volatile private var worldProvider: WorldEpochProvider? = null
         @Volatile private var volumeFactsProvider: VolumeFactsProvider? = null
         @Volatile private var taskStateSource: TaskStateSource = fixedIdentitySource
+        /** Reserved for a future privately owned Android sampler — never set in Э3.1-FIX. */
         @Volatile private var trustedDeviceWorld: WorldEpochProvider? = null
-        @Volatile private var runtimeTrustedActive = false
 
         private val sessionInstallGeneration = AtomicLong(0L)
         private val worldInstallGeneration = AtomicLong(0L)
         private val taskSourceInstallGeneration = AtomicLong(1L)
-        private val runtimeTrustedWorldEpoch = AtomicLong(1L)
-        private val runtimeTrustedVolume = AtomicReference(6 to 15)
-
-        /** Private identity — never constructed or installed via public APIs. */
-        private val runtimeOwnedTrustedWorld = object : WorldEpochProvider {
-            override fun currentWorldEpoch(): Long? {
-                if (!runtimeTrustedActive) return null
-                val v = runtimeTrustedWorldEpoch.get()
-                return if (v > 0L) v else null
-            }
-            override fun provenance(): Provenance = Provenance.DEVICE_ADAPTER_CLAIM
-            override fun isTrustedDeviceFact(): Boolean = runtimeTrustedActive
-        }
-
-        private val runtimeOwnedTrustedVolume = VolumeFactsProvider {
-            if (!runtimeTrustedActive) null else runtimeTrustedVolume.get()
-        }
         private val last = AtomicReference<Observation?>(null)
         private val observeCount = AtomicLong(0L)
         private val rejectCount = AtomicLong(0L)
@@ -261,21 +249,23 @@ object CognitiveShadowPort {
         }
 
         fun installSessionProvider(provider: SessionGenerationProvider?) {
-            sessionProvider = provider
-            sessionInstallGeneration.incrementAndGet()
+            synchronized(providerGate) {
+                sessionProvider = provider
+                sessionInstallGeneration.incrementAndGet()
+            }
         }
 
         fun installWorldEpochProvider(provider: WorldEpochProvider?) {
-            // Public path is always diagnostic; demotes any prior trusted activation.
-            runtimeTrustedActive = false
-            worldProvider = provider?.let { DiagnosticWorldEpochGate(it) }
-            trustedDeviceWorld = null
-            worldInstallGeneration.incrementAndGet()
+            synchronized(providerGate) {
+                // Public path is always diagnostic. Never installs a trusted identity.
+                worldProvider = provider?.let { DiagnosticWorldEpochGate(it) }
+                trustedDeviceWorld = null
+                worldInstallGeneration.incrementAndGet()
+            }
         }
 
         /**
-         * Public trusted install is forbidden (Э3.1). Never mutates; never accepts
-         * caller-supplied providers as factEligible sources.
+         * Public trusted install is forbidden. Never mutates.
          */
         @Suppress("UNUSED_PARAMETER")
         fun installTrustedDeviceWorldEpochProvider(
@@ -284,56 +274,19 @@ object CognitiveShadowPort {
         ): String = "TRUSTED_DEVICE_INSTALL_FORBIDDEN"
 
         fun installVolumeFactsProvider(provider: VolumeFactsProvider?) {
-            // Does not grant trust; trusted volume is only [runtimeOwnedTrustedVolume].
-            if (runtimeTrustedActive && volumeFactsProvider === runtimeOwnedTrustedVolume) {
-                // Keep trusted volume identity while trusted mode is on.
-                return
+            synchronized(providerGate) {
+                volumeFactsProvider = provider
             }
-            volumeFactsProvider = provider
         }
 
-        fun isRuntimeTrustedDeviceWorldActive(): Boolean =
-            runtimeTrustedActive &&
-                worldProvider === runtimeOwnedTrustedWorld &&
-                trustedDeviceWorld === runtimeOwnedTrustedWorld
+        /** Always false in Э3.1-FIX — trusted Android sampler not owned yet (HOLD). */
+        fun isRuntimeTrustedDeviceWorldActive(): Boolean = false
 
-        /**
-         * Activates the private runtime-owned trusted world/volume. Does not accept
-         * a caller-supplied provider. OFF until called; experimental.
-         */
-        fun activateRuntimeOwnedTrustedWorld(): String {
-            runtimeTrustedActive = true
-            worldProvider = runtimeOwnedTrustedWorld
-            trustedDeviceWorld = runtimeOwnedTrustedWorld
-            volumeFactsProvider = runtimeOwnedTrustedVolume
-            worldInstallGeneration.incrementAndGet()
-            return "OK"
-        }
-
-        fun deactivateRuntimeOwnedTrustedWorld(): String {
-            val wasTrusted = worldProvider === runtimeOwnedTrustedWorld
-            runtimeTrustedActive = false
-            trustedDeviceWorld = null
-            if (wasTrusted) {
-                worldProvider = null
-                volumeFactsProvider = null
-                worldInstallGeneration.incrementAndGet()
-            }
-            return "OK"
-        }
-
-        fun bumpRuntimeTrustedWorldEpoch(): String {
-            if (!runtimeTrustedActive) return "TRUSTED_WORLD_INACTIVE"
-            runtimeTrustedWorldEpoch.incrementAndGet()
-            return "OK"
-        }
-
-        fun setRuntimeTrustedVolumeFacts(index: Int, max: Int): String {
-            if (!runtimeTrustedActive) return "TRUSTED_WORLD_INACTIVE"
-            if (max <= 0 || index !in 0..max) return "TRUSTED_VOLUME_INVALID"
-            runtimeTrustedVolume.set(index to max)
-            return "OK"
-        }
+        fun activateRuntimeOwnedTrustedWorld(): String = "TRUSTED_DEVICE_PATH_CLOSED"
+        fun deactivateRuntimeOwnedTrustedWorld(): String = "TRUSTED_DEVICE_PATH_CLOSED"
+        fun bumpRuntimeTrustedWorldEpoch(): String = "TRUSTED_DEVICE_PATH_CLOSED"
+        @Suppress("UNUSED_PARAMETER")
+        fun setRuntimeTrustedVolumeFacts(index: Int, max: Int): String = "TRUSTED_DEVICE_PATH_CLOSED"
 
         fun sessionProviderGeneration(): Long = sessionInstallGeneration.get()
         fun worldProviderGeneration(): Long = worldInstallGeneration.get()
@@ -358,15 +311,15 @@ object CognitiveShadowPort {
         fun worldProvenance(): Provenance =
             worldProvider?.provenance() ?: Provenance.SYNTHETIC_DIAGNOSTIC
 
-        fun isTrustedDeviceFactSource(): Boolean =
-            trustedDeviceWorld != null &&
-                worldProvider === trustedDeviceWorld &&
-                worldProvider?.isTrustedDeviceFact() == true &&
-                worldProvenance() == Provenance.DEVICE_ADAPTER_CLAIM
+        fun isTrustedDeviceFactSource(): Boolean = false
 
-        fun sampleTrustedCurrency(): TrustedCurrency? {
+        /**
+         * Atomically samples task + session/world providers + install generations
+         * under [providerGate] so observe cannot mix pre/post install state.
+         */
+        fun sampleTrustedCurrency(): TrustedCurrency? = synchronized(providerGate) {
             val snap = taskStateSource.sample() ?: return null
-            return TrustedCurrency(
+            TrustedCurrency(
                 taskId = snap.taskId,
                 requestGeneration = snap.requestGeneration,
                 cancellationEpoch = snap.cancellationEpoch,
@@ -410,8 +363,10 @@ object CognitiveShadowPort {
         fun replaceTaskStateSourceForTests(source: TaskStateSource?): String {
             if (!allowSourceMutation) return "TASK_SOURCE_REPLACE_FORBIDDEN"
             if (source == null) return "TASK_SOURCE_REPLACE_NULL_FORBIDDEN"
-            taskStateSource = source
-            taskSourceInstallGeneration.incrementAndGet()
+            synchronized(providerGate) {
+                taskStateSource = source
+                taskSourceInstallGeneration.incrementAndGet()
+            }
             return "OK"
         }
 
@@ -437,7 +392,7 @@ object CognitiveShadowPort {
             val finalized = when (outcome) {
                 is Observation.Seen -> {
                     seenCount.incrementAndGet()
-                    verifySeenOwned(outcome, request.currency, stillActive)
+                    verifySeenOwned(outcome, request, stillActive)
                 }
                 is Observation.Rejected -> {
                     rejectCount.incrementAndGet()
@@ -456,29 +411,23 @@ object CognitiveShadowPort {
 
         private fun verifySeenOwned(
             observation: Observation.Seen,
-            preCurrency: TrustedCurrency,
+            request: Request,
             stillActive: () -> Boolean
         ): Observation {
+            val preCurrency = request.currency
             preCurrency.requireComplete()?.let { return reject("UNTRUSTED_$it") }
             if (!allowSourceMutation && !isRuntimeTaskSourceBound()) {
                 return reject("TASK_SOURCE_NOT_RUNTIME_BOUND")
             }
-            val taskSnap = taskStateSource.sample()
+            // Re-sample under the same gate as installs (atomic post-currency).
+            val post = sampleTrustedCurrency()
                 ?: return reject("UNAVAILABLE_TASK_STATE")
-            if (!taskSnap.ownerActive || !stillActive()) {
+            val taskSnapOwnerActive = synchronized(providerGate) {
+                taskStateSource.sample()?.ownerActive == true
+            }
+            if (!taskSnapOwnerActive || !stillActive()) {
                 return reject("UNTRUSTED_OWNER_INACTIVE")
             }
-            val post = TrustedCurrency(
-                taskId = taskSnap.taskId,
-                requestGeneration = taskSnap.requestGeneration,
-                cancellationEpoch = taskSnap.cancellationEpoch,
-                meaningRevision = taskSnap.meaningRevision,
-                sessionGeneration = sampleSessionGeneration(),
-                worldEpoch = sampleWorldEpoch(),
-                sessionProviderGeneration = sessionInstallGeneration.get(),
-                worldProviderGeneration = worldInstallGeneration.get(),
-                taskSourceGeneration = taskSourceInstallGeneration.get()
-            )
             currencyChangeReason(preCurrency, post)?.let { return reject(it) }
             if (observation.claimedCurrency != post) {
                 currencyChangeReason(observation.claimedCurrency, post)?.let { return reject(it) }
@@ -502,8 +451,13 @@ object CognitiveShadowPort {
             ) {
                 return reject("UNTRUSTED_AUTHORITY_LEAK")
             }
-            val resolvedProvenance = worldProvenance()
-            val factEligible = isTrustedDeviceFactSource()
+            // Э3.1-FIX: trusted Android path CLOSED (HOLD). Caller volume hints are
+            // always synthetic. Never publish DEVICE_ADAPTER_CLAIM as factEligible.
+            // Trusted Android path CLOSED (HOLD). Caller volume hints never elevate trust.
+            @Suppress("UNUSED_VARIABLE")
+            val callerHintForcesSynthetic = request.callerSuppliedVolumeHint
+            val factEligible = false
+            val resolvedProvenance = Provenance.SYNTHETIC_DIAGNOSTIC
             val verified = Observation.VerifiedSeen(
                 proposal = observation.proposal,
                 currency = post,
@@ -529,13 +483,14 @@ object CognitiveShadowPort {
          * Never clears or replaces the fixed task-source identity; never mints tokens.
          */
         fun resetProvidersForTests() {
-            sessionProvider = null
-            worldProvider = null
-            volumeFactsProvider = null
-            trustedDeviceWorld = null
-            runtimeTrustedActive = false
-            sessionInstallGeneration.incrementAndGet()
-            worldInstallGeneration.incrementAndGet()
+            synchronized(providerGate) {
+                sessionProvider = null
+                worldProvider = null
+                volumeFactsProvider = null
+                trustedDeviceWorld = null
+                sessionInstallGeneration.incrementAndGet()
+                worldInstallGeneration.incrementAndGet()
+            }
             // taskStateSource + taskSourceInstallGeneration intentionally untouched
             // on production; Isolated may still hold a replaced source until
             // restoreRuntimeTaskStateSourceForTests().
@@ -543,8 +498,10 @@ object CognitiveShadowPort {
 
         fun restoreRuntimeTaskStateSourceForTests() {
             if (!allowSourceMutation) return
-            taskStateSource = fixedIdentitySource
-            taskSourceInstallGeneration.incrementAndGet()
+            synchronized(providerGate) {
+                taskStateSource = fixedIdentitySource
+                taskSourceInstallGeneration.incrementAndGet()
+            }
         }
     }
 
@@ -583,16 +540,15 @@ object CognitiveShadowPort {
         fun replaceTaskStateSourceForTests(source: TaskStateSource?): String =
             engine.replaceTaskStateSourceForTests(source)
         fun restoreRuntimeTaskStateSourceForTests() = engine.restoreRuntimeTaskStateSourceForTests()
-        fun activateRuntimeOwnedTrustedWorld(): String =
-            engine.activateRuntimeOwnedTrustedWorld()
-        fun deactivateRuntimeOwnedTrustedWorld(): String =
-            engine.deactivateRuntimeOwnedTrustedWorld()
-        fun isRuntimeTrustedDeviceWorldActive(): Boolean =
-            engine.isRuntimeTrustedDeviceWorldActive()
-        fun bumpRuntimeTrustedWorldEpoch(): String = engine.bumpRuntimeTrustedWorldEpoch()
+        /** Isolated cannot open the closed trusted Android path (Э3.1-FIX). */
+        fun activateRuntimeOwnedTrustedWorld(): String = "TRUSTED_DEVICE_PATH_CLOSED"
+        fun deactivateRuntimeOwnedTrustedWorld(): String = "TRUSTED_DEVICE_PATH_CLOSED"
+        fun isRuntimeTrustedDeviceWorldActive(): Boolean = false
+        fun bumpRuntimeTrustedWorldEpoch(): String = "TRUSTED_DEVICE_PATH_CLOSED"
+        @Suppress("UNUSED_PARAMETER")
         fun setRuntimeTrustedVolumeFacts(index: Int, max: Int): String =
-            engine.setRuntimeTrustedVolumeFacts(index, max)
-        fun isTrustedDeviceFactSource(): Boolean = engine.isTrustedDeviceFactSource()
+            "TRUSTED_DEVICE_PATH_CLOSED"
+        fun isTrustedDeviceFactSource(): Boolean = false
         fun observe(request: Request, stillActive: () -> Boolean): Observation =
             engine.observe(request, stillActive)
         fun clearStatsForTests() = engine.clearStatsForTests()
@@ -613,18 +569,17 @@ object CognitiveShadowPort {
     fun isolatedForTests(): Isolated = Isolated.forTests()
 
     /**
-     * Experimental enablement of the **private** runtime-owned trusted device world.
-     * OFF by default. Does not accept a caller-supplied provider (cannot inject trust).
-     * Public visibility is not a trust boundary — enabling only activates the private
-     * sampler; [installTrustedDeviceWorldEpochProvider] remains forbidden.
+     * Former public trusted-enable surface (Э3.1 FAIL). All methods refuse — the
+     * trusted Android path is CLOSED until a real read-only Android sampler is
+     * privately owned. Kept as explicit denial stubs so call sites get a concrete reason.
      */
     object RuntimeTrustedDeviceAccess {
-        fun enable(): String = production.activateRuntimeOwnedTrustedWorld()
-        fun disable(): String = production.deactivateRuntimeOwnedTrustedWorld()
-        fun isActive(): Boolean = production.isRuntimeTrustedDeviceWorldActive()
-        fun bumpWorldEpoch(): String = production.bumpRuntimeTrustedWorldEpoch()
-        fun setVolumeFacts(index: Int, max: Int): String =
-            production.setRuntimeTrustedVolumeFacts(index, max)
+        fun enable(): String = "TRUSTED_DEVICE_PATH_CLOSED"
+        fun disable(): String = "TRUSTED_DEVICE_PATH_CLOSED"
+        fun isActive(): Boolean = false
+        fun bumpWorldEpoch(): String = "TRUSTED_DEVICE_PATH_CLOSED"
+        @Suppress("UNUSED_PARAMETER")
+        fun setVolumeFacts(index: Int, max: Int): String = "TRUSTED_DEVICE_PATH_CLOSED"
     }
 
     // --- Production façade (AgentRuntime uses only these) ---

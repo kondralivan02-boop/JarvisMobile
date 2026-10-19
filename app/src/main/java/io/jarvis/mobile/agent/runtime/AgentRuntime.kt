@@ -117,9 +117,9 @@ object AgentRuntime {
      * Э2.1: observe the **existing** TaskContext task + meaning. Does not call
      * [TaskContext.begin] or [TaskContext.cancel]. Without a live structured
      * volume meaning (downSteps), returns [CognitiveShadowPort.Observation.Skipped].
-     * Optional [volumeIndex]/[volumeMax] supply volume hint numbers for the request.
-     * They do not grant [CognitiveShadowPort.Observation.VerifiedSeen.factEligible];
-     * trust comes only from the private runtime-owned trusted world (Э3.1), OFF by default.
+     * Optional [volumeIndex]/[volumeMax] are **caller-supplied volume hints**:
+     * always synthetic ([callerSuppliedVolumeHint]=true), never DEVICE_ADAPTER_CLAIM /
+     * factEligible. Trusted Android path is CLOSED (Э3.1-FIX HOLD).
      */
     fun observeExistingStructuredVolumeMeaning(
         volumeIndex: Int?,
@@ -146,8 +146,9 @@ object AgentRuntime {
             if (snap.turns.any { it.origin != TaskContext.Origin.USER_TURN }) {
                 return@runCatching CognitiveShadowPort.Observation.Rejected("NON_USER_ORIGIN")
             }
+            val callerVolumeHint = volumeIndex != null && volumeMax != null
             val facts = when {
-                volumeIndex != null && volumeMax != null -> volumeIndex to volumeMax
+                callerVolumeHint -> volumeIndex!! to volumeMax!!
                 else -> CognitiveShadowPort.sampleVolumeFacts()
             }
             val index = facts?.first
@@ -170,7 +171,8 @@ object AgentRuntime {
                 CognitiveShadowPort.Request(
                     currency = preCurrency,
                     volume = volume,
-                    originUserTurn = true
+                    originUserTurn = true,
+                    callerSuppliedVolumeHint = callerVolumeHint
                 )
             ) {
                 io.jarvis.mobile.agent.AgentCommandCancellation.isActive(task.cancellationEpoch) &&

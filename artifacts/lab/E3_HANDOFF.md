@@ -1,48 +1,36 @@
-# Э3 Handoff — after Э3.1 trusted device state
+# Э3 Handoff — after Э3.1-FIX (trusted path CLOSED / HOLD)
 
 **From:** `experiment/lab-cognitive-e3-1-trusted-device-state-20261019`  
-**Parent Э2.5 HEAD:** `71b01edfb70123493c5d73f8c6c6bc8d1371192c`  
+**Parent (FAIL tip):** `47342c47714ea264f82e38e0a90e004a1dc16793`  
+**Status:** **Э3.1 HOLD** — trusted Android device path closed until a real read-only Android sampler is privately owned.  
 **DEVICE VERIFIED:** NO · **BUILT:** NO · **Э3.2+:** HOLD · **PR:** none
 
-## What Э3.1 closed
+## Owner FAIL (47342c47) — closed in FIX
 
-1. **Private runtime-owned trusted world/volume** inside `CognitiveShadowPort.Engine` — identity `runtimeOwnedTrustedWorld` / `runtimeOwnedTrustedVolume`. OFF by default.
-2. **Public trusted install forbidden:** `installTrustedDeviceWorldEpochProvider` → `TRUSTED_DEVICE_INSTALL_FORBIDDEN` (no mutation). `DeviceTrustToken` remains unmintable.
-3. **Public `installWorldEpochProvider` always diagnostic** (`DiagnosticWorldEpochGate`) and **demotes** any prior trusted activation.
-4. **`RuntimeTrustedDeviceAccess.enable/disable`** activates only the private provider (no caller-supplied provider). Experimental; OFF by default.
-5. **`factEligible=true`** only when `isTrustedDeviceFactSource()` (private identity + `DEVICE_ADAPTER_CLAIM`). Synthetic self-declaration stays `factEligible=false` / `SYNTHETIC_NOT_FACT`.
-6. Currency recheck retained: cancel, stale world, `PROVIDER_REPLACED`, parallel `shouldContinue`.
-7. **No live ActionEngine** — even factEligible VerifiedSeen → consumer `SHADOW_NOT_EXECUTABLE`; `androidDispatchCount=0`.
+| ID | Defect | Fix |
+|----|--------|-----|
+| F1 | Public `RuntimeTrustedDeviceAccess.enable/set/bump` made arbitrary numbers factEligible | All methods return `TRUSTED_DEVICE_PATH_CLOSED`; Isolated cannot activate trust |
+| F2 | Hardcoded trusted defaults 6/15 and worldEpoch=1L | Removed; no trusted defaults |
+| F3 | Epoch only changed via public `bumpWorldEpoch` | Bump closed |
+| F4 | Non-atomic activate/disable vs observe | Trusted activation removed; provider install + currency sample share `providerGate` |
 
-## JVM evidence
+## Current contract
 
-- shadow **pass=44 fail=0 inconclusive=0**
-- New: trusted install forbidden, self-declared synthetic, factEligible path, demote, STALE_WORLD / PROVIDER_REPLACED / cancel / parallel under trusted mode
+1. `factEligible` is **always false** (trusted Android path CLOSED / HOLD).
+2. Caller `volumeIndex`/`volumeMax` → `callerSuppliedVolumeHint=true` → always `SYNTHETIC_DIAGNOSTIC`.
+3. Public `installTrustedDeviceWorldEpochProvider` → `TRUSTED_DEVICE_INSTALL_FORBIDDEN`.
+4. Public `installWorldEpochProvider` → `DiagnosticWorldEpochGate` only.
+5. Currency sample / provider mutate under one lock; mid-reasoning install → `PROVIDER_REPLACED` / `SESSION_PROVIDER_REPLACED`.
+6. No live ActionEngine; `androidDispatchCount=0`.
 
-## Visibility (not a trust boundary)
+## What next (do not start here)
 
-| Member | Visibility | Behavior |
-|--------|------------|----------|
-| `RuntimeTrustedDeviceAccess.enable/disable/isActive/bumpWorldEpoch/setVolumeFacts` | public | enables **private** sampler only; OFF by default |
-| `installTrustedDeviceWorldEpochProvider` | public | always FORBIDDEN |
-| `installWorldEpochProvider` | public | diagnostic gate; demotes trust |
-| `DeviceTrustToken` | public class, private ctor | unmintable |
-| `isTrustedDeviceFactSource` | public | identity check |
-| `runtimeOwnedTrustedWorld` / Engine | private | not callable |
-| `internal` | — | **not** used as security |
-
-Residual: anyone can call `RuntimeTrustedDeviceAccess.enable()` (elevates factEligible using private sampler values, not inject a foreign provider). Reflection can reach privates — not a security mechanism.
-
-## What next (HOLD — do not start in this stage)
-
-1. Wire private sampler to real Android read-only APIs (AudioManager etc.) without new permissions — only when owner requests.
-2. Owner decision on live execution from factEligible VerifiedSeen (OwnerGate + AndroidOperationAuthority).
+1. Privately own a real Android read-only sampler (e.g. AudioManager) without new permissions — only then reopen trusted path.
+2. Owner decision on live execution from factEligible VerifiedSeen.
 3. diagnosticsLab APK / DEVICE VERIFIED only on owner request.
-4. Protected components untouched.
 
 ## Residual risks
 
-- `RuntimeTrustedDeviceAccess.enable` is public experimental (documented).
-- Isolated harness still public for JVM races.
-- Direct `GoalReasoningCore.propose` residual; live ActionEngine not connected.
-- JVM epoch/volume values are private store defaults until real Android probe is owned-wired.
+- `RuntimeTrustedDeviceAccess` stubs remain public as explicit denials (cannot elevate trust).
+- Isolated still exists for task-source race tests; cannot open trusted path.
+- JVM PASS ≠ Android/device verification.

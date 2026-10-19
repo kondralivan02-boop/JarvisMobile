@@ -882,7 +882,29 @@ fun main() {
         }
     }
 
-    // --- Э3.1 trusted device state ---
+    // --- Э3.1-FIX trusted device state (path CLOSED / HOLD) ---
+
+    probe("trusted_public_enable_set_bump_closed") {
+        check(
+            CognitiveShadowPort.RuntimeTrustedDeviceAccess.enable() ==
+                "TRUSTED_DEVICE_PATH_CLOSED"
+        )
+        check(
+            CognitiveShadowPort.RuntimeTrustedDeviceAccess.setVolumeFacts(9, 15) ==
+                "TRUSTED_DEVICE_PATH_CLOSED"
+        )
+        check(
+            CognitiveShadowPort.RuntimeTrustedDeviceAccess.bumpWorldEpoch() ==
+                "TRUSTED_DEVICE_PATH_CLOSED"
+        )
+        check(!CognitiveShadowPort.RuntimeTrustedDeviceAccess.isActive())
+        check(!CognitiveShadowPort.isTrustedDeviceFactSource())
+        val iso = CognitiveShadowPort.isolatedForTests()
+        check(iso.activateRuntimeOwnedTrustedWorld() == "TRUSTED_DEVICE_PATH_CLOSED")
+        check(iso.setRuntimeTrustedVolumeFacts(3, 10) == "TRUSTED_DEVICE_PATH_CLOSED")
+        check(iso.bumpRuntimeTrustedWorldEpoch() == "TRUSTED_DEVICE_PATH_CLOSED")
+        check(!iso.isTrustedDeviceFactSource())
+    }
 
     probe("trusted_install_with_caller_provider_forbidden") {
         val foreign = object : CognitiveShadowPort.WorldEpochProvider {
@@ -890,7 +912,6 @@ fun main() {
             override fun provenance() = CognitiveShadowPort.Provenance.DEVICE_ADAPTER_CLAIM
             override fun isTrustedDeviceFact() = true
         }
-        // DeviceTrustToken is unmintable; public trusted install must refuse without mutation.
         val genBefore = CognitiveShadowPort.worldProviderGeneration()
         check(
             CognitiveShadowPort.installTrustedDeviceWorldEpochProvider(null, foreign) ==
@@ -898,27 +919,50 @@ fun main() {
         )
         check(CognitiveShadowPort.worldProviderGeneration() == genBefore)
         check(!CognitiveShadowPort.isTrustedDeviceFactSource())
-        check(!CognitiveShadowPort.RuntimeTrustedDeviceAccess.isActive())
     }
 
-    probe("forged_device_trust_token_unmintable") {
-        val forged = runCatching {
-            // No public ctor / mint — reflective construction is out of scope; language path fails.
-            CognitiveShadowPort.DeviceTrustToken::class.java.getDeclaredConstructor().also {
-                it.isAccessible = true
-            }
+    probe("caller_volume_hints_always_synthetic_not_fact") {
+        CognitiveShadowDiagnosticProviders.install()
+        CognitiveShadowPort.install(CognitiveShadowLabAdapter)
+        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        try {
+            // Explicit caller volumeIndex/volumeMax via observeCognitiveVolumeShadow.
+            val obs = AgentRuntime.observeCognitiveVolumeShadow(
+                CognitiveShadowPort.VolumeHint(2, 9, 20)
+            )
+            check(obs is CognitiveShadowPort.Observation.VerifiedSeen) { "got $obs" }
+            val v = obs as CognitiveShadowPort.Observation.VerifiedSeen
+            check(v.provenance == CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC)
+            check(!v.factEligible && v.diagnosticOnly)
+            check(!v.proposal.androidDispatched)
+            check(v.androidDispatchCount == 0L)
+            MockShadowActionConsumer.reset()
+            check(MockShadowActionConsumer.tryDispatch(v, allowAndroidActions = true).isFailure)
+            check(MockShadowActionConsumer.lastReason == "SYNTHETIC_NOT_FACT")
+        } finally {
+            LabCognitiveShadowRunner.cleanupPreparedTask(task)
         }
-        // Even if JVM reflection finds a ctor, install still refuses (not a security mechanism).
+    }
+
+    probe("without_android_source_factEligible_always_false") {
+        CognitiveShadowDiagnosticProviders.install()
+        CognitiveShadowPort.install(CognitiveShadowLabAdapter)
+        // Attempt former enable — must not elevate trust.
         check(
-            CognitiveShadowPort.installTrustedDeviceWorldEpochProvider(null, object :
-                CognitiveShadowPort.WorldEpochProvider {
-                override fun currentWorldEpoch() = 1L
-                override fun provenance() = CognitiveShadowPort.Provenance.DEVICE_ADAPTER_CLAIM
-                override fun isTrustedDeviceFact() = true
-            }) == "TRUSTED_DEVICE_INSTALL_FORBIDDEN"
+            CognitiveShadowPort.RuntimeTrustedDeviceAccess.enable() ==
+                "TRUSTED_DEVICE_PATH_CLOSED"
         )
-        check(forged.isSuccess || forged.isFailure) // document reflection surface exists
-        check(!CognitiveShadowPort.isTrustedDeviceFactSource())
+        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        try {
+            val obs = AgentRuntime.observeCognitiveVolumeShadow(volume)
+            check(obs is CognitiveShadowPort.Observation.VerifiedSeen) { "got $obs" }
+            val v = obs as CognitiveShadowPort.Observation.VerifiedSeen
+            check(!v.factEligible)
+            check(v.provenance == CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC)
+            check(!CognitiveShadowPort.isTrustedDeviceFactSource())
+        } finally {
+            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+        }
     }
 
     probe("self_declared_trusted_provider_stays_synthetic") {
@@ -930,7 +974,8 @@ fun main() {
         })
         CognitiveShadowPort.installVolumeFactsProvider { 6 to 15 }
         CognitiveShadowPort.install(CognitiveShadowLabAdapter)
-        withPrepared {
+        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        try {
             val obs = AgentRuntime.observeCognitiveVolumeShadow(volume)
             check(obs is CognitiveShadowPort.Observation.VerifiedSeen) { "got $obs" }
             val v = obs as CognitiveShadowPort.Observation.VerifiedSeen
@@ -940,60 +985,13 @@ fun main() {
             MockShadowActionConsumer.reset()
             check(MockShadowActionConsumer.tryDispatch(v, allowAndroidActions = true).isFailure)
             check(MockShadowActionConsumer.lastReason == "SYNTHETIC_NOT_FACT")
-        }
-    }
-
-    probe("runtime_trusted_device_world_VerifiedSeen_factEligible") {
-        check(!CognitiveShadowPort.RuntimeTrustedDeviceAccess.isActive())
-        CognitiveShadowPort.installSessionProvider { 1L }
-        CognitiveShadowPort.install(CognitiveShadowLabAdapter)
-        // Enable AFTER any diagnostic installs — public world install demotes trust.
-        check(CognitiveShadowPort.RuntimeTrustedDeviceAccess.enable() == "OK")
-        check(CognitiveShadowPort.RuntimeTrustedDeviceAccess.isActive())
-        check(CognitiveShadowPort.isTrustedDeviceFactSource())
-        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
-        try {
-            val obs = AgentRuntime.observeCognitiveVolumeShadow(volume)
-            check(obs is CognitiveShadowPort.Observation.VerifiedSeen) { "got $obs" }
-            val v = obs as CognitiveShadowPort.Observation.VerifiedSeen
-            check(v.factEligible && !v.diagnosticOnly)
-            check(v.provenance == CognitiveShadowPort.Provenance.DEVICE_ADAPTER_CLAIM)
-            check(v.androidDispatchCount == 0L)
-            // Still no live ActionEngine — consumer refuses executable path.
-            MockShadowActionConsumer.reset()
-            check(MockShadowActionConsumer.tryDispatch(v, allowAndroidActions = true).isFailure)
-            check(MockShadowActionConsumer.lastReason == "SHADOW_NOT_EXECUTABLE")
         } finally {
             LabCognitiveShadowRunner.cleanupPreparedTask(task)
         }
     }
 
-    probe("trusted_provider_replaced_by_public_install_demotes") {
-        CognitiveShadowPort.installSessionProvider { 1L }
-        CognitiveShadowPort.RuntimeTrustedDeviceAccess.enable()
-        check(CognitiveShadowPort.isTrustedDeviceFactSource())
-        // Public diagnostic install demotes trust.
-        CognitiveShadowPort.installWorldEpochProvider(object : CognitiveShadowPort.WorldEpochProvider {
-            override fun currentWorldEpoch() = 1L
-            override fun provenance() = CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC
-        })
-        CognitiveShadowPort.installVolumeFactsProvider { 6 to 15 }
-        check(!CognitiveShadowPort.RuntimeTrustedDeviceAccess.isActive())
-        check(!CognitiveShadowPort.isTrustedDeviceFactSource())
-        CognitiveShadowPort.install(CognitiveShadowLabAdapter)
-        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
-        try {
-            val obs = AgentRuntime.observeCognitiveVolumeShadow(volume)
-            check(obs is CognitiveShadowPort.Observation.VerifiedSeen) { "got $obs" }
-            check(!(obs as CognitiveShadowPort.Observation.VerifiedSeen).factEligible)
-        } finally {
-            LabCognitiveShadowRunner.cleanupPreparedTask(task)
-        }
-    }
-
-    probe("trusted_world_flip_during_reasoning_rejected") {
-        CognitiveShadowPort.installSessionProvider { 1L }
-        CognitiveShadowPort.RuntimeTrustedDeviceAccess.enable()
+    probe("provider_install_during_reasoning_PROVIDER_REPLACED") {
+        CognitiveShadowDiagnosticProviders.install()
         CognitiveShadowPort.install(CognitiveShadowLabAdapter)
         val entered = CountDownLatch(1)
         val cont = CountDownLatch(1)
@@ -1010,48 +1008,8 @@ fun main() {
                 entered.await(3, TimeUnit.SECONDS),
                 "reasoning window not entered"
             )
-            check(CognitiveShadowPort.RuntimeTrustedDeviceAccess.bumpWorldEpoch() == "OK")
-            cont.countDown()
-            pool.shutdown()
-            check(pool.awaitTermination(5, TimeUnit.SECONDS))
-            val obs = box.get()
-            check(obs is CognitiveShadowPort.Observation.Rejected) { "got $obs" }
-            check((obs as CognitiveShadowPort.Observation.Rejected).reason == "STALE_WORLD_EPOCH") {
-                "reason=${obs.reason}"
-            }
-        } finally {
-            cont.countDown()
-            pool.shutdownNow()
-            LabCognitiveShadowRunner.cleanupPreparedTask(task)
-        }
-    }
-
-    probe("trusted_provider_swap_during_reasoning_PROVIDER_REPLACED") {
-        CognitiveShadowPort.installSessionProvider { 1L }
-        CognitiveShadowPort.RuntimeTrustedDeviceAccess.enable()
-        CognitiveShadowPort.install(CognitiveShadowLabAdapter)
-        val entered = CountDownLatch(1)
-        val cont = CountDownLatch(1)
-        CognitiveShadowLabAdapter.enteredReasoningLatch = entered
-        CognitiveShadowLabAdapter.continueReasoningLatch = cont
-        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
-        val pool = Executors.newSingleThreadExecutor()
-        val box = AtomicReference<CognitiveShadowPort.Observation?>(null)
-        try {
-            pool.execute {
-                box.set(AgentRuntime.observeCognitiveVolumeShadow(volume) { true })
-            }
-            requireRaceWindow(
-                entered.await(3, TimeUnit.SECONDS),
-                "reasoning window not entered"
-            )
-            // Mid-flight demote via public install — bumps worldProviderGeneration.
             CognitiveShadowPort.installWorldEpochProvider(object : CognitiveShadowPort.WorldEpochProvider {
-                override fun currentWorldEpoch() =
-                    CognitiveShadowPort.RuntimeTrustedDeviceAccess.let {
-                        // Keep a positive epoch value; generation bump is what matters.
-                        1L
-                    }
+                override fun currentWorldEpoch() = CognitiveShadowDiagnosticProviders.world()
                 override fun provenance() = CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC
             })
             cont.countDown()
@@ -1069,73 +1027,33 @@ fun main() {
         }
     }
 
-    probe("trusted_cancel_during_reasoning_rejected") {
-        CognitiveShadowPort.installSessionProvider { 1L }
-        CognitiveShadowPort.RuntimeTrustedDeviceAccess.enable()
+    probe("session_install_during_reasoning_SESSION_PROVIDER_REPLACED") {
+        CognitiveShadowDiagnosticProviders.install()
         CognitiveShadowPort.install(CognitiveShadowLabAdapter)
         val entered = CountDownLatch(1)
         val cont = CountDownLatch(1)
         CognitiveShadowLabAdapter.enteredReasoningLatch = entered
         CognitiveShadowLabAdapter.continueReasoningLatch = cont
         val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
-        val live = AtomicBoolean(true)
         val pool = Executors.newSingleThreadExecutor()
         val box = AtomicReference<CognitiveShadowPort.Observation?>(null)
         try {
             pool.execute {
-                box.set(AgentRuntime.observeCognitiveVolumeShadow(volume) { live.get() })
+                box.set(AgentRuntime.observeCognitiveVolumeShadow(volume) { true })
             }
             requireRaceWindow(
                 entered.await(3, TimeUnit.SECONDS),
                 "reasoning window not entered"
             )
-            live.set(false)
-            AgentCommandCancellation.cancel()
+            CognitiveShadowPort.installSessionProvider { CognitiveShadowDiagnosticProviders.session() }
             cont.countDown()
             pool.shutdown()
             check(pool.awaitTermination(5, TimeUnit.SECONDS))
-            check(box.get() is CognitiveShadowPort.Observation.Rejected) { "got ${box.get()}" }
-        } finally {
-            cont.countDown()
-            pool.shutdownNow()
-            LabCognitiveShadowRunner.cleanupPreparedTask(task)
-        }
-    }
-
-    probe("trusted_parallel_shouldContinue_isolated") {
-        CognitiveShadowPort.installSessionProvider { 1L }
-        CognitiveShadowPort.RuntimeTrustedDeviceAccess.enable()
-        CognitiveShadowPort.install(CognitiveShadowLabAdapter)
-        val entered = CountDownLatch(2)
-        val cont = CountDownLatch(1)
-        CognitiveShadowLabAdapter.enteredReasoningLatch = entered
-        CognitiveShadowLabAdapter.continueReasoningLatch = cont
-        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
-        val liveA = AtomicBoolean(true)
-        val liveB = AtomicBoolean(true)
-        val boxA = AtomicReference<CognitiveShadowPort.Observation?>(null)
-        val boxB = AtomicReference<CognitiveShadowPort.Observation?>(null)
-        val pool = Executors.newFixedThreadPool(2)
-        try {
-            pool.execute {
-                boxA.set(AgentRuntime.observeCognitiveVolumeShadow(volume) { liveA.get() })
-            }
-            pool.execute {
-                boxB.set(AgentRuntime.observeCognitiveVolumeShadow(volume) { liveB.get() })
-            }
-            requireRaceWindow(
-                entered.await(3, TimeUnit.SECONDS),
-                "both reasoning windows not entered"
-            )
-            liveA.set(false)
-            cont.countDown()
-            pool.shutdown()
-            check(pool.awaitTermination(5, TimeUnit.SECONDS))
-            check(boxA.get() is CognitiveShadowPort.Observation.Rejected) { "A=${boxA.get()}" }
-            val b = boxB.get()
-            check(b is CognitiveShadowPort.Observation.VerifiedSeen) { "B=$b" }
-            check((b as CognitiveShadowPort.Observation.VerifiedSeen).factEligible)
-            check(b.androidDispatchCount == 0L)
+            val obs = box.get()
+            check(obs is CognitiveShadowPort.Observation.Rejected) { "got $obs" }
+            check(
+                (obs as CognitiveShadowPort.Observation.Rejected).reason == "SESSION_PROVIDER_REPLACED"
+            ) { "reason=${obs.reason}" }
         } finally {
             cont.countDown()
             pool.shutdownNow()
