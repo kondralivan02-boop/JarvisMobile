@@ -5,8 +5,14 @@ package io.jarvis.mobile.agent.runtime.cognitive
  * symbolic proposal. The only public way to read a plan is [revealIfOwned],
  * which re-checks the live owner. No Android execution path is opened.
  *
- * LIVE_INTEGRATION_ENABLED stays false. Direct GoalReasoningCore.propose
- * bypass remains a documented residual risk for callers outside this gate.
+ * LIVE_INTEGRATION_ENABLED stays false.
+ *
+ * [LiveState] levels (E1):
+ * 1. Synthetic test state (caller-supplied sampler in JVM tests)
+ * 2. Verified task currency (this LiveState matched against the live Binding)
+ * 3. Android action authority — OwnerGate / AndroidOperationAuthority (NOT here)
+ *
+ * LiveState is never proof of Android authorization.
  */
 object TaskOwnedReasoningGate {
     const val LIVE_INTEGRATION_ENABLED: Boolean = false
@@ -14,6 +20,9 @@ object TaskOwnedReasoningGate {
     private const val VOLUME_CAPABILITY = "audio.media.set_volume"
     private const val VOLUME_INDEX = "audio.media.volume.index"
 
+    /**
+     * Task-currency sampler only (levels 1–2). Not Android authorization.
+     */
     data class LiveState(
         val active: Boolean,
         val sessionGeneration: Long,
@@ -193,11 +202,60 @@ object TaskOwnedReasoningGate {
             owned.meaningRevision != binding.identity.meaningRevision) {
             return Verdict.Rejected(Rejection.TAMPERED_PROPOSAL)
         }
+        return proposeUnderBinding(
+            binding = binding,
+            goal = owned.goal,
+            capabilities = listOf(owned.capability),
+            expectedCapabilityId = owned.capability.id,
+            live = live,
+            world = world,
+            nowMs = nowMs
+        )
+    }
+
+    /**
+     * Isolated-cycle path: reason only while [binding] is the live owner.
+     * Accepts the Stage C demo capability set already bound for the task
+     * (not limited to volume). Still grants no Android authority.
+     */
+    fun proposeIfBoundOwner(
+        binding: TaskOwnershipContract.Binding,
+        goal: GoalReasoningCore.Goal,
+        capabilities: List<GoalReasoningCore.Capability>,
+        live: () -> LiveState,
+        world: GoalReasoningCore.World,
+        nowMs: Long
+    ): Verdict {
+        if (LIVE_INTEGRATION_ENABLED) return Verdict.Disabled
+        if (capabilities.isEmpty() || capabilities.size > MAX_STEPS * 8) {
+            return Verdict.Rejected(Rejection.FORGED_CANDIDATE)
+        }
+        val expectedId = capabilities.first().id
+        return proposeUnderBinding(
+            binding = binding,
+            goal = goal,
+            capabilities = capabilities,
+            expectedCapabilityId = expectedId,
+            live = live,
+            world = world,
+            nowMs = nowMs
+        )
+    }
+
+    private fun proposeUnderBinding(
+        binding: TaskOwnershipContract.Binding,
+        goal: GoalReasoningCore.Goal,
+        capabilities: List<GoalReasoningCore.Capability>,
+        expectedCapabilityId: String,
+        live: () -> LiveState,
+        world: GoalReasoningCore.World,
+        nowMs: Long
+    ): Verdict {
         val before = live()
         val early = ownershipRejection(binding, before) ?: worldRejection(binding, before, world)
         if (early != null) return early
         val proposal = GoalReasoningCore.propose(
-            owned.goal, world, listOf(owned.capability), nowMs, maxSteps = MAX_STEPS
+            goal, world, capabilities, nowMs, maxSteps = MAX_STEPS
         )
         val after = live()
         ownershipRejection(binding, after)?.let { rejected ->
@@ -206,13 +264,26 @@ object TaskOwnedReasoningGate {
             ) Verdict.Rejected(Rejection.CANCELLED_DURING_REASONING) else rejected
         }
         worldRejection(binding, after, world)?.let { return it }
-        if (!proposalMatchesCapability(proposal, owned.capability.id, binding.identity.worldEpoch)) {
-            return Verdict.Rejected(Rejection.FORGED_CANDIDATE)
+        if (!proposalMatchesCapability(proposal, expectedCapabilityId, binding.identity.worldEpoch)) {
+            // Multi-capability cycle plans may step through the first capability id only.
+            if (proposal is GoalReasoningCore.Proposal.Plan) {
+                val ids = capabilities.map { it.id }.toSet()
+                if (proposal.worldEpoch != binding.identity.worldEpoch ||
+                    proposal.steps.isEmpty() ||
+                    proposal.steps.any { it.capabilityId !in ids }
+                ) {
+                    return Verdict.Rejected(Rejection.FORGED_CANDIDATE)
+                }
+            } else if (proposal !is GoalReasoningCore.Proposal.AlreadyObserved &&
+                proposal !is GoalReasoningCore.Proposal.CannotPlan
+            ) {
+                return Verdict.Rejected(Rejection.FORGED_CANDIDATE)
+            }
         }
         return Verdict.OwnedProposal.create(
             binding = binding,
             proposal = proposal,
-            expectedCapabilityId = owned.capability.id,
+            expectedCapabilityId = expectedCapabilityId,
             expectedWorldEpoch = binding.identity.worldEpoch
         )
     }

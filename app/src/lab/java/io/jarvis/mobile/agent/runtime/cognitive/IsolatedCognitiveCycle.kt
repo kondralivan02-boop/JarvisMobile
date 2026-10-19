@@ -8,13 +8,21 @@ import java.util.ArrayDeque
 import java.util.LinkedHashMap
 
 /**
- * CG-06 isolated Lab cycle:
- * observation -> attention -> goal reasoning -> step proposal -> evidence review -> feedback.
+ * CG-06 isolated Lab cycle (E1 hardened):
+ * attention → (meaning) → ownership check → reasoning → recheck → feedback.
  *
- * This is the one coordinator. [FakeWorldReasoningCycle] stays the CG-02 fake
- * dispatcher and is not called: invoking it would simulate a dispatch. Nothing
- * here reads a production clock, mutates [TaskEvidenceLedger], or reaches
- * ActionEngine. [CognitiveStepHandoff.LIVE_INTEGRATION_ENABLED] is only read.
+ * Reasoning goes through [TaskOwnedReasoningGate.proposeIfBoundOwner] /
+ * [TaskOwnedReasoningGate.revealIfOwned]. Direct [GoalReasoningCore.propose]
+ * is not called from this coordinator. A live [TaskOwnershipContract] owner
+ * matching [Identity] is required before reasoning. Cancel / rebind / STOP
+ * mid-path yields no usable sealed proposal.
+ *
+ * LRU ([MAX_SEEN_SCOPES]) is bounded history, not a security boundary.
+ * Cancelled or superseded owners reject events independently of LRU.
+ *
+ * Nothing here reaches ActionEngine. LiveState is task currency only —
+ * not Android authorization. [CognitiveStepHandoff.LIVE_INTEGRATION_ENABLED]
+ * is only read and stays false.
  *
  * Time base: the caller passes one [Input.nowMs]. World stamps and the ledger
  * snapshot must already use that same base. See the CG-06 handoff for D1/O1/O2.
@@ -62,7 +70,13 @@ object IsolatedCognitiveCycle {
         val active: () -> Boolean = { true },
         val currentCancellationEpoch: () -> Long = { identity.cancellationEpoch },
         val currentSessionGeneration: () -> Long = { identity.sessionGeneration },
-        val currentWorldEpoch: () -> Long = { identity.worldEpoch }
+        val currentWorldEpoch: () -> Long = { identity.worldEpoch },
+        /**
+         * Task-currency sampler for ownership rechecks (LiveState levels 1–2).
+         * Not Android authorization. When null, currency is derived from the
+         * live [TaskOwnershipContract.Binding] identity fields.
+         */
+        val ownerLive: (() -> TaskOwnedReasoningGate.LiveState)? = null
     )
 
     enum class Stage {
@@ -212,17 +226,60 @@ object IsolatedCognitiveCycle {
             return publish(input, Stage.REJECTED, "NO_VALID_PLAN", decision = decision)
         }
 
+        // Ownership is required before any reasoning. Cancelled / replaced owners
+        // reject independently of LRU replay history.
+        val owner = TaskOwnershipContract.liveOwner()
+            ?: return publish(input, Stage.REJECTED, "OWNERSHIP_REQUIRED", decision = decision)
+        if (!ownerMatchesIdentity(owner, input.identity)) {
+            return publish(input, Stage.REJECTED, "OWNERSHIP_MISMATCH", decision = decision)
+        }
+        val liveSampler = input.ownerLive ?: { liveStateFromBinding(owner) }
+
         reasoningCount++
-        val proposal = GoalReasoningCore.propose(
-            goal, world, input.capabilities, input.nowMs,
-            maxAgeMs = MAX_PROCESSING_MS, maxSteps = MAX_STEPS
+        val ownedVerdict = TaskOwnedReasoningGate.proposeIfBoundOwner(
+            binding = owner,
+            goal = goal,
+            capabilities = input.capabilities,
+            live = liveSampler,
+            world = world,
+            nowMs = input.nowMs
         )
-        if (!stillCurrent(input)) {
+        if (ownedVerdict is TaskOwnedReasoningGate.Verdict.Rejected) {
+            val stage = when (ownedVerdict.reason) {
+                TaskOwnedReasoningGate.Rejection.CANCELLED_DURING_REASONING,
+                TaskOwnedReasoningGate.Rejection.STALE_OWNER,
+                TaskOwnedReasoningGate.Rejection.NO_OWNER -> Stage.CANCELLED_DURING_REASONING
+                else -> Stage.REJECTED
+            }
+            // Stale / cancelled proposals are not published (no sealed plan leak).
             return publish(
-                input, Stage.CANCELLED_DURING_REASONING, "CANCELLED_DURING_REASONING",
-                decision = decision, reasoning = proposal, reasoningInvoked = true
+                input, stage, ownedVerdict.reason.name,
+                decision = decision, reasoningInvoked = true
             )
         }
+        val token = ownedVerdict as? TaskOwnedReasoningGate.Verdict.OwnedProposal
+            ?: return publish(input, Stage.REJECTED, "OWNED_PROPOSE_DISABLED", decision = decision)
+
+        if (!stillCurrent(input) || TaskOwnershipContract.liveOwner() !== owner) {
+            return publish(
+                input, Stage.CANCELLED_DURING_REASONING, "CANCELLED_DURING_REASONING",
+                decision = decision, reasoningInvoked = true
+            )
+        }
+
+        val revealed = TaskOwnedReasoningGate.revealIfOwned(token, liveSampler)
+        if (revealed is TaskOwnedReasoningGate.RevealVerdict.Rejected) {
+            return publish(
+                input, Stage.CANCELLED_DURING_REASONING, revealed.reason.name,
+                decision = decision, reasoningInvoked = true
+            )
+        }
+        val revealedOk = revealed as? TaskOwnedReasoningGate.RevealVerdict.Revealed
+            ?: return publish(input, Stage.REJECTED, "REVEAL_DISABLED", decision = decision)
+        if (revealedOk.androidDispatched || revealedOk.authorityGranted) {
+            return publish(input, Stage.REJECTED, "AUTHORITY_LEAK", decision = decision)
+        }
+        val proposal = revealedOk.proposal
 
         val liveWorldEpoch = input.currentWorldEpoch()
         val handoffWorld = if (liveWorldEpoch == world.epoch) world else world.copy(epoch = liveWorldEpoch)
@@ -238,10 +295,10 @@ object IsolatedCognitiveCycle {
                 nowMs = input.nowMs
             )
         )
-        if (!input.active()) {
+        if (!input.active() || TaskOwnershipContract.liveOwner() !== owner) {
             return publish(
                 input, Stage.CANCELLED_BEFORE_FEEDBACK, "CANCELLED_BEFORE_FEEDBACK",
-                decision = decision, reasoning = proposal, reasoningInvoked = true
+                decision = decision, reasoningInvoked = true
             )
         }
 
@@ -283,6 +340,28 @@ object IsolatedCognitiveCycle {
             reasoningInvoked = true
         )
     }
+
+    private fun ownerMatchesIdentity(
+        owner: TaskOwnershipContract.Binding,
+        identity: Identity
+    ): Boolean {
+        val id = owner.identity
+        return id.cognitiveTaskId == identity.cognitiveTaskId &&
+            id.ledgerTaskId == identity.ledgerTaskId &&
+            id.sessionGeneration == identity.sessionGeneration &&
+            id.cancellationEpoch == identity.cancellationEpoch &&
+            id.worldEpoch == identity.worldEpoch
+    }
+
+    private fun liveStateFromBinding(b: TaskOwnershipContract.Binding) =
+        TaskOwnedReasoningGate.LiveState(
+            active = true,
+            sessionGeneration = b.identity.sessionGeneration,
+            requestGeneration = b.identity.requestGeneration,
+            cancellationEpoch = b.identity.cancellationEpoch,
+            meaningRevision = b.identity.meaningRevision,
+            worldEpoch = b.identity.worldEpoch
+        )
 
     private fun stillCurrent(input: Input): Boolean =
         input.active() &&

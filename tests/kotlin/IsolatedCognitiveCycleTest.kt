@@ -12,15 +12,6 @@ import io.jarvis.mobile.agent.runtime.cognitive.IsolatedCognitiveCycle as Cycle
 fun main() {
     var scenarios = 0
     fun verify(ok: Boolean, message: String) { check(ok) { message } }
-    fun scenario(name: String, block: () -> Unit) {
-        Cycle.restart()
-        try {
-            block()
-        } catch (error: Throwable) {
-            throw AssertionError("FAIL $name: ${error.message}", error)
-        }
-        scenarios++
-    }
 
     val now = 10_000L
     val off = Core.Fact("device.flashlight.enabled", "false")
@@ -30,6 +21,34 @@ fun main() {
     )
     val binding = Handoff.Binding(capability, Action.SetFlashlight(true))
     val identity = Cycle.Identity(7000, 901, 3, 12, 5)
+    fun bindOwner(
+        who: Cycle.Identity = identity,
+        requestGeneration: Long = 11,
+        meaningRevision: Long = 2,
+        shadowTaskId: Long = 101
+    ) {
+        TaskOwnershipContract.issue(
+            shadowTaskId = shadowTaskId,
+            cognitiveTaskId = who.cognitiveTaskId,
+            ledgerTaskId = who.ledgerTaskId,
+            sessionGeneration = who.sessionGeneration,
+            requestGeneration = requestGeneration,
+            cancellationEpoch = who.cancellationEpoch,
+            meaningRevision = meaningRevision,
+            worldEpoch = who.worldEpoch
+        )
+    }
+    fun scenario(name: String, block: () -> Unit) {
+        Cycle.restart()
+        TaskOwnershipContract.restart()
+        bindOwner()
+        try {
+            block()
+        } catch (error: Throwable) {
+            throw AssertionError("FAIL $name: ${error.message}", error)
+        }
+        scenarios++
+    }
     fun world(fact: Core.Fact = off, time: Long = now, epoch: Long = 5L) =
         Core.World(epoch, listOf(Core.Observation(fact, time, Core.Source.DEVICE_ADAPTER)))
     fun ledger(
@@ -208,6 +227,7 @@ fun main() {
     scenario("same event ID is valid for a new cognitive task") {
         val first = Cycle.run(input(41))
         val nextIdentity = identity.copy(cognitiveTaskId = 7001)
+        bindOwner(who = nextIdentity, shadowTaskId = 102)
         val next = Cycle.run(input(41, who = nextIdentity))
         val duplicate = Cycle.run(input(41, who = nextIdentity))
         closed(first); closed(next); closed(duplicate)
@@ -219,6 +239,7 @@ fun main() {
     scenario("a new cancellation epoch has its own event history") {
         val first = Cycle.run(input(42))
         val nextIdentity = identity.copy(cancellationEpoch = 13)
+        bindOwner(who = nextIdentity, shadowTaskId = 103)
         val next = Cycle.run(input(42, who = nextIdentity, epoch = { 13 }))
         closed(first); closed(next)
         verify(first.stage == Cycle.Stage.FEEDBACK && next.stage == Cycle.Stage.FEEDBACK &&
@@ -288,6 +309,8 @@ fun main() {
     var probeFailures = 0
     fun probe(name: String, block: () -> Unit) {
         Cycle.restart()
+        TaskOwnershipContract.restart()
+        bindOwner()
         try {
             block()
             scenarios++
@@ -303,7 +326,9 @@ fun main() {
 
     probe("task A then task B then replay of task A is duplicate") {
         val first = Cycle.run(input(50))
+        bindOwner(who = taskB, shadowTaskId = 201)
         val other = Cycle.run(input(51, who = taskB))
+        bindOwner(who = identity, shadowTaskId = 101)
         val replay = Cycle.run(input(50))
         closed(first); closed(other); closed(replay)
         verify(first.stage == Cycle.Stage.FEEDBACK && other.stage == Cycle.Stage.FEEDBACK,
@@ -315,10 +340,12 @@ fun main() {
     }
     probe("return to the previous session generation keeps its replay") {
         val first = Cycle.run(input(52))
+        bindOwner(who = generation4, shadowTaskId = 202)
         val other = Cycle.run(input(
             53, who = generation4, generation = { 4 },
             eventGeneration = 4, attentionGeneration = 4
         ))
+        bindOwner(who = identity, shadowTaskId = 101)
         val replay = Cycle.run(input(52))
         closed(first); closed(other); closed(replay)
         verify(first.stage == Cycle.Stage.FEEDBACK && other.stage == Cycle.Stage.FEEDBACK,
@@ -330,7 +357,9 @@ fun main() {
     }
     probe("return to the previous cancellation epoch keeps its replay") {
         val first = Cycle.run(input(54))
+        bindOwner(who = epoch13, shadowTaskId = 203)
         val other = Cycle.run(input(55, who = epoch13, epoch = { 13 }))
+        bindOwner(who = identity, shadowTaskId = 101)
         val replay = Cycle.run(input(54))
         closed(first); closed(other); closed(replay)
         verify(first.stage == Cycle.Stage.FEEDBACK && other.stage == Cycle.Stage.FEEDBACK,
@@ -359,12 +388,15 @@ fun main() {
     }
     probe("process restart discards replay history") {
         val before = Cycle.run(input(59))
+        bindOwner(who = taskB, shadowTaskId = 204)
         Cycle.run(input(60, who = taskB))
         verify(before.stage == Cycle.Stage.FEEDBACK, "restart setup")
         Cycle.endProcess()
         val dead = Cycle.run(input(59))
         verify(dead.stage == Cycle.Stage.INACTIVE && Cycle.stored().isEmpty(), "dead process")
         Cycle.restart()
+        TaskOwnershipContract.restart()
+        bindOwner()
         val after = Cycle.run(input(59))
         closed(after)
         verify(after.stage == Cycle.Stage.FEEDBACK && Cycle.reasoningInvocations() == 1,
@@ -373,6 +405,7 @@ fun main() {
     probe("stored feedback stays capped across task switches") {
         repeat(20) { i ->
             val who = if (i % 2 == 0) identity else taskB
+            bindOwner(who = who, shadowTaskId = 300L + i)
             Cycle.run(input(5000L + i, who = who))
         }
         verify(Cycle.stored().size == Cycle.MAX_STORED_RESULTS,
@@ -513,8 +546,12 @@ fun main() {
     verify(probeFailures == 0, "regression probes failed=$probeFailures")
 
     Cycle.restart()
+    TaskOwnershipContract.restart()
+    bindOwner()
     val first = Cycle.run(input(30))
     Cycle.restart()
+    TaskOwnershipContract.restart()
+    bindOwner()
     val second = Cycle.run(input(30))
     verify(first == second, "same input produces the same feedback")
     println("CG06_ISOLATED_CYCLE_PASS scenarios=$scenarios determinism=IDENTICAL")

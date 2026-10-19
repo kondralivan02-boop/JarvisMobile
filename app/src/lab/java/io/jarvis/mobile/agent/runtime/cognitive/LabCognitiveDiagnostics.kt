@@ -153,6 +153,18 @@ object LabCognitiveDiagnostics {
             GoalReasoningCore.Goal(setOf(on)), world(), listOf(capability), listOf(binding),
             ledger(), null, null, active, epoch, { 3 }, { 5 }
         )
+        fun issueOwnerForCycle() {
+            TaskOwnershipContract.issue(
+                shadowTaskId = 101,
+                cognitiveTaskId = identity.cognitiveTaskId,
+                ledgerTaskId = identity.ledgerTaskId,
+                sessionGeneration = identity.sessionGeneration,
+                requestGeneration = 11,
+                cancellationEpoch = identity.cancellationEpoch,
+                meaningRevision = 2,
+                worldEpoch = identity.worldEpoch
+            )
+        }
 
         var cycleStage: IsolatedCognitiveCycle.Stage? = null
         var attention: CognitiveAttentionGate.Attention? = null
@@ -167,6 +179,7 @@ object LabCognitiveDiagnostics {
                 Scenario.FULL_CYCLE -> {
                     var feedback: IsolatedCognitiveCycle.Feedback? = null
                     timed("attention+cycle") {
+                        issueOwnerForCycle()
                         feedback = IsolatedCognitiveCycle.run(cycleInput(1))
                     }
                     val f = requireNotNull(feedback)
@@ -216,6 +229,7 @@ object LabCognitiveDiagnostics {
                 Scenario.REASONING_PLAN -> {
                     var feedback: IsolatedCognitiveCycle.Feedback? = null
                     timed("reasoning") {
+                        issueOwnerForCycle()
                         feedback = IsolatedCognitiveCycle.run(cycleInput(4))
                     }
                     val f = requireNotNull(feedback)
@@ -269,6 +283,7 @@ object LabCognitiveDiagnostics {
                 Scenario.FEEDBACK_REVIEW -> {
                     var feedback: IsolatedCognitiveCycle.Feedback? = null
                     timed("feedback") {
+                        issueOwnerForCycle()
                         feedback = IsolatedCognitiveCycle.run(cycleInput(5))
                     }
                     val f = requireNotNull(feedback)
@@ -316,6 +331,7 @@ object LabCognitiveDiagnostics {
                     var calls = 0
                     var feedback: IsolatedCognitiveCycle.Feedback? = null
                     timed("cancel") {
+                        issueOwnerForCycle()
                         feedback = IsolatedCognitiveCycle.run(
                             cycleInput(7, active = { ++calls < 2 })
                         )
@@ -335,6 +351,7 @@ object LabCognitiveDiagnostics {
                     var first: IsolatedCognitiveCycle.Feedback? = null
                     var second: IsolatedCognitiveCycle.Feedback? = null
                     timed("duplicate") {
+                        issueOwnerForCycle()
                         first = IsolatedCognitiveCycle.run(cycleInput(8))
                         second = IsolatedCognitiveCycle.run(cycleInput(8))
                     }
