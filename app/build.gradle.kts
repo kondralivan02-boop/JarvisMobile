@@ -108,7 +108,8 @@ android {
         create("diagnosticsLab") {
             initWith(getByName("debug"))
             applicationIdSuffix = ".diagnostics.lab"
-            versionNameSuffix = "-diagnostics-lab"
+            // Bump only diagnostics packaging identity (Lab defaultConfig stays 7).
+            versionNameSuffix = "-diagnostics-lab-stress8"
             matchingFallbacks += listOf("debug")
             ndk { abiFilters += "arm64-v8a" }
             buildConfigField("boolean", "TASK_FLOW_ENABLED", "false")
@@ -174,9 +175,27 @@ tasks.register("assertDiagnosticsLabApplicationId") {
         require(out == diagnosticsLabApplicationId) {
             "DIAGNOSTICS_APPLICATION_ID_GUARD: expected $diagnosticsLabApplicationId but got $out"
         }
-        logger.lifecycle("DIAGNOSTICS_APPLICATION_ID_GUARD_PASS id=$out")
+        val vcProc = ProcessBuilder(analyzer.absolutePath, "manifest", "version-code", apk.absolutePath)
+            .redirectErrorStream(true)
+            .start()
+        val vcOut = vcProc.inputStream.bufferedReader().readText().trim()
+        require(vcProc.waitFor() == 0) { "apkanalyzer version-code failed: $vcOut" }
+        val versionCode = vcOut.toIntOrNull() ?: error("bad versionCode: $vcOut")
+        require(versionCode >= 8) {
+            "DIAGNOSTICS_VERSION_CODE_GUARD: expected >=8 but got $versionCode"
+        }
+        logger.lifecycle("DIAGNOSTICS_APPLICATION_ID_GUARD_PASS id=$out versionCode=$versionCode")
     }
 }
 tasks.matching { it.name == "assembleDiagnosticsLab" }.configureEach {
     finalizedBy("assertDiagnosticsLabApplicationId")
+}
+
+// Diagnostics-only versionCode bump (Lab/stable keep defaultConfig versionCode=7).
+extensions.configure<com.android.build.api.variant.ApplicationAndroidComponentsExtension>("androidComponents") {
+    onVariants(selector().withBuildType("diagnosticsLab")) { variant ->
+        variant.outputs.forEach { output ->
+            output.versionCode.set(8)
+        }
+    }
 }

@@ -24,6 +24,8 @@ object IsolatedCognitiveCycle {
     const val MAX_PROCESSING_MS = 5_000L
     const val MAX_STORED_RESULTS = 8
     const val MAX_SEEN_EVENTS = 32
+    /** Cap on live event-scope maps so distinct taskIds cannot grow without bound. */
+    const val MAX_SEEN_SCOPES = 64
     const val MAX_RETRIES = 0
     const val MAX_CAPABILITIES = 32
 
@@ -110,7 +112,8 @@ object IsolatedCognitiveCycle {
 
     private var alive = true
     private var reasoningCount = 0
-    private val seenByScope = LinkedHashMap<EventScope, ArrayDeque<Long>>()
+    // accessOrder=true so eldest scopes can be evicted under MAX_SEEN_SCOPES.
+    private val seenByScope = LinkedHashMap<EventScope, ArrayDeque<Long>>(16, 0.75f, true)
     private val stored = ArrayDeque<Feedback>()
 
     @Synchronized
@@ -118,6 +121,9 @@ object IsolatedCognitiveCycle {
 
     @Synchronized
     fun stored(): List<Feedback> = stored.toList()
+
+    @Synchronized
+    fun seenScopeCount(): Int = seenByScope.size
 
     /** Process death. In-memory proposals and event ids are discarded. */
     @Synchronized
@@ -165,6 +171,13 @@ object IsolatedCognitiveCycle {
             input.identity.cancellationEpoch
         )
         val seen = seenByScope.getOrPut(scope) { ArrayDeque() }
+        // Touch for LRU; then evict eldest scopes beyond the hard cap.
+        while (seenByScope.size > MAX_SEEN_SCOPES) {
+            val eldest = seenByScope.entries.iterator()
+            if (!eldest.hasNext()) break
+            eldest.next()
+            eldest.remove()
+        }
         if (seen.contains(input.event.eventId)) {
             return unpublished(input, Stage.DUPLICATE, "DUPLICATE_EVENT")
         }
