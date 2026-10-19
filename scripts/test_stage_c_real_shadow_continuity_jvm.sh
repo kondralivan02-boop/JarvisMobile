@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+set -euo pipefail
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+command -v git >/dev/null || { echo "BLOCKED: git is required" >&2; exit 2; }
+command -v kotlinc >/dev/null || { echo "BLOCKED: kotlinc is required" >&2; exit 2; }
+command -v java >/dev/null || { echo "BLOCKED: java is required" >&2; exit 2; }
+shadow_commit=778af13155108e2600795cd54cacfead420d5f61
+shadow_path=app/src/main/java/io/jarvis/mobile/agent/runtime/TaskContext.kt
+shadow_blob=ee8a6ff8d9034970f7473bba5e86faa5324ab0d3
+if ! git -C "$repo_root" cat-file -e "$shadow_commit:$shadow_path" 2>/dev/null; then
+  echo "BLOCKED: pinned shadow commit unavailable locally: $shadow_commit" >&2
+  echo "Fetch this commit explicitly; do not merge/cherry-pick its branch." >&2
+  exit 2
+fi
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+git -C "$repo_root" show "$shadow_commit:$shadow_path" > "$tmp/TaskContext.kt"
+actual_blob="$(git hash-object "$tmp/TaskContext.kt")"
+if [[ "$actual_blob" != "$shadow_blob" ]]; then
+  echo "BLOCKED: TaskContext source changed: $actual_blob" >&2
+  exit 2
+fi
+bridge="$repo_root/app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/TaskContinuityBridge.kt"
+# Separate, pinned shadow source is compiled into a disposable JVM test JAR only.
+kotlinc \
+  "$repo_root/app/src/main/java/io/jarvis/mobile/agent/Action.kt" \
+  "$repo_root/app/src/main/java/io/jarvis/mobile/agent/ConfirmationTicketGate.kt" \
+  "$repo_root/app/src/main/java/io/jarvis/mobile/agent/AgentCommandCancellation.kt" \
+  "$tmp/TaskContext.kt" \
+  "$repo_root/app/src/main/java/io/jarvis/mobile/diagnostics/VoiceTaskTrace.kt" \
+  "$repo_root/app/src/main/java/io/jarvis/mobile/diagnostics/LocalActionEvidence.kt" \
+  "$repo_root/app/src/main/java/io/jarvis/mobile/agent/runtime/CompletionVerifier.kt" \
+  "$repo_root/app/src/main/java/io/jarvis/mobile/agent/runtime/TaskEvidenceLedger.kt" \
+  "$repo_root/app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/GoalReasoningCore.kt" \
+  "$repo_root/app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/CognitiveAttentionGate.kt" \
+  "$repo_root/app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/CognitiveStepHandoff.kt" \
+  "$repo_root/app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/CognitiveEvidenceReview.kt" \
+  "$repo_root/app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/IsolatedCognitiveCycle.kt" \
+  "$bridge" \
+  "$repo_root/tests/kotlin/TaskContinuityRealTaskContextTest.kt" \
+  -include-runtime -d "$tmp/task-continuity-real-shadow.jar"
+java -jar "$tmp/task-continuity-real-shadow.jar"
