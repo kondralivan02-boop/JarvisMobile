@@ -97,8 +97,17 @@ object IsolatedCognitiveCycle {
         val retries: Int get() = MAX_RETRIES
     }
 
+    // Event IDs may restart for a new task or cancellation epoch. Replay
+    // protection is scoped to one live task, not the coordinator's lifetime.
+    private data class EventScope(
+        val cognitiveTaskId: Long,
+        val sessionGeneration: Long,
+        val cancellationEpoch: Long
+    )
+
     private var alive = true
     private var reasoningCount = 0
+    private var eventScope: EventScope? = null
     private val seen = ArrayDeque<Long>()
     private val stored = ArrayDeque<Feedback>()
 
@@ -111,6 +120,7 @@ object IsolatedCognitiveCycle {
         alive = false
         reasoningCount = 0
         seen.clear()
+        eventScope = null
         stored.clear()
     }
 
@@ -119,6 +129,7 @@ object IsolatedCognitiveCycle {
         alive = true
         reasoningCount = 0
         seen.clear()
+        eventScope = null
         stored.clear()
     }
 
@@ -132,19 +143,31 @@ object IsolatedCognitiveCycle {
         if (input.nowMs < input.startedAtMs || input.nowMs - input.startedAtMs > MAX_PROCESSING_MS) {
             return publish(input, Stage.BUDGET, "PROCESSING_TIME")
         }
-        if (seen.contains(input.event.eventId)) {
-            return unpublished(input, Stage.DUPLICATE, "DUPLICATE_EVENT")
-        }
-        if (seen.size >= MAX_SEEN_EVENTS) return unpublished(input, Stage.BUDGET, "EVENT_MEMORY")
-        seen.addLast(input.event.eventId)
-
+        // Check liveness before touching replay history: a stale callback
+        // must never consume another task's event budget or poison its IDs.
         if (input.currentSessionGeneration() != input.identity.sessionGeneration ||
-            input.event.generation != input.identity.sessionGeneration) {
+            input.event.generation != input.identity.sessionGeneration ||
+            input.attention.generation != input.identity.sessionGeneration) {
             return publish(input, Stage.REJECTED, "STALE_GENERATION")
         }
         if (input.currentCancellationEpoch() != input.identity.cancellationEpoch) {
             return publish(input, Stage.REJECTED, "STALE_EPOCH")
         }
+
+        val scope = EventScope(
+            input.identity.cognitiveTaskId,
+            input.identity.sessionGeneration,
+            input.identity.cancellationEpoch
+        )
+        if (eventScope != scope) {
+            seen.clear()
+            eventScope = scope
+        }
+        if (seen.contains(input.event.eventId)) {
+            return unpublished(input, Stage.DUPLICATE, "DUPLICATE_EVENT")
+        }
+        if (seen.size >= MAX_SEEN_EVENTS) return unpublished(input, Stage.BUDGET, "EVENT_MEMORY")
+        seen.addLast(input.event.eventId)
 
         val decision = CognitiveAttentionGate.inspect(input.event, input.attention)
         if (decision.attention == CognitiveAttentionGate.Attention.IGNORE) {

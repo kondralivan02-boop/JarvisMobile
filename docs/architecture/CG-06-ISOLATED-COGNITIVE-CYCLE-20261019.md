@@ -28,7 +28,13 @@ O1, unchanged: the ledger age check runs before the status branch, so a `RUNNING
 
 O2, unchanged inside the review: the epoch recheck compares fields already stored on the review input. This cycle reads the caller epoch lambda again when it builds that input. The review function itself still does not watch a live epoch.
 
-IDs stay separate: cognitive task id, ledger task id, session generation, cancellation epoch, world epoch. STOP records an advisory and does not claim an already-sent Android operation was cancelled. `endProcess()` drops memory. `restart()` restores no permit.
+IDs stay separate: cognitive task id, ledger task id, session generation, cancellation epoch, world epoch. STOP records an advisory and does not claim an already-sent Android operation was cancelled.
+Event replay history is scoped by cognitive task ID, session generation and
+cancellation epoch. A different task may reuse an event ID, while the same
+live task rejects duplicates and keeps a hard budget of 32 accepted event IDs.
+Callbacks with stale generation or cancellation epoch are rejected before they
+can consume this budget. This is not a persistent cross-process replay store.
+ `endProcess()` drops memory. `restart()` restores no permit.
 
 ## Reproduce
 

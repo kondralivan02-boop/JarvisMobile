@@ -202,7 +202,48 @@ fun main() {
         verify(second.stage == Cycle.Stage.DUPLICATE && Cycle.reasoningInvocations() == 1 &&
             Cycle.stored().size == 1, "duplicate does not re-execute")
     }
-    scenario("no compute budget") {
+    scenario("same event ID is valid for a new cognitive task") {
+        val first = Cycle.run(input(41))
+        val nextIdentity = identity.copy(cognitiveTaskId = 7001)
+        val next = Cycle.run(input(41, who = nextIdentity))
+        val duplicate = Cycle.run(input(41, who = nextIdentity))
+        closed(first); closed(next); closed(duplicate)
+        verify(first.stage == Cycle.Stage.FEEDBACK && next.stage == Cycle.Stage.FEEDBACK,
+            "a new cognitive task may reuse an event ID")
+        verify(duplicate.stage == Cycle.Stage.DUPLICATE && Cycle.reasoningInvocations() == 2,
+            "replay of the new task must still be blocked")
+    }
+    scenario("a new cancellation epoch has its own event history") {
+        val first = Cycle.run(input(42))
+        val nextIdentity = identity.copy(cancellationEpoch = 13)
+        val next = Cycle.run(input(42, who = nextIdentity, epoch = { 13 }))
+        closed(first); closed(next)
+        verify(first.stage == Cycle.Stage.FEEDBACK && next.stage == Cycle.Stage.FEEDBACK &&
+            Cycle.reasoningInvocations() == 2, "new epoch must not inherit duplicate IDs")
+    }
+    scenario("event budget is bounded per task, not per process") {
+        repeat(Cycle.MAX_SEEN_EVENTS) { i ->
+            val result = Cycle.run(input(100L + i, kind = Attention.Kind.AMBIENT_SPEECH))
+            verify(result.stage == Cycle.Stage.IGNORED, "within-task capacity")
+        }
+        val full = Cycle.run(input(999, kind = Attention.Kind.AMBIENT_SPEECH))
+        verify(full.stage == Cycle.Stage.BUDGET && !full.reasoningInvoked,
+            "one task cannot exceed its bounded event history")
+        val next = Cycle.run(input(100, kind = Attention.Kind.AMBIENT_SPEECH,
+            who = identity.copy(cognitiveTaskId = 7002)))
+        closed(next)
+        verify(next.stage == Cycle.Stage.IGNORED, "next task must have a fresh event budget")
+        verify(Cycle.stored().size <= Cycle.MAX_STORED_RESULTS, "stored feedback stays bounded")
+    }
+    scenario("stale callbacks do not poison event history") {
+        val stale = Cycle.run(input(43, generation = { 4 }))
+        val fresh = Cycle.run(input(43))
+        closed(stale); closed(fresh)
+        verify(stale.stage == Cycle.Stage.REJECTED &&
+            fresh.stage == Cycle.Stage.FEEDBACK &&
+            Cycle.reasoningInvocations() == 1, "stale ID cannot block a current event")
+    }
+        scenario("no compute budget") {
         val starved = Cycle.run(input(16, budget = false))
         closed(starved)
         verify(starved.stage == Cycle.Stage.OBSERVED && starved.reason == "RESOURCE_BUDGET" &&
