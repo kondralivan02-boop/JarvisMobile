@@ -691,7 +691,7 @@ fun main() {
         }
     }
 
-    probe("foreign_task_state_source_public_install_rejected") {
+    probe("foreign_register_before_observe_rejected") {
         val genBefore = CognitiveShadowPort.taskSourceGeneration()
         val foreign = CognitiveShadowPort.TaskStateSource {
             CognitiveShadowPort.TaskStateSource.Snapshot(
@@ -702,55 +702,126 @@ fun main() {
                 ownerActive = true
             )
         }
-        check(!CognitiveShadowPort.installTaskStateSource(foreign)) {
-            "public install must reject"
+        check(!CognitiveShadowPort.installTaskStateSource(foreign))
+        check(CognitiveShadowPort.issueTaskStateBindTokenOnce() == null) {
+            "token mint must be disabled"
         }
-        check(!CognitiveShadowPort.hasTaskStateSource()) {
-            "public install must not bind when unbound"
-        }
+        check(
+            CognitiveShadowPort.bindTaskStateSource(Any(), foreign) == "TASK_SOURCE_BIND_FORBIDDEN"
+        )
         check(CognitiveShadowPort.taskSourceGeneration() == genBefore)
+        check(CognitiveShadowPort.isRuntimeTaskSourceBound())
         withPrepared { task ->
-            // After runtime bind, public install still must not replace/bump.
-            val genBound = CognitiveShadowPort.taskSourceGeneration()
-            check(!CognitiveShadowPort.installTaskStateSource(foreign))
-            check(CognitiveShadowPort.taskSourceGeneration() == genBound)
             val obs = AgentRuntime.observeCognitiveVolumeShadow(volume)
             check(obs is CognitiveShadowPort.Observation.VerifiedSeen) { "got $obs" }
             val v = obs as CognitiveShadowPort.Observation.VerifiedSeen
-            check(v.currency.taskId == task.taskId) { "foreign taskId leaked: ${v.currency.taskId}" }
+            check(v.currency.taskId == task.taskId)
             check(v.currency.taskId != 999_001L)
         }
     }
 
-    probe("task_source_replaced_during_reasoning_rejected") {
+    probe("production_test_api_replace_forbidden") {
+        val genBefore = CognitiveShadowPort.taskSourceGeneration()
+        val foreign = CognitiveShadowPort.TaskStateSource {
+            CognitiveShadowPort.TaskStateSource.Snapshot(
+                taskId = 999_002L, requestGeneration = 1L, cancellationEpoch = 0L,
+                meaningRevision = 1L, ownerActive = true
+            )
+        }
+        check(
+            CognitiveShadowPort.replaceTaskStateSourceForTests(foreign) ==
+                "TASK_SOURCE_REPLACE_FORBIDDEN"
+        )
+        check(CognitiveShadowPort.taskSourceGeneration() == genBefore)
+        check(CognitiveShadowPort.isRuntimeTaskSourceBound())
+        withPrepared { task ->
+            val obs = AgentRuntime.observeCognitiveVolumeShadow(volume)
+            check(obs is CognitiveShadowPort.Observation.VerifiedSeen) { "got $obs" }
+            check((obs as CognitiveShadowPort.Observation.VerifiedSeen).currency.taskId == task.taskId)
+            check(obs.currency.taskId != 999_002L)
+        }
+    }
+
+    probe("reset_cannot_recapture_task_source_binding") {
+        val genBefore = CognitiveShadowPort.taskSourceGeneration()
+        CognitiveShadowPort.resetProvidersForTests()
+        // Session/world cleared, but task-source identity and generation stay.
+        check(CognitiveShadowPort.taskSourceGeneration() == genBefore)
+        check(CognitiveShadowPort.isRuntimeTaskSourceBound())
+        check(CognitiveShadowPort.issueTaskStateBindTokenOnce() == null)
+        val foreign = CognitiveShadowPort.TaskStateSource {
+            CognitiveShadowPort.TaskStateSource.Snapshot(
+                taskId = 999_003L, requestGeneration = 1L, cancellationEpoch = 0L,
+                meaningRevision = 1L, ownerActive = true
+            )
+        }
+        check(
+            CognitiveShadowPort.bindTaskStateSource(Any(), foreign) == "TASK_SOURCE_BIND_FORBIDDEN"
+        )
+        check(!CognitiveShadowPort.installTaskStateSource(foreign))
         CognitiveShadowDiagnosticProviders.install()
-        CognitiveShadowPort.install(CognitiveShadowLabAdapter)
+        withPrepared { task ->
+            val obs = AgentRuntime.observeCognitiveVolumeShadow(volume)
+            check(obs is CognitiveShadowPort.Observation.VerifiedSeen) { "got $obs" }
+            check((obs as CognitiveShadowPort.Observation.VerifiedSeen).currency.taskId == task.taskId)
+        }
+    }
+
+    probe("isolated_task_source_replaced_during_reasoning_rejected") {
+        // Production replace is forbidden; Isolated engine exercises TASK_SOURCE_REPLACED
+        // without mutating the production port AgentRuntime uses.
+        val iso = CognitiveShadowPort.isolatedForTests()
+        iso.installSessionProvider { 1L }
+        iso.installWorldEpochProvider(object : CognitiveShadowPort.WorldEpochProvider {
+            override fun currentWorldEpoch() = 1L
+            override fun provenance() = CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC
+        })
+        iso.installVolumeFactsProvider { 6 to 15 }
+        iso.install(CognitiveShadowLabAdapter)
         val entered = CountDownLatch(1)
         val cont = CountDownLatch(1)
         CognitiveShadowLabAdapter.enteredReasoningLatch = entered
         CognitiveShadowLabAdapter.continueReasoningLatch = cont
-        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        val (task, snap) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
         val pool = Executors.newSingleThreadExecutor()
         val box = AtomicReference<CognitiveShadowPort.Observation?>(null)
         try {
+            val pre = iso.sampleTrustedCurrency()
+            check(pre != null) { "pre currency null" }
             pool.execute {
-                box.set(AgentRuntime.observeCognitiveVolumeShadow(volume) { true })
+                box.set(
+                    iso.observe(
+                        CognitiveShadowPort.Request(pre!!, volume, originUserTurn = true)
+                    ) { true }
+                )
             }
             requireRaceWindow(
                 entered.await(3, TimeUnit.SECONDS),
                 "reasoning window not entered"
             )
-            // Mid-flight replace with foreign source (same-looking ids still bump generation).
-            CognitiveShadowPort.replaceTaskStateSourceForTests(
-                CognitiveShadowPort.TaskStateSource {
-                    CognitiveShadowPort.TaskStateSource.Snapshot(
-                        taskId = task.taskId,
-                        requestGeneration = task.requestGeneration,
-                        cancellationEpoch = task.cancellationEpoch,
-                        meaningRevision = 1L,
-                        ownerActive = true
-                    )
-                }
+            check(
+                iso.replaceTaskStateSourceForTests(
+                    CognitiveShadowPort.TaskStateSource {
+                        CognitiveShadowPort.TaskStateSource.Snapshot(
+                            taskId = task.taskId,
+                            requestGeneration = task.requestGeneration,
+                            cancellationEpoch = task.cancellationEpoch,
+                            meaningRevision = snap.token.revision,
+                            ownerActive = true
+                        )
+                    }
+                ) == "OK"
+            )
+            // Production must remain untouched.
+            check(CognitiveShadowPort.isRuntimeTaskSourceBound())
+            check(
+                CognitiveShadowPort.replaceTaskStateSourceForTests(
+                    CognitiveShadowPort.TaskStateSource {
+                        CognitiveShadowPort.TaskStateSource.Snapshot(
+                            1, 1, 0, 1, true
+                        )
+                    }
+                ) == "TASK_SOURCE_REPLACE_FORBIDDEN"
             )
             cont.countDown()
             pool.shutdown()
@@ -763,7 +834,9 @@ fun main() {
         } finally {
             cont.countDown()
             pool.shutdownNow()
+            iso.restoreRuntimeTaskStateSourceForTests()
             LabCognitiveShadowRunner.cleanupPreparedTask(task)
+            CognitiveShadowLabAdapter.clearRaceHooks()
         }
     }
 

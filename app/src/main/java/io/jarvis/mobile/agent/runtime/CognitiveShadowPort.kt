@@ -4,14 +4,13 @@ import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Neutral read-only Cognitive Core ↔ AgentRuntime boundary (Э2.4).
+ * Neutral read-only Cognitive Core ↔ AgentRuntime boundary (Э2.5).
  *
  * Lives in src/main so AgentRuntime can call it without depending on src/lab.
- * [Observation.VerifiedSeen] is created **only** inside this port after it
- * re-samples the runtime-bound [TaskStateSource] + session/world providers.
- * Public [installTaskStateSource] always rejects; binding requires a one-shot
- * [TaskStateBindToken]. Provider / task-source install generations are pinned
- * in pre-currency so mid-flight replacement is detectable.
+ * Production task currency is read from a **private fixed** [RuntimeTaskStateSource]
+ * (TaskContext + AgentCommandCancellation only). There is no public bind/replace/
+ * token mint that can swap that source. [Isolated] is a separate engine for
+ * JVM/lab races; mutating an Isolated instance cannot affect production.
  */
 object CognitiveShadowPort {
     data class VolumeHint(
@@ -32,10 +31,6 @@ object CognitiveShadowPort {
         data object Unavailable : Gen
     }
 
-    /**
-     * Currency sampled by the port from registered sources.
-     * Provider and task-source install generations pin identity across reasoning.
-     */
     data class TrustedCurrency(
         val taskId: Long,
         val requestGeneration: Long,
@@ -106,11 +101,6 @@ object CognitiveShadowPort {
             val androidDispatchCount: Long get() = 0L
             val verified: Boolean get() = false
         }
-        /**
-         * Port-sealed: [seal] must be [CognitiveShadowPort]'s private SEAL.
-         * Forged construction with any other seal fails in init.
-         * [factEligible] stays false for all diagnostic installs in Э2.4.
-         */
         class VerifiedSeen(
             val proposal: TypedShadowProposal,
             val currency: TrustedCurrency,
@@ -142,8 +132,6 @@ object CognitiveShadowPort {
     }
 
     private val SEAL = Any()
-    private val TASK_BIND_SEAL = Any()
-    private val taskSourceLock = Any()
 
     fun interface Adapter {
         fun observe(request: Request, stillActive: () -> Boolean): Observation
@@ -156,7 +144,6 @@ object CognitiveShadowPort {
     interface WorldEpochProvider {
         fun currentWorldEpoch(): Long?
         fun provenance(): Provenance
-        /** Ignored for public diagnostic installs — always treated as non-fact. */
         fun isTrustedDeviceFact(): Boolean = false
     }
 
@@ -164,10 +151,6 @@ object CognitiveShadowPort {
         fun currentVolumeFacts(): Pair<Int, Int>?
     }
 
-    /**
-     * Narrow read-only task currency source. Bound once by AgentRuntime via
-     * [TaskStateBindToken]; must not capture per-call shouldContinue closures.
-     */
     fun interface TaskStateSource {
         data class Snapshot(
             val taskId: Long,
@@ -186,26 +169,33 @@ object CognitiveShadowPort {
     }
 
     /**
-     * One-shot bind capability. Constructible only with port [TASK_BIND_SEAL]
-     * via [issueTaskStateBindTokenOnce]. Public [installTaskStateSource] cannot mint.
+     * Production source — private, fixed, no shouldContinue capture.
+     * Not replaceable via any public API on this object.
      */
-    class TaskStateBindToken(seal: Any) {
-        init {
-            require(seal === TASK_BIND_SEAL) { "TASK_SOURCE_BIND_TOKEN_FORGERY" }
+    private object RuntimeTaskStateSource : TaskStateSource {
+        override fun sample(): TaskStateSource.Snapshot? {
+            val liveTask = TaskContext.current() ?: return null
+            val liveEpoch = liveTask.cancellationEpoch
+            val ownerOk =
+                io.jarvis.mobile.agent.AgentCommandCancellation.isActive(liveEpoch) &&
+                    TaskContext.isFresh(liveTask)
+            val liveSnap = TaskContext.currentMeaningIfFresh(liveEpoch) ?: return null
+            return TaskStateSource.Snapshot(
+                taskId = liveTask.taskId,
+                requestGeneration = liveTask.requestGeneration,
+                cancellationEpoch = liveEpoch,
+                meaningRevision = liveSnap.token.revision,
+                ownerActive = ownerOk
+            )
         }
     }
 
-    /**
-     * Sealed trust capability — no public mint in Э2.4. Reserved so a future
-     * trusted device binder can call [installTrustedDeviceWorldEpochProvider].
-     */
     class DeviceTrustToken private constructor() {
         companion object {
-            // Intentionally empty — no minting API in this stage.
+            // No minting API in this stage.
         }
     }
 
-    /** Forces synthetic / non-fact regardless of the wrapped provider's claims. */
     private class DiagnosticWorldEpochGate(
         private val inner: WorldEpochProvider
     ) : WorldEpochProvider {
@@ -214,180 +204,275 @@ object CognitiveShadowPort {
         override fun isTrustedDeviceFact(): Boolean = false
     }
 
-    @Volatile private var adapter: Adapter? = null
-    @Volatile private var sessionProvider: SessionGenerationProvider? = null
-    @Volatile private var worldProvider: WorldEpochProvider? = null
-    @Volatile private var volumeFactsProvider: VolumeFactsProvider? = null
-    @Volatile private var taskStateSource: TaskStateSource? = null
-    @Volatile private var trustedDeviceWorld: WorldEpochProvider? = null
-    @Volatile private var issuedTaskBindToken: TaskStateBindToken? = null
-
-    private val sessionInstallGeneration = AtomicLong(0L)
-    private val worldInstallGeneration = AtomicLong(0L)
-    private val taskSourceInstallGeneration = AtomicLong(0L)
-    private val last = AtomicReference<Observation?>(null)
-    private val observeCount = AtomicLong(0L)
-    private val rejectCount = AtomicLong(0L)
-    private val errorCount = AtomicLong(0L)
-    private val seenCount = AtomicLong(0L)
-    private val verifiedCount = AtomicLong(0L)
-
-    fun enabled(): Boolean = adapter != null
-
-    fun install(next: Adapter?) {
-        adapter = next
-        last.set(null)
-    }
-
     /**
-     * Public install is forbidden (Э2.4). Always returns false and never binds.
-     * Runtime must use [issueTaskStateBindTokenOnce] + [bindTaskStateSource].
+     * Shared observe/verify engine. Production uses [allowSourceMutation]=false.
+     * [Isolated] uses true so race tests can exercise TASK_SOURCE_REPLACED without
+     * touching the production engine.
      */
-    @Suppress("UNUSED_PARAMETER")
-    fun installTaskStateSource(source: TaskStateSource?): Boolean = false
-
-    /**
-     * Mints the sole bind token. Second call returns null until
-     * [resetProvidersForTests] clears issuance (test harness only).
-     */
-    fun issueTaskStateBindTokenOnce(): TaskStateBindToken? {
-        synchronized(taskSourceLock) {
-            if (issuedTaskBindToken != null) return null
-            val token = TaskStateBindToken(TASK_BIND_SEAL)
-            issuedTaskBindToken = token
-            return token
-        }
-    }
-
-    /**
-     * Binds [source] only when [token] is the issued runtime token.
-     * Re-bind with the same token bumps [taskSourceGeneration] (detectable mid-flight).
-     */
-    fun bindTaskStateSource(token: TaskStateBindToken, source: TaskStateSource) {
-        synchronized(taskSourceLock) {
-            require(token === issuedTaskBindToken) { "TASK_SOURCE_BIND_TOKEN_INVALID" }
-            taskStateSource = source
-            taskSourceInstallGeneration.incrementAndGet()
-        }
-    }
-
-    fun hasTaskStateSource(): Boolean = taskStateSource != null
-
-    fun taskSourceGeneration(): Long = taskSourceInstallGeneration.get()
-
-    /**
-     * Test-only replacement that bumps generation so mid-reasoning swap yields
-     * [TASK_SOURCE_REPLACED]. Production code must not use this.
-     */
-    fun replaceTaskStateSourceForTests(source: TaskStateSource?) {
-        synchronized(taskSourceLock) {
-            taskStateSource = source
-            taskSourceInstallGeneration.incrementAndGet()
-        }
-    }
-
-    fun installSessionProvider(provider: SessionGenerationProvider?) {
-        sessionProvider = provider
-        sessionInstallGeneration.incrementAndGet()
-    }
-
-    /**
-     * Public registration is always diagnostic: wraps the provider so
-     * [isTrustedDeviceFact] cannot self-declare trust and provenance is
-     * forced to [Provenance.SYNTHETIC_DIAGNOSTIC].
-     */
-    fun installWorldEpochProvider(provider: WorldEpochProvider?) {
-        worldProvider = provider?.let { DiagnosticWorldEpochGate(it) }
-        trustedDeviceWorld = null
-        worldInstallGeneration.incrementAndGet()
-    }
-
-    /**
-     * Reserved trusted-device path. Requires [DeviceTrustToken] (unmintable here).
-     * Not used in Э2.4 — present so trust cannot be claimed via the public install.
-     */
-    @Suppress("UNUSED_PARAMETER")
-    fun installTrustedDeviceWorldEpochProvider(
-        token: DeviceTrustToken,
-        provider: WorldEpochProvider
+    private class Engine(
+        private val fixedIdentitySource: TaskStateSource,
+        private val allowSourceMutation: Boolean
     ) {
-        worldProvider = provider
-        trustedDeviceWorld = provider
-        worldInstallGeneration.incrementAndGet()
-    }
+        @Volatile private var adapter: Adapter? = null
+        @Volatile private var sessionProvider: SessionGenerationProvider? = null
+        @Volatile private var worldProvider: WorldEpochProvider? = null
+        @Volatile private var volumeFactsProvider: VolumeFactsProvider? = null
+        @Volatile private var taskStateSource: TaskStateSource = fixedIdentitySource
+        @Volatile private var trustedDeviceWorld: WorldEpochProvider? = null
 
-    fun installVolumeFactsProvider(provider: VolumeFactsProvider?) {
-        volumeFactsProvider = provider
-    }
+        private val sessionInstallGeneration = AtomicLong(0L)
+        private val worldInstallGeneration = AtomicLong(0L)
+        private val taskSourceInstallGeneration = AtomicLong(1L)
+        private val last = AtomicReference<Observation?>(null)
+        private val observeCount = AtomicLong(0L)
+        private val rejectCount = AtomicLong(0L)
+        private val errorCount = AtomicLong(0L)
+        private val seenCount = AtomicLong(0L)
+        private val verifiedCount = AtomicLong(0L)
 
-    fun sessionProviderGeneration(): Long = sessionInstallGeneration.get()
-    fun worldProviderGeneration(): Long = worldInstallGeneration.get()
+        fun enabled(): Boolean = adapter != null
 
-    fun sampleSessionGeneration(): Gen {
-        val v = sessionProvider?.currentSessionGeneration() ?: return Gen.Unavailable
-        return Gen.Available(v)
-    }
-
-    fun sampleWorldEpoch(): Gen {
-        val v = worldProvider?.currentWorldEpoch() ?: return Gen.Unavailable
-        if (v <= 0L) return Gen.Unavailable
-        return Gen.Available(v)
-    }
-
-    fun sampleVolumeFacts(): Pair<Int, Int>? = volumeFactsProvider?.currentVolumeFacts()
-
-    fun worldProvenance(): Provenance =
-        worldProvider?.provenance() ?: Provenance.SYNTHETIC_DIAGNOSTIC
-
-    /** True only when a trusted-device provider was installed via [DeviceTrustToken]. */
-    fun isTrustedDeviceFactSource(): Boolean =
-        trustedDeviceWorld != null &&
-            worldProvider === trustedDeviceWorld &&
-            worldProvider?.isTrustedDeviceFact() == true &&
-            worldProvenance() == Provenance.DEVICE_ADAPTER_CLAIM
-
-    /**
-     * Port-owned sampling of full currency (task state + providers + install gens).
-     * Returns null when no [TaskStateSource] is bound or it yields no snapshot.
-     */
-    fun sampleTrustedCurrency(): TrustedCurrency? {
-        val snap = taskStateSource?.sample() ?: return null
-        return TrustedCurrency(
-            taskId = snap.taskId,
-            requestGeneration = snap.requestGeneration,
-            cancellationEpoch = snap.cancellationEpoch,
-            meaningRevision = snap.meaningRevision,
-            sessionGeneration = sampleSessionGeneration(),
-            worldEpoch = sampleWorldEpoch(),
-            sessionProviderGeneration = sessionInstallGeneration.get(),
-            worldProviderGeneration = worldInstallGeneration.get(),
-            taskSourceGeneration = taskSourceInstallGeneration.get()
-        )
-    }
-
-    fun lastObservation(): Observation? = last.get()
-
-    fun currencyChangeReason(pre: TrustedCurrency, post: TrustedCurrency): String? {
-        if (pre.taskSourceGeneration != post.taskSourceGeneration) return "TASK_SOURCE_REPLACED"
-        if (pre.worldProviderGeneration != post.worldProviderGeneration) return "PROVIDER_REPLACED"
-        if (pre.sessionProviderGeneration != post.sessionProviderGeneration) {
-            return "SESSION_PROVIDER_REPLACED"
+        fun install(next: Adapter?) {
+            adapter = next
+            last.set(null)
         }
-        if (post.sessionGeneration is Gen.Unavailable) return "UNAVAILABLE_SESSION_GENERATION"
-        if (post.worldEpoch is Gen.Unavailable) return "UNAVAILABLE_WORLD_EPOCH"
-        if (pre.sessionOrNull() != post.sessionOrNull()) return "STALE_SESSION_GENERATION"
-        if (pre.worldOrNull() != post.worldOrNull()) return "STALE_WORLD_EPOCH"
-        if (pre.taskId != post.taskId) return "STALE_TASK_ID"
-        if (pre.requestGeneration != post.requestGeneration) return "STALE_REQUEST_GENERATION"
-        if (pre.cancellationEpoch != post.cancellationEpoch) return "STALE_CANCELLATION_EPOCH"
-        if (pre.meaningRevision != post.meaningRevision) return "STALE_MEANING_REVISION"
-        return null
-    }
 
-    fun stats(): Stats = Stats(
-        observeCount.get(), seenCount.get(), verifiedCount.get(),
-        rejectCount.get(), errorCount.get(), enabled()
-    )
+        fun installSessionProvider(provider: SessionGenerationProvider?) {
+            sessionProvider = provider
+            sessionInstallGeneration.incrementAndGet()
+        }
+
+        fun installWorldEpochProvider(provider: WorldEpochProvider?) {
+            worldProvider = provider?.let { DiagnosticWorldEpochGate(it) }
+            trustedDeviceWorld = null
+            worldInstallGeneration.incrementAndGet()
+        }
+
+        @Suppress("UNUSED_PARAMETER")
+        fun installTrustedDeviceWorldEpochProvider(
+            token: DeviceTrustToken,
+            provider: WorldEpochProvider
+        ) {
+            worldProvider = provider
+            trustedDeviceWorld = provider
+            worldInstallGeneration.incrementAndGet()
+        }
+
+        fun installVolumeFactsProvider(provider: VolumeFactsProvider?) {
+            volumeFactsProvider = provider
+        }
+
+        fun sessionProviderGeneration(): Long = sessionInstallGeneration.get()
+        fun worldProviderGeneration(): Long = worldInstallGeneration.get()
+        fun taskSourceGeneration(): Long = taskSourceInstallGeneration.get()
+
+        /** True iff the active source is still the engine's fixed identity source. */
+        fun isRuntimeTaskSourceBound(): Boolean = taskStateSource === fixedIdentitySource
+
+        fun sampleSessionGeneration(): Gen {
+            val v = sessionProvider?.currentSessionGeneration() ?: return Gen.Unavailable
+            return Gen.Available(v)
+        }
+
+        fun sampleWorldEpoch(): Gen {
+            val v = worldProvider?.currentWorldEpoch() ?: return Gen.Unavailable
+            if (v <= 0L) return Gen.Unavailable
+            return Gen.Available(v)
+        }
+
+        fun sampleVolumeFacts(): Pair<Int, Int>? = volumeFactsProvider?.currentVolumeFacts()
+
+        fun worldProvenance(): Provenance =
+            worldProvider?.provenance() ?: Provenance.SYNTHETIC_DIAGNOSTIC
+
+        fun isTrustedDeviceFactSource(): Boolean =
+            trustedDeviceWorld != null &&
+                worldProvider === trustedDeviceWorld &&
+                worldProvider?.isTrustedDeviceFact() == true &&
+                worldProvenance() == Provenance.DEVICE_ADAPTER_CLAIM
+
+        fun sampleTrustedCurrency(): TrustedCurrency? {
+            val snap = taskStateSource.sample() ?: return null
+            return TrustedCurrency(
+                taskId = snap.taskId,
+                requestGeneration = snap.requestGeneration,
+                cancellationEpoch = snap.cancellationEpoch,
+                meaningRevision = snap.meaningRevision,
+                sessionGeneration = sampleSessionGeneration(),
+                worldEpoch = sampleWorldEpoch(),
+                sessionProviderGeneration = sessionInstallGeneration.get(),
+                worldProviderGeneration = worldInstallGeneration.get(),
+                taskSourceGeneration = taskSourceInstallGeneration.get()
+            )
+        }
+
+        fun lastObservation(): Observation? = last.get()
+
+        fun currencyChangeReason(pre: TrustedCurrency, post: TrustedCurrency): String? {
+            if (pre.taskSourceGeneration != post.taskSourceGeneration) return "TASK_SOURCE_REPLACED"
+            if (pre.worldProviderGeneration != post.worldProviderGeneration) return "PROVIDER_REPLACED"
+            if (pre.sessionProviderGeneration != post.sessionProviderGeneration) {
+                return "SESSION_PROVIDER_REPLACED"
+            }
+            if (post.sessionGeneration is Gen.Unavailable) return "UNAVAILABLE_SESSION_GENERATION"
+            if (post.worldEpoch is Gen.Unavailable) return "UNAVAILABLE_WORLD_EPOCH"
+            if (pre.sessionOrNull() != post.sessionOrNull()) return "STALE_SESSION_GENERATION"
+            if (pre.worldOrNull() != post.worldOrNull()) return "STALE_WORLD_EPOCH"
+            if (pre.taskId != post.taskId) return "STALE_TASK_ID"
+            if (pre.requestGeneration != post.requestGeneration) return "STALE_REQUEST_GENERATION"
+            if (pre.cancellationEpoch != post.cancellationEpoch) return "STALE_CANCELLATION_EPOCH"
+            if (pre.meaningRevision != post.meaningRevision) return "STALE_MEANING_REVISION"
+            return null
+        }
+
+        fun stats(): Stats = Stats(
+            observeCount.get(), seenCount.get(), verifiedCount.get(),
+            rejectCount.get(), errorCount.get(), enabled()
+        )
+
+        /**
+         * Isolated-only. Production engine always returns [TASK_SOURCE_REPLACE_FORBIDDEN]
+         * and never mutates.
+         */
+        fun replaceTaskStateSourceForTests(source: TaskStateSource?): String {
+            if (!allowSourceMutation) return "TASK_SOURCE_REPLACE_FORBIDDEN"
+            if (source == null) return "TASK_SOURCE_REPLACE_NULL_FORBIDDEN"
+            taskStateSource = source
+            taskSourceInstallGeneration.incrementAndGet()
+            return "OK"
+        }
+
+        fun observe(request: Request, stillActive: () -> Boolean): Observation {
+            val current = adapter ?: return Observation.Disabled.also { last.set(it) }
+            if (!isRuntimeTaskSourceBound() && !allowSourceMutation) {
+                // Production must never run with a non-identity source.
+                rejectCount.incrementAndGet()
+                return Observation.Rejected("TASK_SOURCE_NOT_RUNTIME_BOUND").also { last.set(it) }
+            }
+            request.currency.requireComplete()?.let { reason ->
+                rejectCount.incrementAndGet()
+                return Observation.Rejected(reason).also { last.set(it) }
+            }
+            observeCount.incrementAndGet()
+            val outcome = runCatching {
+                if (!stillActive()) return@runCatching Observation.Rejected("INACTIVE")
+                current.observe(request, stillActive)
+            }.getOrElse { error ->
+                errorCount.incrementAndGet()
+                Observation.Rejected("ADAPTER_ERROR:${error::class.simpleName}")
+            }
+            val finalized = when (outcome) {
+                is Observation.Seen -> {
+                    seenCount.incrementAndGet()
+                    verifySeenOwned(outcome, request.currency, stillActive)
+                }
+                is Observation.Rejected -> {
+                    rejectCount.incrementAndGet()
+                    outcome
+                }
+                else -> outcome
+            }
+            last.set(finalized)
+            return finalized
+        }
+
+        private fun reject(reason: String): Observation {
+            rejectCount.incrementAndGet()
+            return Observation.Rejected(reason).also { last.set(it) }
+        }
+
+        private fun verifySeenOwned(
+            observation: Observation.Seen,
+            preCurrency: TrustedCurrency,
+            stillActive: () -> Boolean
+        ): Observation {
+            preCurrency.requireComplete()?.let { return reject("UNTRUSTED_$it") }
+            if (!allowSourceMutation && !isRuntimeTaskSourceBound()) {
+                return reject("TASK_SOURCE_NOT_RUNTIME_BOUND")
+            }
+            val taskSnap = taskStateSource.sample()
+                ?: return reject("UNAVAILABLE_TASK_STATE")
+            if (!taskSnap.ownerActive || !stillActive()) {
+                return reject("UNTRUSTED_OWNER_INACTIVE")
+            }
+            val post = TrustedCurrency(
+                taskId = taskSnap.taskId,
+                requestGeneration = taskSnap.requestGeneration,
+                cancellationEpoch = taskSnap.cancellationEpoch,
+                meaningRevision = taskSnap.meaningRevision,
+                sessionGeneration = sampleSessionGeneration(),
+                worldEpoch = sampleWorldEpoch(),
+                sessionProviderGeneration = sessionInstallGeneration.get(),
+                worldProviderGeneration = worldInstallGeneration.get(),
+                taskSourceGeneration = taskSourceInstallGeneration.get()
+            )
+            currencyChangeReason(preCurrency, post)?.let { return reject(it) }
+            if (observation.claimedCurrency != post) {
+                currencyChangeReason(observation.claimedCurrency, post)?.let { return reject(it) }
+                return reject("UNTRUSTED_CURRENCY_MISMATCH")
+            }
+            if (observation.claimedCurrency != preCurrency) {
+                return reject("UNTRUSTED_CLAIMED_NE_PRE")
+            }
+            if (observation.proposal.shadowTaskId != post.taskId) {
+                return reject("UNTRUSTED_TASK_ID")
+            }
+            if (observation.proposal.meaningRevision != post.meaningRevision) {
+                return reject("UNTRUSTED_MEANING_REVISION")
+            }
+            val world = post.worldOrNull()
+            if (world == null || observation.proposal.worldEpoch != world) {
+                return reject("UNTRUSTED_WORLD_EPOCH")
+            }
+            if (observation.proposal.authorityGranted || observation.proposal.androidDispatched ||
+                observation.proposal.executableCommand != null
+            ) {
+                return reject("UNTRUSTED_AUTHORITY_LEAK")
+            }
+            val resolvedProvenance = worldProvenance()
+            val factEligible = isTrustedDeviceFactSource()
+            val verified = Observation.VerifiedSeen(
+                proposal = observation.proposal,
+                currency = post,
+                provenance = resolvedProvenance,
+                factEligible = factEligible,
+                seal = SEAL
+            )
+            verifiedCount.incrementAndGet()
+            return verified
+        }
+
+        fun clearStatsForTests() {
+            observeCount.set(0)
+            seenCount.set(0)
+            verifiedCount.set(0)
+            rejectCount.set(0)
+            errorCount.set(0)
+            last.set(null)
+        }
+
+        /**
+         * Clears session/world/volume providers only.
+         * Never clears or replaces the fixed task-source identity; never mints tokens.
+         */
+        fun resetProvidersForTests() {
+            sessionProvider = null
+            worldProvider = null
+            volumeFactsProvider = null
+            trustedDeviceWorld = null
+            sessionInstallGeneration.incrementAndGet()
+            worldInstallGeneration.incrementAndGet()
+            // taskStateSource + taskSourceInstallGeneration intentionally untouched
+            // on production; Isolated may still hold a replaced source until
+            // restoreRuntimeTaskStateSourceForTests().
+        }
+
+        fun restoreRuntimeTaskStateSourceForTests() {
+            if (!allowSourceMutation) return
+            taskStateSource = fixedIdentitySource
+            taskSourceInstallGeneration.incrementAndGet()
+        }
+    }
 
     data class Stats(
         val observes: Long,
@@ -398,124 +483,110 @@ object CognitiveShadowPort {
         val enabled: Boolean
     )
 
+    private val production = Engine(
+        fixedIdentitySource = RuntimeTaskStateSource,
+        allowSourceMutation = false
+    )
+
     /**
-     * Runs the adapter then **port-owned** verification. The only path that can
-     * produce [Observation.VerifiedSeen]. Per-call [stillActive] is independent of
-     * the bound [TaskStateSource] (which must not capture call closures).
+     * Separate engine for JVM/lab probes. Mutating it cannot change [production].
+     * Visibility: public nested class — any same-module caller can construct via
+     * [isolatedForTests]; that is intentional isolation, not a trust boundary.
      */
-    fun observe(request: Request, stillActive: () -> Boolean): Observation {
-        val current = adapter ?: return Observation.Disabled.also { last.set(it) }
-        request.currency.requireComplete()?.let { reason ->
-            rejectCount.incrementAndGet()
-            return Observation.Rejected(reason).also { last.set(it) }
+    class Isolated private constructor(private val engine: Engine) {
+        fun enabled(): Boolean = engine.enabled()
+        fun install(next: Adapter?) = engine.install(next)
+        fun installSessionProvider(provider: SessionGenerationProvider?) =
+            engine.installSessionProvider(provider)
+        fun installWorldEpochProvider(provider: WorldEpochProvider?) =
+            engine.installWorldEpochProvider(provider)
+        fun installVolumeFactsProvider(provider: VolumeFactsProvider?) =
+            engine.installVolumeFactsProvider(provider)
+        fun sampleTrustedCurrency(): TrustedCurrency? = engine.sampleTrustedCurrency()
+        fun sampleVolumeFacts(): Pair<Int, Int>? = engine.sampleVolumeFacts()
+        fun taskSourceGeneration(): Long = engine.taskSourceGeneration()
+        fun isRuntimeTaskSourceBound(): Boolean = engine.isRuntimeTaskSourceBound()
+        fun replaceTaskStateSourceForTests(source: TaskStateSource?): String =
+            engine.replaceTaskStateSourceForTests(source)
+        fun restoreRuntimeTaskStateSourceForTests() = engine.restoreRuntimeTaskStateSourceForTests()
+        fun observe(request: Request, stillActive: () -> Boolean): Observation =
+            engine.observe(request, stillActive)
+        fun clearStatsForTests() = engine.clearStatsForTests()
+        fun resetProvidersForTests() = engine.resetProvidersForTests()
+        fun stats(): Stats = engine.stats()
+
+        companion object {
+            fun forTests(): Isolated = Isolated(
+                Engine(
+                    fixedIdentitySource = RuntimeTaskStateSource,
+                    allowSourceMutation = true
+                )
+            )
         }
-        observeCount.incrementAndGet()
-        val outcome = runCatching {
-            if (!stillActive()) return@runCatching Observation.Rejected("INACTIVE")
-            current.observe(request, stillActive)
-        }.getOrElse { error ->
-            errorCount.incrementAndGet()
-            Observation.Rejected("ADAPTER_ERROR:${error::class.simpleName}")
-        }
-        val finalized = when (outcome) {
-            is Observation.Seen -> {
-                seenCount.incrementAndGet()
-                verifySeenOwned(outcome, request.currency, stillActive)
-            }
-            is Observation.Rejected -> {
-                rejectCount.incrementAndGet()
-                outcome
-            }
-            else -> outcome
-        }
-        last.set(finalized)
-        return finalized
     }
 
-    private fun reject(reason: String): Observation {
-        rejectCount.incrementAndGet()
-        return Observation.Rejected(reason).also { last.set(it) }
-    }
+    fun isolatedForTests(): Isolated = Isolated.forTests()
 
-    private fun verifySeenOwned(
-        observation: Observation.Seen,
-        preCurrency: TrustedCurrency,
-        stillActive: () -> Boolean
-    ): Observation {
-        preCurrency.requireComplete()?.let { return reject("UNTRUSTED_$it") }
-        val taskSnap = taskStateSource?.sample()
-            ?: return reject("UNAVAILABLE_TASK_STATE")
-        // Per-call liveness is stillActive — not a closure stored in TaskStateSource.
-        if (!taskSnap.ownerActive || !stillActive()) {
-            return reject("UNTRUSTED_OWNER_INACTIVE")
-        }
-        val post = TrustedCurrency(
-            taskId = taskSnap.taskId,
-            requestGeneration = taskSnap.requestGeneration,
-            cancellationEpoch = taskSnap.cancellationEpoch,
-            meaningRevision = taskSnap.meaningRevision,
-            sessionGeneration = sampleSessionGeneration(),
-            worldEpoch = sampleWorldEpoch(),
-            sessionProviderGeneration = sessionInstallGeneration.get(),
-            worldProviderGeneration = worldInstallGeneration.get(),
-            taskSourceGeneration = taskSourceInstallGeneration.get()
-        )
-        currencyChangeReason(preCurrency, post)?.let { return reject(it) }
-        if (observation.claimedCurrency != post) {
-            currencyChangeReason(observation.claimedCurrency, post)?.let { return reject(it) }
-            return reject("UNTRUSTED_CURRENCY_MISMATCH")
-        }
-        if (observation.claimedCurrency != preCurrency) {
-            return reject("UNTRUSTED_CLAIMED_NE_PRE")
-        }
-        if (observation.proposal.shadowTaskId != post.taskId) {
-            return reject("UNTRUSTED_TASK_ID")
-        }
-        if (observation.proposal.meaningRevision != post.meaningRevision) {
-            return reject("UNTRUSTED_MEANING_REVISION")
-        }
-        val world = post.worldOrNull()
-        if (world == null || observation.proposal.worldEpoch != world) {
-            return reject("UNTRUSTED_WORLD_EPOCH")
-        }
-        if (observation.proposal.authorityGranted || observation.proposal.androidDispatched ||
-            observation.proposal.executableCommand != null
-        ) {
-            return reject("UNTRUSTED_AUTHORITY_LEAK")
-        }
-        val resolvedProvenance = worldProvenance()
-        val factEligible = isTrustedDeviceFactSource()
-        val verified = Observation.VerifiedSeen(
-            proposal = observation.proposal,
-            currency = post,
-            provenance = resolvedProvenance,
-            factEligible = factEligible,
-            seal = SEAL
-        )
-        verifiedCount.incrementAndGet()
-        return verified
-    }
+    // --- Production façade (AgentRuntime uses only these) ---
 
-    fun clearStatsForTests() {
-        observeCount.set(0)
-        seenCount.set(0)
-        verifiedCount.set(0)
-        rejectCount.set(0)
-        errorCount.set(0)
-        last.set(null)
-    }
+    fun enabled(): Boolean = production.enabled()
+    fun install(next: Adapter?) = production.install(next)
+    fun installSessionProvider(provider: SessionGenerationProvider?) =
+        production.installSessionProvider(provider)
+    fun installWorldEpochProvider(provider: WorldEpochProvider?) =
+        production.installWorldEpochProvider(provider)
+    fun installTrustedDeviceWorldEpochProvider(
+        token: DeviceTrustToken,
+        provider: WorldEpochProvider
+    ) = production.installTrustedDeviceWorldEpochProvider(token, provider)
+    fun installVolumeFactsProvider(provider: VolumeFactsProvider?) =
+        production.installVolumeFactsProvider(provider)
+    fun sessionProviderGeneration(): Long = production.sessionProviderGeneration()
+    fun worldProviderGeneration(): Long = production.worldProviderGeneration()
+    fun taskSourceGeneration(): Long = production.taskSourceGeneration()
+    fun sampleSessionGeneration(): Gen = production.sampleSessionGeneration()
+    fun sampleWorldEpoch(): Gen = production.sampleWorldEpoch()
+    fun sampleVolumeFacts(): Pair<Int, Int>? = production.sampleVolumeFacts()
+    fun worldProvenance(): Provenance = production.worldProvenance()
+    fun isTrustedDeviceFactSource(): Boolean = production.isTrustedDeviceFactSource()
+    fun sampleTrustedCurrency(): TrustedCurrency? = production.sampleTrustedCurrency()
+    fun lastObservation(): Observation? = production.lastObservation()
+    fun currencyChangeReason(pre: TrustedCurrency, post: TrustedCurrency): String? =
+        production.currencyChangeReason(pre, post)
+    fun stats(): Stats = production.stats()
+    fun observe(request: Request, stillActive: () -> Boolean): Observation =
+        production.observe(request, stillActive)
+    fun clearStatsForTests() = production.clearStatsForTests()
+    fun resetProvidersForTests() = production.resetProvidersForTests()
 
-    fun resetProvidersForTests() {
-        synchronized(taskSourceLock) {
-            sessionProvider = null
-            worldProvider = null
-            volumeFactsProvider = null
-            taskStateSource = null
-            trustedDeviceWorld = null
-            issuedTaskBindToken = null
-            sessionInstallGeneration.incrementAndGet()
-            worldInstallGeneration.incrementAndGet()
-            taskSourceInstallGeneration.incrementAndGet()
-        }
-    }
+    /** Always true on production: source is the private fixed [RuntimeTaskStateSource]. */
+    fun isRuntimeTaskSourceBound(): Boolean = production.isRuntimeTaskSourceBound()
+
+    /**
+     * Public install always rejected — no mutable production binding (Э2.5 D1/D3).
+     */
+    @Suppress("UNUSED_PARAMETER")
+    fun installTaskStateSource(source: TaskStateSource?): Boolean = false
+
+    /**
+     * Public production replace always forbidden. Does not mutate. Returns reason code.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    fun replaceTaskStateSourceForTests(source: TaskStateSource?): String =
+        "TASK_SOURCE_REPLACE_FORBIDDEN"
+
+    /**
+     * Token mint removed (Э2.5 D2/D3). Always null — first-caller capture impossible.
+     */
+    fun issueTaskStateBindTokenOnce(): Any? = null
+
+    /**
+     * Bind removed. Always returns forbidden reason; no mutation.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    fun bindTaskStateSource(token: Any?, source: TaskStateSource?): String =
+        "TASK_SOURCE_BIND_FORBIDDEN"
+
+    /** @deprecated identity always runtime-owned on production; kept for call-site clarity. */
+    fun hasTaskStateSource(): Boolean = true
 }

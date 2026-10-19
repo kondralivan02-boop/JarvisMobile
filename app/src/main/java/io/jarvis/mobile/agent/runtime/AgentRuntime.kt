@@ -20,39 +20,17 @@ object AgentRuntime {
     )
 
     private val state = AtomicReference(AgentState())
-    private val taskStateBindLock = Any()
 
     /**
-     * One runtime-bound source: reads only [TaskContext] + [AgentCommandCancellation].
-     * Must never capture per-call shouldContinue / request closures (Э2.4 C1/C2).
+     * Э2.5: production TaskStateSource lives privately inside CognitiveShadowPort.
+     * AgentRuntime refuses to observe unless the production engine still reports
+     * runtime-owned identity (not merely hasTaskStateSource).
      */
-    private object RuntimeBoundTaskStateSource : CognitiveShadowPort.TaskStateSource {
-        override fun sample(): CognitiveShadowPort.TaskStateSource.Snapshot? {
-            val liveTask = TaskContext.current() ?: return null
-            val liveEpoch = liveTask.cancellationEpoch
-            val ownerOk =
-                io.jarvis.mobile.agent.AgentCommandCancellation.isActive(liveEpoch) &&
-                    TaskContext.isFresh(liveTask)
-            val liveSnap = TaskContext.currentMeaningIfFresh(liveEpoch) ?: return null
-            return CognitiveShadowPort.TaskStateSource.Snapshot(
-                taskId = liveTask.taskId,
-                requestGeneration = liveTask.requestGeneration,
-                cancellationEpoch = liveEpoch,
-                meaningRevision = liveSnap.token.revision,
-                ownerActive = ownerOk
-            )
+    private fun rejectUnlessRuntimeTaskSourceBound(): CognitiveShadowPort.Observation.Rejected? {
+        if (!CognitiveShadowPort.isRuntimeTaskSourceBound()) {
+            return CognitiveShadowPort.Observation.Rejected("TASK_SOURCE_NOT_RUNTIME_BOUND")
         }
-    }
-
-    /** One-shot token bind; re-issues after [CognitiveShadowPort.resetProvidersForTests]. */
-    private fun ensureRuntimeTaskStateSourceBound() {
-        if (CognitiveShadowPort.hasTaskStateSource()) return
-        synchronized(taskStateBindLock) {
-            if (CognitiveShadowPort.hasTaskStateSource()) return
-            val token = CognitiveShadowPort.issueTaskStateBindTokenOnce()
-                ?: return
-            CognitiveShadowPort.bindTaskStateSource(token, RuntimeBoundTaskStateSource)
-        }
+        return null
     }
 
     /** Existing Android routes only. Experimental CG-03 capabilities remain OFF. */
@@ -178,8 +156,8 @@ object AgentRuntime {
                 // Do not invent device observations from free text.
                 return@runCatching CognitiveShadowPort.Observation.Skipped
             }
-            // Э2.4: bind TaskStateSource once (no per-call install / no shouldContinue capture).
-            ensureRuntimeTaskStateSourceBound()
+            // Э2.5: identity check — never accept a foreign/mutated production source.
+            rejectUnlessRuntimeTaskSourceBound()?.let { return@runCatching it }
             val preCurrency = CognitiveShadowPort.sampleTrustedCurrency()
                 ?: return@runCatching CognitiveShadowPort.Observation.Rejected("UNAVAILABLE_TASK_STATE")
             preCurrency.requireComplete()?.let {

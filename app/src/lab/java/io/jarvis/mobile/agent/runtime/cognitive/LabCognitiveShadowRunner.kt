@@ -600,9 +600,8 @@ object LabCognitiveShadowRunner {
             "OFF observes=0; ON finite observes=${CognitiveShadowPort.stats().observes}"
         }
 
-        probe("foreign_task_state_source_public_install_rejected") {
+        probe("foreign_register_before_observe_rejected") {
             val genBefore = CognitiveShadowPort.taskSourceGeneration()
-            val hadBefore = CognitiveShadowPort.hasTaskStateSource()
             val foreign = CognitiveShadowPort.TaskStateSource {
                 CognitiveShadowPort.TaskStateSource.Snapshot(
                     taskId = 999_001L, requestGeneration = 1L, cancellationEpoch = 0L,
@@ -610,10 +609,13 @@ object LabCognitiveShadowRunner {
                 )
             }
             check(!CognitiveShadowPort.installTaskStateSource(foreign))
-            check(CognitiveShadowPort.taskSourceGeneration() == genBefore) {
-                "public install must not bump generation"
-            }
-            check(CognitiveShadowPort.hasTaskStateSource() == hadBefore)
+            check(CognitiveShadowPort.issueTaskStateBindTokenOnce() == null)
+            check(
+                CognitiveShadowPort.bindTaskStateSource(Any(), foreign) ==
+                    "TASK_SOURCE_BIND_FORBIDDEN"
+            )
+            check(CognitiveShadowPort.taskSourceGeneration() == genBefore)
+            check(CognitiveShadowPort.isRuntimeTaskSourceBound())
             val (task, _) = prepareExistingVolumeMeaning(2)
             try {
                 val obs = AgentRuntime.observeCognitiveVolumeShadow(
@@ -623,27 +625,86 @@ object LabCognitiveShadowRunner {
                 val v = obs as CognitiveShadowPort.Observation.VerifiedSeen
                 check(v.currency.taskId == task.taskId)
                 check(v.currency.taskId != 999_001L)
-                "public install rejected; runtime source taskId=${task.taskId}"
+                "foreign register rejected; runtime VerifiedSeen taskId=${task.taskId}"
+            } finally {
+                cleanupPreparedTask(task)
+            }
+        }
+
+        probe("production_test_api_replace_forbidden") {
+            val genBefore = CognitiveShadowPort.taskSourceGeneration()
+            val foreign = CognitiveShadowPort.TaskStateSource {
+                CognitiveShadowPort.TaskStateSource.Snapshot(
+                    taskId = 999_002L, requestGeneration = 1L, cancellationEpoch = 0L,
+                    meaningRevision = 1L, ownerActive = true
+                )
+            }
+            check(
+                CognitiveShadowPort.replaceTaskStateSourceForTests(foreign) ==
+                    "TASK_SOURCE_REPLACE_FORBIDDEN"
+            )
+            check(CognitiveShadowPort.taskSourceGeneration() == genBefore)
+            val (task, _) = prepareExistingVolumeMeaning(2)
+            try {
+                val obs = AgentRuntime.observeCognitiveVolumeShadow(
+                    CognitiveShadowPort.VolumeHint(2, 6, 15)
+                )
+                check(obs is CognitiveShadowPort.Observation.VerifiedSeen) { "got $obs" }
+                "production replace forbidden; VerifiedSeen"
+            } finally {
+                cleanupPreparedTask(task)
+            }
+        }
+
+        probe("reset_cannot_recapture_task_source_binding") {
+            val genBefore = CognitiveShadowPort.taskSourceGeneration()
+            CognitiveShadowPort.resetProvidersForTests()
+            check(CognitiveShadowPort.taskSourceGeneration() == genBefore)
+            check(CognitiveShadowPort.issueTaskStateBindTokenOnce() == null)
+            check(CognitiveShadowPort.isRuntimeTaskSourceBound())
+            CognitiveShadowDiagnosticProviders.install()
+            val (task, _) = prepareExistingVolumeMeaning(2)
+            try {
+                val obs = AgentRuntime.observeCognitiveVolumeShadow(
+                    CognitiveShadowPort.VolumeHint(2, 6, 15)
+                )
+                check(obs is CognitiveShadowPort.Observation.VerifiedSeen) { "got $obs" }
+                "reset did not unlock foreign bind; VerifiedSeen"
             } finally {
                 cleanupPreparedTask(task)
             }
         }
 
         run {
-            val name = "TASK_SOURCE_REPLACED_during_reasoning"
+            val name = "isolated_TASK_SOURCE_REPLACED_during_reasoning"
             CognitiveShadowLabAdapter.clearRaceHooks()
+            val iso = CognitiveShadowPort.isolatedForTests()
+            iso.installSessionProvider { CognitiveShadowDiagnosticProviders.session() }
+            iso.installWorldEpochProvider(object : CognitiveShadowPort.WorldEpochProvider {
+                override fun currentWorldEpoch() = CognitiveShadowDiagnosticProviders.world()
+                override fun provenance() =
+                    CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC
+            })
+            iso.installVolumeFactsProvider { 6 to 15 }
+            iso.install(CognitiveShadowLabAdapter)
             val entered = CountDownLatch(1)
             val cont = CountDownLatch(1)
             CognitiveShadowLabAdapter.enteredReasoningLatch = entered
             CognitiveShadowLabAdapter.continueReasoningLatch = cont
-            val (task, _) = prepareExistingVolumeMeaning(2)
+            val (task, snap) = prepareExistingVolumeMeaning(2)
             val pool = Executors.newSingleThreadExecutor()
             val result = AtomicReference<CognitiveShadowPort.Observation?>(null)
             try {
+                val pre = iso.sampleTrustedCurrency()
+                check(pre != null)
                 pool.execute {
                     result.set(
-                        AgentRuntime.observeCognitiveVolumeShadow(
-                            CognitiveShadowPort.VolumeHint(2, 6, 15)
+                        iso.observe(
+                            CognitiveShadowPort.Request(
+                                pre!!,
+                                CognitiveShadowPort.VolumeHint(2, 6, 15),
+                                originUserTurn = true
+                            )
                         ) { true }
                     )
                 }
@@ -652,16 +713,25 @@ object LabCognitiveShadowRunner {
                     cont.countDown()
                     inconclusive(name, "window not entered")
                 } else {
-                    CognitiveShadowPort.replaceTaskStateSourceForTests(
-                        CognitiveShadowPort.TaskStateSource {
-                            CognitiveShadowPort.TaskStateSource.Snapshot(
-                                taskId = task.taskId,
-                                requestGeneration = task.requestGeneration,
-                                cancellationEpoch = task.cancellationEpoch,
-                                meaningRevision = 1L,
-                                ownerActive = true
-                            )
-                        }
+                    check(
+                        iso.replaceTaskStateSourceForTests(
+                            CognitiveShadowPort.TaskStateSource {
+                                CognitiveShadowPort.TaskStateSource.Snapshot(
+                                    taskId = task.taskId,
+                                    requestGeneration = task.requestGeneration,
+                                    cancellationEpoch = task.cancellationEpoch,
+                                    meaningRevision = snap.token.revision,
+                                    ownerActive = true
+                                )
+                            }
+                        ) == "OK"
+                    )
+                    check(
+                        CognitiveShadowPort.replaceTaskStateSourceForTests(
+                            CognitiveShadowPort.TaskStateSource {
+                                CognitiveShadowPort.TaskStateSource.Snapshot(1, 1, 0, 1, true)
+                            }
+                        ) == "TASK_SOURCE_REPLACE_FORBIDDEN"
                     )
                     cont.countDown()
                     pool.shutdown()
@@ -670,7 +740,7 @@ object LabCognitiveShadowRunner {
                     if (obs is CognitiveShadowPort.Observation.Rejected &&
                         obs.reason == "TASK_SOURCE_REPLACED"
                     ) {
-                        pass(name, "windowHit=true ${obs.reason}")
+                        pass(name, "windowHit=true ${obs.reason}; production untouched")
                     } else {
                         fail(name, "windowHit=true got $obs")
                     }
@@ -680,6 +750,7 @@ object LabCognitiveShadowRunner {
             } finally {
                 cont.countDown()
                 pool.shutdownNow()
+                iso.restoreRuntimeTaskStateSourceForTests()
                 CognitiveShadowLabAdapter.clearRaceHooks()
                 cleanupPreparedTask(task)
                 CognitiveShadowDiagnosticProviders.install()
@@ -774,7 +845,8 @@ object LabCognitiveShadowRunner {
                 "World observations are SYNTHETIC_DIAGNOSTIC only — not device attestation.",
                 "Direct GoalReasoningCore.propose remains callable in lab helpers; port-owned verify blocks untrusted Seen.",
                 "VerifiedSeen is port-sealed; public world-provider install is always synthetic (factEligible=false).",
-                "TaskStateSource is one-shot runtime-bound; public installTaskStateSource always rejects.",
+                "Production TaskStateSource is private/fixed; public install/replace/token mint refuse.",
+                "Isolated harness alone may replace its own source for TASK_SOURCE_REPLACED races.",
                 "pass=$passCount fail=$failCount inconclusive=$incCount"
             ),
             deviceScopeNote =
@@ -788,7 +860,7 @@ object LabCognitiveShadowRunner {
         val passCount = report.probes.count { it.verdict == ProbeVerdict.PASS }
         val failCount = report.probes.count { it.verdict == ProbeVerdict.FAIL }
         val incCount = report.probes.count { it.verdict == ProbeVerdict.INCONCLUSIVE }
-        appendLine("=== Э2.4 Cognitive Shadow Diagnostic ===")
+        appendLine("=== Э2.5 Cognitive Shadow Diagnostic ===")
         appendLine("verdict=${report.verdict}")
         appendLine("pass=$passCount fail=$failCount inconclusive=$incCount")
         appendLine("androidDispatchCount=${report.androidDispatchCount}")

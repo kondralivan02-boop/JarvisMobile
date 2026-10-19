@@ -1,30 +1,37 @@
-# Э3 Handoff — after Э2.4 task-source pin
+# Э3 Handoff — after Э2.5 runtime binding
 
-**From:** `experiment/lab-cognitive-e2-4-task-source-pin-20261019`  
-**Parent Э2.3 HEAD:** `9469bb205e6eda8ca8565b3e2c0354c746dfb7ff`  
-**DEVICE VERIFIED:** NO · **BUILT:** NO (owner: no APK) · **Э3:** HOLD · **PR:** none
+**From:** `experiment/lab-cognitive-e2-5-runtime-binding-20261019`  
+**Parent Э2.4 HEAD:** `9dd981546135dd244ae046db1aba76801da28f73`  
+**DEVICE VERIFIED:** NO · **BUILT:** NO · **Э3:** HOLD · **PR:** none
 
-## What Э2.4 closed (C1/C2/C3)
+## What Э2.5 closed (D1–D3)
 
-1. **C1 sealed TaskStateSource:** public `installTaskStateSource` always returns false / never binds. Runtime binds once via `issueTaskStateBindTokenOnce` + `bindTaskStateSource` (token sealed with `TASK_BIND_SEAL`). `taskSourceGeneration` pinned in pre-currency; mid-flight replace → `TASK_SOURCE_REPLACED`.
-2. **C2 no per-call reinstall / no shouldContinue capture:** `AgentRuntime` binds a single `RuntimeBoundTaskStateSource` that reads only `TaskContext` + `AgentCommandCancellation`. Per-observe cancel stays on the call’s `stillActive` / `shouldContinue`.
-3. **C3 race miss = INCONCLUSIVE:** JVM + Lab runners report `pass` / `fail` / `inconclusive` separately; missed latch ≠ FAIL and ≠ PASS.
+1. **D1:** Production `replaceTaskStateSourceForTests` never mutates — returns `TASK_SOURCE_REPLACE_FORBIDDEN`. Task source is a **private fixed** `RuntimeTaskStateSource` inside the port.
+2. **D2:** `resetProvidersForTests` clears only session/world/volume — never clears task-source identity or unlocks a token. `issueTaskStateBindTokenOnce` always returns null.
+3. **D3:** No first-caller token mint / lazy foreign bind. AgentRuntime checks `isRuntimeTaskSourceBound()` (identity) → else `TASK_SOURCE_NOT_RUNTIME_BOUND`.
+4. **Isolated harness:** `CognitiveShadowPort.isolatedForTests()` is a separate engine; only it may replace its own source for `TASK_SOURCE_REPLACED` races. Cannot mutate production.
 
-## JVM evidence (this stage)
+## Visibility note (not a trust boundary)
 
-- `test_cognitive_shadow_runtime_jvm.sh` → **pass=33 fail=0 inconclusive=0** (incl. foreign install reject, TASK_SOURCE_REPLACED, parallel shouldContinue isolation)
-- Prior 30 probes retained; +3 E2.4 probes
+- `internal` is **not** relied on for security: same-module JVM tests see `internal`.
+- Private: `RuntimeTaskStateSource`, `Engine`, `Isolated` constructor, SEAL.
+- Public production stubs that refuse: `installTaskStateSource`→false, `replaceTaskStateSourceForTests`→FORBIDDEN, `issueTaskStateBindTokenOnce`→null, `bindTaskStateSource`→BIND_FORBIDDEN.
+- Public: `isolatedForTests()` / `Isolated` methods (isolated only).
 
-## What Э3 must do (still HOLD)
+## JVM evidence
 
-1. Owner decision on live execution from `factEligible` VerifiedSeen only — or keep read-only.
-2. Trusted device `WorldEpochProvider` only via unmintable `DeviceTrustToken` binder.
-3. diagnosticsLab APK only when owner requests device re-verify.
-4. Lab versionCode 7 stable; protected components untouched.
+- shadow **pass=35 fail=0 inconclusive=0**
+- Mandatory: foreign register, production replace forbidden, reset/recapture, isolated TASK_SOURCE_REPLACED, parallel shouldContinue, normal VerifiedSeen
+
+## What Э3 must do (HOLD)
+
+1. Owner decision on live execution from `factEligible` VerifiedSeen only.
+2. Trusted device provider only via unmintable `DeviceTrustToken`.
+3. diagnosticsLab APK only on owner request.
+4. Protected components untouched.
 
 ## Residual risks
 
-- `replaceTaskStateSourceForTests` / `resetProvidersForTests` remain test hooks (generation-bumping).
-- Reflection can still forge seals/tokens at JVM level.
-- Direct `GoalReasoningCore.propose` residual unchanged; planning may still see `SYNTHETIC_DIAGNOSTIC`.
-- Live ActionEngine not connected (by owner decision).
+- `Isolated` is public API in src/main (by design for JVM/lab); misuse cannot alter production source but can confuse callers who use Isolated instead of AgentRuntime.
+- JVM reflection can still reach private fields — not treated as a security mechanism.
+- Direct `GoalReasoningCore.propose` residual; live ActionEngine not connected.
