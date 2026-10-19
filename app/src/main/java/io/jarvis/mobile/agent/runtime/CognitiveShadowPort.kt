@@ -4,20 +4,16 @@ import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Neutral read-only Cognitive Core ↔ AgentRuntime boundary (Э2.2).
+ * Neutral read-only Cognitive Core ↔ AgentRuntime boundary (Э2.3).
  *
  * Lives in src/main so AgentRuntime can call it without depending on src/lab.
- * Production builds never install an [Adapter]; Lab/diagnostics may install one
- * for observation only. The observation never selects a command route and never
- * reaches ActionEngine.
- *
- * [Observation.Seen] is **not** trusted until [verifySeen] re-samples currency
- * via a supplier (post-reasoning) and matches pre + claimed. Provenance for
- * VerifiedSeen comes only from the installed [WorldEpochProvider], never from
- * a caller-elevated label on the Request/Seen.
+ * [Observation.VerifiedSeen] is created **only** inside this port after it
+ * re-samples registered providers + [TaskStateSource]. Callers cannot supply
+ * a post-reasoning currency supplier. Public world-provider install is always
+ * diagnostic (never factEligible); trusted device registration requires a
+ * [DeviceTrustToken] that is not mintable in this stage.
  */
 object CognitiveShadowPort {
-    /** Structured volume fields already present on TaskContext.Meaning — not phrase parsing. */
     data class VolumeHint(
         val downSteps: Int,
         val volumeIndex: Int,
@@ -29,10 +25,6 @@ object CognitiveShadowPort {
         }
     }
 
-    /**
-     * Optional generation that must come from an installed trusted provider.
-     * [Unavailable] is not a default constant — observe rejects before the adapter.
-     */
     sealed interface Gen {
         data class Available(val value: Long) : Gen {
             init { require(value >= 0L) }
@@ -41,9 +33,9 @@ object CognitiveShadowPort {
     }
 
     /**
-     * Trusted currency sampled from TaskContext + AgentCommandCancellation +
-     * optional installed [SessionGenerationProvider] / [WorldEpochProvider].
-     * Never a model-supplied LiveState claim.
+     * Currency sampled by the port from registered sources.
+     * [sessionProviderGeneration] / [worldProviderGeneration] pin provider
+     * identity across reasoning so mid-flight replacement is detectable.
      */
     data class TrustedCurrency(
         val taskId: Long,
@@ -51,11 +43,14 @@ object CognitiveShadowPort {
         val cancellationEpoch: Long,
         val meaningRevision: Long,
         val sessionGeneration: Gen,
-        val worldEpoch: Gen
+        val worldEpoch: Gen,
+        val sessionProviderGeneration: Long,
+        val worldProviderGeneration: Long
     ) {
         init {
             require(taskId > 0L && requestGeneration > 0L && meaningRevision > 0L)
             require(cancellationEpoch >= 0L)
+            require(sessionProviderGeneration >= 0L && worldProviderGeneration >= 0L)
         }
 
         fun sessionOrNull(): Long? =
@@ -76,16 +71,10 @@ object CognitiveShadowPort {
     }
 
     enum class Provenance {
-        /** Adapter-built world; never a device attestation. */
         SYNTHETIC_DIAGNOSTIC,
-        /** Claimed device label — still not OwnerGate authority. */
         DEVICE_ADAPTER_CLAIM
     }
 
-    /**
-     * Caller-supplied provenance labels are intentionally absent: they must
-     * not elevate trust. [worldProvenance] / [WorldEpochProvider] alone decide.
-     */
     data class Request(
         val currency: TrustedCurrency,
         val volume: VolumeHint,
@@ -108,10 +97,6 @@ object CognitiveShadowPort {
         data object Disabled : Observation
         data object Skipped : Observation
         data class Rejected(val reason: String) : Observation
-        /**
-         * Adapter claim only. Consumers must call [verifySeen] before treating
-         * this as a trusted typed proposal.
-         */
         data class Seen(
             val proposal: TypedShadowProposal,
             val claimedCurrency: TrustedCurrency,
@@ -121,27 +106,46 @@ object CognitiveShadowPort {
             val verified: Boolean get() = false
         }
         /**
-         * Currency re-checked post-reasoning. [factEligible] is true only when the
-         * installed [WorldEpochProvider.isTrustedDeviceFact] says so — synthetic
-         * diagnostic provenance never becomes an executable device fact.
+         * Port-sealed: [seal] must be [CognitiveShadowPort]'s private SEAL.
+         * Forged construction with any other seal fails in init.
+         * [factEligible] stays false for all diagnostic installs in Э2.3.
          */
-        data class VerifiedSeen(
+        class VerifiedSeen(
             val proposal: TypedShadowProposal,
             val currency: TrustedCurrency,
             val provenance: Provenance,
-            val factEligible: Boolean
+            val factEligible: Boolean,
+            seal: Any
         ) : Observation {
+            init {
+                require(seal === SEAL) { "UNTRUSTED_VERIFIED_SEEN_FORGERY" }
+            }
+
             val androidDispatchCount: Long get() = 0L
             val authorityGranted: Boolean get() = false
             val diagnosticOnly: Boolean get() = !factEligible
+
+            override fun equals(other: Any?): Boolean {
+                if (this === other) return true
+                if (other !is VerifiedSeen) return false
+                return proposal == other.proposal && currency == other.currency &&
+                    provenance == other.provenance && factEligible == other.factEligible
+            }
+
+            override fun hashCode(): Int =
+                arrayOf(proposal, currency, provenance, factEligible).contentHashCode()
+
+            override fun toString(): String =
+                "VerifiedSeen(proposal=$proposal, currency=$currency, provenance=$provenance, factEligible=$factEligible)"
         }
     }
+
+    private val SEAL = Any()
 
     fun interface Adapter {
         fun observe(request: Request, stillActive: () -> Boolean): Observation
     }
 
-    /** Lab/diagnostics may install; production leaves null → UNAVAILABLE. */
     fun interface SessionGenerationProvider {
         fun currentSessionGeneration(): Long?
     }
@@ -149,23 +153,63 @@ object CognitiveShadowPort {
     interface WorldEpochProvider {
         fun currentWorldEpoch(): Long?
         fun provenance(): Provenance
-        /** True only for a future trusted device-backed provider. Default false. */
+        /** Ignored for public diagnostic installs — always treated as non-fact. */
         fun isTrustedDeviceFact(): Boolean = false
     }
 
-    /**
-     * Optional synthetic/diagnostic volume index+max. Never a real AudioManager
-     * read unless a future trusted device adapter is explicitly installed.
-     */
     fun interface VolumeFactsProvider {
-        /** @return pair(index, max) or null if unavailable */
         fun currentVolumeFacts(): Pair<Int, Int>?
+    }
+
+    /**
+     * Narrow read-only task currency source registered by AgentRuntime.
+     * Callers of [observe] cannot pass a substitute snapshot at verify time.
+     */
+    fun interface TaskStateSource {
+        data class Snapshot(
+            val taskId: Long,
+            val requestGeneration: Long,
+            val cancellationEpoch: Long,
+            val meaningRevision: Long,
+            val ownerActive: Boolean
+        ) {
+            init {
+                require(taskId > 0L && requestGeneration > 0L && meaningRevision > 0L)
+                require(cancellationEpoch >= 0L)
+            }
+        }
+
+        fun sample(): Snapshot?
+    }
+
+    /**
+     * Sealed trust capability — no public mint in Э2.3. Reserved so a future
+     * trusted device binder can call [installTrustedDeviceWorldEpochProvider].
+     */
+    class DeviceTrustToken private constructor() {
+        companion object {
+            // Intentionally empty — no minting API in this stage.
+        }
+    }
+
+    /** Forces synthetic / non-fact regardless of the wrapped provider's claims. */
+    private class DiagnosticWorldEpochGate(
+        private val inner: WorldEpochProvider
+    ) : WorldEpochProvider {
+        override fun currentWorldEpoch(): Long? = inner.currentWorldEpoch()
+        override fun provenance(): Provenance = Provenance.SYNTHETIC_DIAGNOSTIC
+        override fun isTrustedDeviceFact(): Boolean = false
     }
 
     @Volatile private var adapter: Adapter? = null
     @Volatile private var sessionProvider: SessionGenerationProvider? = null
     @Volatile private var worldProvider: WorldEpochProvider? = null
     @Volatile private var volumeFactsProvider: VolumeFactsProvider? = null
+    @Volatile private var taskStateSource: TaskStateSource? = null
+    @Volatile private var trustedDeviceWorld: WorldEpochProvider? = null
+
+    private val sessionInstallGeneration = AtomicLong(0L)
+    private val worldInstallGeneration = AtomicLong(0L)
     private val last = AtomicReference<Observation?>(null)
     private val observeCount = AtomicLong(0L)
     private val rejectCount = AtomicLong(0L)
@@ -180,17 +224,47 @@ object CognitiveShadowPort {
         last.set(null)
     }
 
-    fun installSessionProvider(provider: SessionGenerationProvider?) {
-        sessionProvider = provider
+    fun installTaskStateSource(source: TaskStateSource?) {
+        taskStateSource = source
     }
 
+    fun installSessionProvider(provider: SessionGenerationProvider?) {
+        sessionProvider = provider
+        sessionInstallGeneration.incrementAndGet()
+    }
+
+    /**
+     * Public registration is always diagnostic: wraps the provider so
+     * [isTrustedDeviceFact] cannot self-declare trust and provenance is
+     * forced to [Provenance.SYNTHETIC_DIAGNOSTIC].
+     */
     fun installWorldEpochProvider(provider: WorldEpochProvider?) {
+        worldProvider = provider?.let { DiagnosticWorldEpochGate(it) }
+        trustedDeviceWorld = null
+        worldInstallGeneration.incrementAndGet()
+    }
+
+    /**
+     * Reserved trusted-device path. Requires [DeviceTrustToken] (unmintable here).
+     * Not used in Э2.3 — present so trust cannot be claimed via the public install.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    fun installTrustedDeviceWorldEpochProvider(
+        token: DeviceTrustToken,
+        provider: WorldEpochProvider
+    ) {
+        // Unreachable without a token; keep signature for future sealed registration.
         worldProvider = provider
+        trustedDeviceWorld = provider
+        worldInstallGeneration.incrementAndGet()
     }
 
     fun installVolumeFactsProvider(provider: VolumeFactsProvider?) {
         volumeFactsProvider = provider
     }
+
+    fun sessionProviderGeneration(): Long = sessionInstallGeneration.get()
+    fun worldProviderGeneration(): Long = worldInstallGeneration.get()
 
     fun sampleSessionGeneration(): Gen {
         val v = sessionProvider?.currentSessionGeneration() ?: return Gen.Unavailable
@@ -208,14 +282,38 @@ object CognitiveShadowPort {
     fun worldProvenance(): Provenance =
         worldProvider?.provenance() ?: Provenance.SYNTHETIC_DIAGNOSTIC
 
+    /** True only when a trusted-device provider was installed via [DeviceTrustToken]. */
     fun isTrustedDeviceFactSource(): Boolean =
-        worldProvider?.isTrustedDeviceFact() == true &&
+        trustedDeviceWorld != null &&
+            worldProvider === trustedDeviceWorld &&
+            worldProvider?.isTrustedDeviceFact() == true &&
             worldProvenance() == Provenance.DEVICE_ADAPTER_CLAIM
+
+    /**
+     * Port-owned sampling of full currency (task state + providers + install gens).
+     * Returns null when no [TaskStateSource] is bound or it yields no snapshot.
+     */
+    fun sampleTrustedCurrency(): TrustedCurrency? {
+        val snap = taskStateSource?.sample() ?: return null
+        return TrustedCurrency(
+            taskId = snap.taskId,
+            requestGeneration = snap.requestGeneration,
+            cancellationEpoch = snap.cancellationEpoch,
+            meaningRevision = snap.meaningRevision,
+            sessionGeneration = sampleSessionGeneration(),
+            worldEpoch = sampleWorldEpoch(),
+            sessionProviderGeneration = sessionInstallGeneration.get(),
+            worldProviderGeneration = worldInstallGeneration.get()
+        )
+    }
 
     fun lastObservation(): Observation? = last.get()
 
-    /** Specific stale/unavailable reason when post-reasoning currency differs from pre. */
     fun currencyChangeReason(pre: TrustedCurrency, post: TrustedCurrency): String? {
+        if (pre.worldProviderGeneration != post.worldProviderGeneration) return "PROVIDER_REPLACED"
+        if (pre.sessionProviderGeneration != post.sessionProviderGeneration) {
+            return "SESSION_PROVIDER_REPLACED"
+        }
         if (post.sessionGeneration is Gen.Unavailable) return "UNAVAILABLE_SESSION_GENERATION"
         if (post.worldEpoch is Gen.Unavailable) return "UNAVAILABLE_WORLD_EPOCH"
         if (pre.sessionOrNull() != post.sessionOrNull()) return "STALE_SESSION_GENERATION"
@@ -241,6 +339,10 @@ object CognitiveShadowPort {
         val enabled: Boolean
     )
 
+    /**
+     * Runs the adapter then **port-owned** verification. The only path that can
+     * produce [Observation.VerifiedSeen].
+     */
     fun observe(request: Request, stillActive: () -> Boolean): Observation {
         val current = adapter ?: return Observation.Disabled.also { last.set(it) }
         request.currency.requireComplete()?.let { reason ->
@@ -255,42 +357,47 @@ object CognitiveShadowPort {
             errorCount.incrementAndGet()
             Observation.Rejected("ADAPTER_ERROR:${error::class.simpleName}")
         }
-        when (outcome) {
-            is Observation.Seen -> seenCount.incrementAndGet()
-            is Observation.Rejected -> rejectCount.incrementAndGet()
-            else -> Unit
+        val finalized = when (outcome) {
+            is Observation.Seen -> {
+                seenCount.incrementAndGet()
+                verifySeenOwned(outcome, request.currency, stillActive)
+            }
+            is Observation.Rejected -> {
+                rejectCount.incrementAndGet()
+                outcome
+            }
+            else -> outcome
         }
-        last.set(outcome)
-        return outcome
+        last.set(finalized)
+        return finalized
     }
 
-    /**
-     * Re-validates an adapter [Observation.Seen].
-     * [currentCurrency] is sampled **now** (post-reasoning) so a consumer cannot
-     * pass a stale frozen object. Must equal [preCurrency] and [Seen.claimedCurrency].
-     * Provenance on the result comes from [worldProvenance], not the Seen label.
-     */
-    fun verifySeen(
-        observation: Observation,
+    private fun reject(reason: String): Observation {
+        rejectCount.incrementAndGet()
+        return Observation.Rejected(reason).also { last.set(it) }
+    }
+
+    private fun verifySeenOwned(
+        observation: Observation.Seen,
         preCurrency: TrustedCurrency,
-        currentCurrency: () -> TrustedCurrency,
-        stillOwner: () -> Boolean
+        stillActive: () -> Boolean
     ): Observation {
-        if (observation is Observation.Disabled || observation is Observation.Skipped) {
-            return observation
-        }
-        if (observation is Observation.Rejected) return observation
-        if (observation !is Observation.Seen) {
-            return Observation.Rejected("UNTRUSTED_NOT_SEEN")
-        }
-        fun reject(reason: String): Observation {
-            rejectCount.incrementAndGet()
-            return Observation.Rejected(reason).also { last.set(it) }
-        }
         preCurrency.requireComplete()?.let { return reject("UNTRUSTED_$it") }
-        val post = runCatching { currentCurrency() }.getOrElse {
-            return reject("CURRENCY_SAMPLE_ERROR:${it::class.simpleName}")
+        val taskSnap = taskStateSource?.sample()
+            ?: return reject("UNAVAILABLE_TASK_STATE")
+        if (!taskSnap.ownerActive || !stillActive()) {
+            return reject("UNTRUSTED_OWNER_INACTIVE")
         }
+        val post = TrustedCurrency(
+            taskId = taskSnap.taskId,
+            requestGeneration = taskSnap.requestGeneration,
+            cancellationEpoch = taskSnap.cancellationEpoch,
+            meaningRevision = taskSnap.meaningRevision,
+            sessionGeneration = sampleSessionGeneration(),
+            worldEpoch = sampleWorldEpoch(),
+            sessionProviderGeneration = sessionInstallGeneration.get(),
+            worldProviderGeneration = worldInstallGeneration.get()
+        )
         currencyChangeReason(preCurrency, post)?.let { return reject(it) }
         if (observation.claimedCurrency != post) {
             currencyChangeReason(observation.claimedCurrency, post)?.let { return reject(it) }
@@ -309,26 +416,21 @@ object CognitiveShadowPort {
         if (world == null || observation.proposal.worldEpoch != world) {
             return reject("UNTRUSTED_WORLD_EPOCH")
         }
-        if (!stillOwner()) {
-            return reject("UNTRUSTED_OWNER_INACTIVE")
-        }
         if (observation.proposal.authorityGranted || observation.proposal.androidDispatched ||
             observation.proposal.executableCommand != null
         ) {
             return reject("UNTRUSTED_AUTHORITY_LEAK")
         }
-        // Provider decides provenance — caller/adapter labels cannot elevate to device fact.
         val resolvedProvenance = worldProvenance()
-        val factEligible = isTrustedDeviceFactSource() &&
-            resolvedProvenance == Provenance.DEVICE_ADAPTER_CLAIM
+        val factEligible = isTrustedDeviceFactSource()
         val verified = Observation.VerifiedSeen(
             proposal = observation.proposal,
             currency = post,
             provenance = resolvedProvenance,
-            factEligible = factEligible
+            factEligible = factEligible,
+            seal = SEAL
         )
         verifiedCount.incrementAndGet()
-        last.set(verified)
         return verified
     }
 
@@ -345,5 +447,9 @@ object CognitiveShadowPort {
         sessionProvider = null
         worldProvider = null
         volumeFactsProvider = null
+        taskStateSource = null
+        trustedDeviceWorld = null
+        sessionInstallGeneration.incrementAndGet()
+        worldInstallGeneration.incrementAndGet()
     }
 }

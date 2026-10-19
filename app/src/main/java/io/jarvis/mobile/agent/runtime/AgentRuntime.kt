@@ -144,70 +144,52 @@ object AgentRuntime {
                 // Do not invent device observations from free text.
                 return@runCatching CognitiveShadowPort.Observation.Skipped
             }
-            fun sampleCurrency(
-                liveTask: TaskContext.Task,
-                liveSnap: TaskContext.MeaningSnapshot,
-                liveEpoch: Long
-            ): CognitiveShadowPort.TrustedCurrency = CognitiveShadowPort.TrustedCurrency(
-                taskId = liveTask.taskId,
-                requestGeneration = liveTask.requestGeneration,
-                cancellationEpoch = liveEpoch,
-                meaningRevision = liveSnap.token.revision,
-                sessionGeneration = CognitiveShadowPort.sampleSessionGeneration(),
-                worldEpoch = CognitiveShadowPort.sampleWorldEpoch()
+            // Port-owned post-verify reads this source — caller cannot pass a
+            // frozen currency supplier into verification.
+            CognitiveShadowPort.installTaskStateSource(
+                CognitiveShadowPort.TaskStateSource {
+                    val liveTask = TaskContext.current() ?: return@TaskStateSource null
+                    val liveEpoch = liveTask.cancellationEpoch
+                    val ownerOk =
+                        io.jarvis.mobile.agent.AgentCommandCancellation.isActive(liveEpoch) &&
+                            shouldContinue() &&
+                            TaskContext.isFresh(liveTask)
+                    val liveSnap = TaskContext.currentMeaningIfFresh(liveEpoch)
+                        ?: return@TaskStateSource CognitiveShadowPort.TaskStateSource.Snapshot(
+                            taskId = liveTask.taskId,
+                            requestGeneration = liveTask.requestGeneration,
+                            cancellationEpoch = liveEpoch,
+                            meaningRevision = snap.token.revision,
+                            ownerActive = false
+                        )
+                    CognitiveShadowPort.TaskStateSource.Snapshot(
+                        taskId = liveTask.taskId,
+                        requestGeneration = liveTask.requestGeneration,
+                        cancellationEpoch = liveEpoch,
+                        meaningRevision = liveSnap.token.revision,
+                        ownerActive = ownerOk
+                    )
+                }
             )
-            val preCurrency = sampleCurrency(task, snap, epoch)
+            val preCurrency = CognitiveShadowPort.sampleTrustedCurrency()
+                ?: return@runCatching CognitiveShadowPort.Observation.Rejected("UNAVAILABLE_TASK_STATE")
             preCurrency.requireComplete()?.let {
                 return@runCatching CognitiveShadowPort.Observation.Rejected(it)
             }
             val volume = CognitiveShadowPort.VolumeHint(steps, index, max)
-            val raw = CognitiveShadowPort.observe(
+            // observe() itself performs port-owned verifySeenOwned — no supplier.
+            CognitiveShadowPort.observe(
                 CognitiveShadowPort.Request(
                     currency = preCurrency,
                     volume = volume,
                     originUserTurn = true
                 )
             ) {
-                io.jarvis.mobile.agent.AgentCommandCancellation.isActive(epoch) &&
+                io.jarvis.mobile.agent.AgentCommandCancellation.isActive(task.cancellationEpoch) &&
                     shouldContinue() &&
                     TaskContext.isFresh(task) &&
-                    TaskContext.isMeaningFresh(snap.token, epoch)
+                    TaskContext.isMeaningFresh(snap.token, task.cancellationEpoch)
             }
-            // Э2.2: re-sample providers + TaskContext after adapter returns.
-            CognitiveShadowPort.verifySeen(
-                observation = raw,
-                preCurrency = preCurrency,
-                currentCurrency = {
-                    val liveTask = TaskContext.current()
-                        ?: return@verifySeen CognitiveShadowPort.TrustedCurrency(
-                            taskId = preCurrency.taskId,
-                            requestGeneration = preCurrency.requestGeneration,
-                            cancellationEpoch = preCurrency.cancellationEpoch,
-                            meaningRevision = preCurrency.meaningRevision,
-                            sessionGeneration = CognitiveShadowPort.Gen.Unavailable,
-                            worldEpoch = CognitiveShadowPort.Gen.Unavailable
-                        )
-                    val liveEpoch = liveTask.cancellationEpoch
-                    val liveSnap = TaskContext.currentMeaningIfFresh(liveEpoch)
-                        ?: return@verifySeen CognitiveShadowPort.TrustedCurrency(
-                            taskId = liveTask.taskId,
-                            requestGeneration = liveTask.requestGeneration,
-                            cancellationEpoch = liveEpoch,
-                            meaningRevision = preCurrency.meaningRevision,
-                            sessionGeneration = CognitiveShadowPort.sampleSessionGeneration(),
-                            worldEpoch = CognitiveShadowPort.Gen.Unavailable
-                        )
-                    sampleCurrency(liveTask, liveSnap, liveEpoch)
-                },
-                stillOwner = {
-                    // Use the task's captured epoch — a fresh snapshot after cancel
-                    // would look "active" and hide STOP.
-                    io.jarvis.mobile.agent.AgentCommandCancellation.isActive(task.cancellationEpoch) &&
-                        shouldContinue() &&
-                        TaskContext.isFresh(task) &&
-                        TaskContext.isMeaningFresh(snap.token, task.cancellationEpoch)
-                }
-            )
         }.getOrElse { CognitiveShadowPort.Observation.Rejected("RUNTIME_ERROR") }
     }
 
