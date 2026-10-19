@@ -183,15 +183,18 @@ if ($python -match '(?i)[\\/]Microsoft[\\/]WindowsApps[\\/]python(?:\.exe)?$') {
 $previousErrorAction = $ErrorActionPreference
 $ErrorActionPreference = 'Continue'
 try {
-    $pyOutput = (& $python -c 'import sys; print(".".join(map(str, sys.version_info[:2])))' 2>&1 | Out-String)
+    # Windows PowerShell 5.1 can strip embedded double quotes from
+    # native -c arguments. --version has no quoting/argument escaping.
+    $pyOutput = (& $python --version 2>&1 | Out-String)
     $pyExitCode = $LASTEXITCODE
 } finally {
     $ErrorActionPreference = $previousErrorAction
 }
-$pyVersion = $pyOutput.Trim()
-if ($pyExitCode -ne 0 -or $pyVersion -notmatch '^\d+\.\d+$') {
+$pyOutput = $pyOutput.Trim()
+if ($pyExitCode -ne 0 -or $pyOutput -notmatch '^Python (\d+\.\d+)(?:\.\d+)?$') {
     throw "PYTHON_NOT_RUNNABLE: $python (exit=$pyExitCode). Install Python 3.11+ on D: and pass -PythonExe"
 }
+$pyVersion = $Matches[1]
 if ([version]$pyVersion -lt [version]'3.11') {
     throw "PYTHON_3_11_REQUIRED: $pyVersion"
 }
