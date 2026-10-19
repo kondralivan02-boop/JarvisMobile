@@ -1,31 +1,23 @@
-# Э3 Handoff — after Э2.1 Runtime Shadow Fix
+# Э3 Handoff — after Э2.2 currency recheck
 
-**From:** `experiment/lab-cognitive-e2-1-runtime-shadow-fix-20261019`  
-**Parent Э2 HEAD:** `ab9829c7d17336283729a670ec389b247dade3c8`  
-**DEVICE VERIFIED:** NO (owner must run v12)
+**From:** `experiment/lab-cognitive-e2-2-currency-recheck-20261019`  
+**Parent Э2.1 HEAD:** `9ca415d31009772d8e553bdb9a1bdd5bcf5fdb66`  
+**DEVICE VERIFIED:** NO (v12 A52 covered Э2.1; Э2.2 JVM-only this pass)
 
-## What Э2.1 fixed (vs PARTIAL Э2)
+## What Э2.2 fixed
 
-1. `matchLocal` / meaning pipeline observes **existing** TaskContext meaning only (no phrase parse; no TaskContext.begin/cancel inside observe).
-2. `sessionGeneration` / `worldEpoch` from installed providers or **UNAVAILABLE** (no hardcoded 3L / worldEpoch=9).
-3. Synthetic world marked `SYNTHETIC_DIAGNOSTIC` (GoalReasoningCore.Source + port Provenance).
-4. `CognitiveShadowPort.verifySeen` — adapter Seen is untrusted until currency re-check.
-5. Derived cognitive/ledger ids (legacy 901/7000 ID_ALIAS reproduced + fixed).
-6. Real latch windows for STOP-during-reasoning and cancel-during-transfer; miss → INCONCLUSIVE.
-7. Real `MockShadowActionConsumer` attempts+refusals (not tautology).
-8. diagnosticsLab versionCode **12**.
+1. **Post-reasoning currency recheck:** `verifySeen(pre, currentCurrency: () -> …)` re-samples session/world/TaskContext after the adapter returns. Session-only or world-only flip mid-reasoning → `STALE_SESSION_GENERATION` / `STALE_WORLD_EPOCH`; provider Unavailable → `UNAVAILABLE_*`.
+2. **Synthetic ≠ fact:** `VerifiedSeen.factEligible` / `diagnosticOnly`; provenance from `WorldEpochProvider` only (caller `DEVICE_ADAPTER_CLAIM` cannot elevate). `MockShadowActionConsumer` refuses with `SYNTHETIC_NOT_FACT`.
+3. No APK in this pass (owner decision). diagnosticsLab stays at v12 until a later build is requested.
 
 ## What Э3 must do
 
-1. Owner-approved path from VerifiedSeen → existing ActionEngine candidate (still OwnerGate + AndroidOperationAuthority) — or keep forever read-only.
-2. A52: install v12, «Э2.1 SHADOW (авто)», paste report; confirm race probes `windowHit=true`.
-3. Optional: trusted device VolumeFactsProvider (AudioManager) — separate from synthetic diagnostic.
-4. No auto-merge; no PR without owner; Lab versionCode 7 stable.
-5. Protected components (OwnerGate / production ActionEngine / CELL / NeuroVoice) — BLOCKED if change required.
+1. Owner decision: keep forever read-only, or approve VerifiedSeen → ActionEngine candidate behind OwnerGate + AndroidOperationAuthority (factEligible only).
+2. Optional trusted device `WorldEpochProvider.isTrustedDeviceFact()=true` (AudioManager) — separate from diagnostic synthetic.
+3. A52 re-run only if a new diagnosticsLab APK is built after Э2.2.
+4. No auto-merge; Lab versionCode 7 stable; protected components untouched.
 
 ## Residual risks
 
-- Direct `GoalReasoningCore.propose` still exists in lab helpers; cannot become VerifiedSeen without owned path + verifySeen.
-- `SYNTHETIC_DIAGNOSTIC` is accepted by GoalReasoningCore/VolumeMeaningPort for Lab planning only; EvidenceReview/StepHandoff still require DEVICE_ADAPTER.
-- Production never installs Lab adapter/providers → observe stays Disabled/Unavailable.
-- LRU event replay remains IsolatedCognitiveCycle concern, not CognitiveShadowPort.
+- Lab volume planning still accepts `SYNTHETIC_DIAGNOSTIC` observations inside GoalReasoningCore/VolumeMeaningPort for diagnostic planning; they never become `factEligible` VerifiedSeen facts for execution consumers.
+- Direct `GoalReasoningCore.propose` residual in lab helpers unchanged.
