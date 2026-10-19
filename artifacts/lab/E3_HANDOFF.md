@@ -1,36 +1,37 @@
-# Э3 Handoff — after Э3.1-FIX (trusted path CLOSED / HOLD)
+# Э3 Handoff — after Э3.1b (private Android sampler; trusted path still CLOSED)
 
-**From:** `experiment/lab-cognitive-e3-1-trusted-device-state-20261019`  
-**Parent (FAIL tip):** `47342c47714ea264f82e38e0a90e004a1dc16793`  
-**Status:** **Э3.1 HOLD** — trusted Android device path closed until a real read-only Android sampler is privately owned.  
-**DEVICE VERIFIED:** NO · **BUILT:** NO · **Э3.2+:** HOLD · **PR:** none
+**From:** `experiment/lab-cognitive-e3-1b-android-sampler-20261019`  
+**Parent (Э3.1-FIX):** `9b0a2196489cd907d4149a277bcb7173a89134f5`  
+**Status:** **Э3.1 HOLD** — private read-only Android volume sampler exists; **factEligible stays false**.  
+**DEVICE VERIFIED:** NO · **BUILT:** NO · **Э3.2+:** HOLD · **PR:** none (owner: do not open)
 
-## Owner FAIL (47342c47) — closed in FIX
+## Owner decisions carried forward
 
-| ID | Defect | Fix |
-|----|--------|-----|
-| F1 | Public `RuntimeTrustedDeviceAccess.enable/set/bump` made arbitrary numbers factEligible | All methods return `TRUSTED_DEVICE_PATH_CLOSED`; Isolated cannot activate trust |
-| F2 | Hardcoded trusted defaults 6/15 and worldEpoch=1L | Removed; no trusted defaults |
-| F3 | Epoch only changed via public `bumpWorldEpoch` | Bump closed |
-| F4 | Non-atomic activate/disable vs observe | Trusted activation removed; provider install + currency sample share `providerGate` |
+| Item | State |
+|------|-------|
+| Э3.1-FIX (F1–F4) | Accepted — public trust elevation closed |
+| Э3.1 | HOLD |
+| Э3.2 | Do **not** start |
+| Trusted path open | Only by separate owner decision |
 
-## Current contract
+## Э3.1b contract
 
-1. `factEligible` is **always false** (trusted Android path CLOSED / HOLD).
-2. Caller `volumeIndex`/`volumeMax` → `callerSuppliedVolumeHint=true` → always `SYNTHETIC_DIAGNOSTIC`.
-3. Public `installTrustedDeviceWorldEpochProvider` → `TRUSTED_DEVICE_INSTALL_FORBIDDEN`.
-4. Public `installWorldEpochProvider` → `DiagnosticWorldEpochGate` only.
-5. Currency sample / provider mutate under one lock; mid-reasoning install → `PROVIDER_REPLACED` / `SESSION_PROVIDER_REPLACED`.
-6. No live ActionEngine; `androidDispatchCount=0`.
+1. `AndroidVolumeSampler` (lab) reads STREAM_MUSIC via `AudioManager` + `Context`; no new permissions.
+2. Bind only through `CognitiveShadowPort.RuntimePlatformVolumeBind` → `PLATFORM_VOLUME_BOUND_TRUST_CLOSED`. No public volume setters; caller data never becomes trusted facts.
+3. `TrustedCurrency` includes `volumeIndex` / `volumeMax` / `volumeSourceGeneration`. `installVolumeFactsProvider` and platform attach/detach bump generation.
+4. Post-verify rejects `STALE_VOLUME` / `VOLUME_SOURCE_REPLACED` unless `callerSuppliedVolumeHint=true` (flag is non-tautological).
+5. `ownerActive` comes from the same `CurrencySample` as post-currency (one `providerGate` sample).
+6. Without a real Android observation (JVM), provenance is always `SYNTHETIC_DIAGNOSTIC`, `factEligible=false`. JVM provider stubs are not Android reads.
+7. Cancel / stale / provider-replacement checks preserved; OFF by default; `androidDispatchCount=0`.
 
 ## What next (do not start here)
 
-1. Privately own a real Android read-only sampler (e.g. AudioManager) without new permissions — only then reopen trusted path.
-2. Owner decision on live execution from factEligible VerifiedSeen.
+1. Owner decision to reopen trusted path (`factEligible`) after reviewing sampler ownership.
+2. Owner decision on live execution from factEligible VerifiedSeen (Э3.2).
 3. diagnosticsLab APK / DEVICE VERIFIED only on owner request.
 
 ## Residual risks
 
-- `RuntimeTrustedDeviceAccess` stubs remain public as explicit denials (cannot elevate trust).
-- Isolated still exists for task-source race tests; cannot open trusted path.
+- Binding a fake `PlatformVolumeReader` on JVM can supply numbers into currency but **cannot** set `factEligible=true`.
+- Mid-sample race hooks exist only on `Isolated` (production sample stays one locked critical section).
 - JVM PASS ≠ Android/device verification.

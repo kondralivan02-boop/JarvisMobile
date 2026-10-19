@@ -118,8 +118,10 @@ object AgentRuntime {
      * [TaskContext.begin] or [TaskContext.cancel]. Without a live structured
      * volume meaning (downSteps), returns [CognitiveShadowPort.Observation.Skipped].
      * Optional [volumeIndex]/[volumeMax] are **caller-supplied volume hints**:
-     * always synthetic ([callerSuppliedVolumeHint]=true), never DEVICE_ADAPTER_CLAIM /
-     * factEligible. Trusted Android path is CLOSED (Э3.1-FIX HOLD).
+     * [callerSuppliedVolumeHint]=true → volume currency checks skipped; always
+     * SYNTHETIC_DIAGNOSTIC / factEligible=false (trusted path HOLD). Without hints,
+     * volume comes from the same trusted-currency sample (platform reader or
+     * diagnostic provider) and mid-flight volume/source changes reject.
      */
     fun observeExistingStructuredVolumeMeaning(
         volumeIndex: Int?,
@@ -146,10 +148,21 @@ object AgentRuntime {
             if (snap.turns.any { it.origin != TaskContext.Origin.USER_TURN }) {
                 return@runCatching CognitiveShadowPort.Observation.Rejected("NON_USER_ORIGIN")
             }
+            // Э2.5: identity check — never accept a foreign/mutated production source.
+            rejectUnlessRuntimeTaskSourceBound()?.let { return@runCatching it }
             val callerVolumeHint = volumeIndex != null && volumeMax != null
+            val preCurrency = CognitiveShadowPort.sampleTrustedCurrency()
+                ?: return@runCatching CognitiveShadowPort.Observation.Rejected("UNAVAILABLE_TASK_STATE")
+            preCurrency.requireComplete()?.let {
+                return@runCatching CognitiveShadowPort.Observation.Rejected(it)
+            }
             val facts = when {
                 callerVolumeHint -> volumeIndex!! to volumeMax!!
-                else -> CognitiveShadowPort.sampleVolumeFacts()
+                else -> {
+                    val idx = preCurrency.volumeIndex
+                    val mx = preCurrency.volumeMax
+                    if (idx != null && mx != null) idx to mx else null
+                }
             }
             val index = facts?.first
             val max = facts?.second
@@ -157,13 +170,6 @@ object AgentRuntime {
                 // Structured meaning exists, but no volume world provider/facts.
                 // Do not invent device observations from free text.
                 return@runCatching CognitiveShadowPort.Observation.Skipped
-            }
-            // Э2.5: identity check — never accept a foreign/mutated production source.
-            rejectUnlessRuntimeTaskSourceBound()?.let { return@runCatching it }
-            val preCurrency = CognitiveShadowPort.sampleTrustedCurrency()
-                ?: return@runCatching CognitiveShadowPort.Observation.Rejected("UNAVAILABLE_TASK_STATE")
-            preCurrency.requireComplete()?.let {
-                return@runCatching CognitiveShadowPort.Observation.Rejected(it)
             }
             val volume = CognitiveShadowPort.VolumeHint(steps, index, max)
             // Per-call liveness stays on this observation's stillActive only.

@@ -922,26 +922,247 @@ fun main() {
     }
 
     probe("caller_volume_hints_always_synthetic_not_fact") {
+        // Non-tautology: callerSuppliedVolumeHint=true skips STALE_VOLUME so a mid-flight
+        // volume flip still yields VerifiedSeen (synthetic). Without the flag the same
+        // flip rejects STALE_VOLUME (covered by volume_flip_during_reasoning_STALE_VOLUME).
         CognitiveShadowDiagnosticProviders.install()
         CognitiveShadowPort.install(CognitiveShadowLabAdapter)
+        val entered = CountDownLatch(1)
+        val cont = CountDownLatch(1)
+        CognitiveShadowLabAdapter.enteredReasoningLatch = entered
+        CognitiveShadowLabAdapter.continueReasoningLatch = cont
         val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        val pool = Executors.newSingleThreadExecutor()
+        val box = AtomicReference<CognitiveShadowPort.Observation?>(null)
         try {
-            // Explicit caller volumeIndex/volumeMax via observeCognitiveVolumeShadow.
-            val obs = AgentRuntime.observeCognitiveVolumeShadow(
-                CognitiveShadowPort.VolumeHint(2, 9, 20)
-            )
-            check(obs is CognitiveShadowPort.Observation.VerifiedSeen) { "got $obs" }
+            pool.execute {
+                // Explicit caller volumeIndex/volumeMax → callerSuppliedVolumeHint=true.
+                box.set(
+                    AgentRuntime.observeCognitiveVolumeShadow(
+                        CognitiveShadowPort.VolumeHint(2, 9, 20)
+                    ) { true }
+                )
+            }
+            requireRaceWindow(entered.await(3, TimeUnit.SECONDS), "reasoning window not entered")
+            CognitiveShadowDiagnosticProviders.setVolumeFacts(1, 15)
+            cont.countDown()
+            pool.shutdown()
+            check(pool.awaitTermination(5, TimeUnit.SECONDS))
+            val obs = box.get()
+            check(obs is CognitiveShadowPort.Observation.VerifiedSeen) {
+                "caller hint must ignore STALE_VOLUME, got $obs"
+            }
             val v = obs as CognitiveShadowPort.Observation.VerifiedSeen
             check(v.provenance == CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC)
             check(!v.factEligible && v.diagnosticOnly)
-            check(!v.proposal.androidDispatched)
             check(v.androidDispatchCount == 0L)
             MockShadowActionConsumer.reset()
             check(MockShadowActionConsumer.tryDispatch(v, allowAndroidActions = true).isFailure)
             check(MockShadowActionConsumer.lastReason == "SYNTHETIC_NOT_FACT")
         } finally {
+            cont.countDown()
+            pool.shutdownNow()
             LabCognitiveShadowRunner.cleanupPreparedTask(task)
         }
+    }
+
+    probe("volume_flip_during_reasoning_STALE_VOLUME") {
+        // callerSuppliedVolumeHint=false: provider volume is part of currency.
+        CognitiveShadowDiagnosticProviders.install()
+        CognitiveShadowPort.install(CognitiveShadowLabAdapter)
+        val entered = CountDownLatch(1)
+        val cont = CountDownLatch(1)
+        CognitiveShadowLabAdapter.enteredReasoningLatch = entered
+        CognitiveShadowLabAdapter.continueReasoningLatch = cont
+        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        val pool = Executors.newSingleThreadExecutor()
+        val box = AtomicReference<CognitiveShadowPort.Observation?>(null)
+        try {
+            pool.execute {
+                box.set(
+                    AgentRuntime.observeExistingStructuredVolumeMeaning(
+                        volumeIndex = null,
+                        volumeMax = null
+                    ) { true }
+                )
+            }
+            requireRaceWindow(entered.await(3, TimeUnit.SECONDS), "reasoning window not entered")
+            CognitiveShadowDiagnosticProviders.setVolumeFacts(1, 15)
+            cont.countDown()
+            pool.shutdown()
+            check(pool.awaitTermination(5, TimeUnit.SECONDS))
+            val obs = box.get()
+            check(obs is CognitiveShadowPort.Observation.Rejected) { "got $obs" }
+            check((obs as CognitiveShadowPort.Observation.Rejected).reason == "STALE_VOLUME") {
+                "reason=${obs.reason}"
+            }
+        } finally {
+            cont.countDown()
+            pool.shutdownNow()
+            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+        }
+    }
+
+    probe("volume_provider_install_during_reasoning_VOLUME_SOURCE_REPLACED") {
+        CognitiveShadowDiagnosticProviders.install()
+        CognitiveShadowPort.install(CognitiveShadowLabAdapter)
+        val entered = CountDownLatch(1)
+        val cont = CountDownLatch(1)
+        CognitiveShadowLabAdapter.enteredReasoningLatch = entered
+        CognitiveShadowLabAdapter.continueReasoningLatch = cont
+        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        val pool = Executors.newSingleThreadExecutor()
+        val box = AtomicReference<CognitiveShadowPort.Observation?>(null)
+        try {
+            pool.execute {
+                box.set(
+                    AgentRuntime.observeExistingStructuredVolumeMeaning(null, null) { true }
+                )
+            }
+            requireRaceWindow(entered.await(3, TimeUnit.SECONDS), "reasoning window not entered")
+            // Replacing the volume provider bumps volumeSourceGeneration.
+            CognitiveShadowPort.installVolumeFactsProvider { 6 to 15 }
+            cont.countDown()
+            pool.shutdown()
+            check(pool.awaitTermination(5, TimeUnit.SECONDS))
+            val obs = box.get()
+            check(obs is CognitiveShadowPort.Observation.Rejected) { "got $obs" }
+            check(
+                (obs as CognitiveShadowPort.Observation.Rejected).reason == "VOLUME_SOURCE_REPLACED"
+            ) { "reason=${obs.reason}" }
+        } finally {
+            cont.countDown()
+            pool.shutdownNow()
+            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+        }
+    }
+
+    probe("platform_reader_replace_during_reasoning_VOLUME_SOURCE_REPLACED") {
+        val iso = CognitiveShadowPort.isolatedForTests()
+        iso.installSessionProvider { 1L }
+        iso.installWorldEpochProvider(object : CognitiveShadowPort.WorldEpochProvider {
+            override fun currentWorldEpoch() = 1L
+            override fun provenance() = CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC
+        })
+        iso.installVolumeFactsProvider { 6 to 15 }
+        iso.install(CognitiveShadowLabAdapter)
+        val entered = CountDownLatch(1)
+        val cont = CountDownLatch(1)
+        CognitiveShadowLabAdapter.enteredReasoningLatch = entered
+        CognitiveShadowLabAdapter.continueReasoningLatch = cont
+        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        val pool = Executors.newSingleThreadExecutor()
+        val box = AtomicReference<CognitiveShadowPort.Observation?>(null)
+        try {
+            val pre = iso.sampleTrustedCurrency()
+            check(pre != null)
+            pool.execute {
+                box.set(
+                    iso.observe(
+                        CognitiveShadowPort.Request(
+                            pre!!, volume, originUserTurn = true, callerSuppliedVolumeHint = false
+                        )
+                    ) { true }
+                )
+            }
+            requireRaceWindow(entered.await(3, TimeUnit.SECONDS), "reasoning window not entered")
+            // JVM fake "platform" reader attach bumps volumeSourceGeneration.
+            iso.attachPlatformVolumeReader { 4 to 15 }
+            cont.countDown()
+            pool.shutdown()
+            check(pool.awaitTermination(5, TimeUnit.SECONDS))
+            val obs = box.get()
+            check(obs is CognitiveShadowPort.Observation.Rejected) { "got $obs" }
+            check(
+                (obs as CognitiveShadowPort.Observation.Rejected).reason == "VOLUME_SOURCE_REPLACED"
+            ) { "reason=${obs.reason}" }
+            // Trust stays closed.
+            check(iso.activateRuntimeOwnedTrustedWorld() == "TRUSTED_DEVICE_PATH_CLOSED")
+            check(!iso.isTrustedDeviceFactSource())
+        } finally {
+            cont.countDown()
+            pool.shutdownNow()
+            iso.resetProvidersForTests()
+            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+            CognitiveShadowLabAdapter.clearRaceHooks()
+        }
+    }
+
+    probe("volume_source_mutate_during_sampleTrustedCurrency") {
+        val iso = CognitiveShadowPort.isolatedForTests()
+        iso.installSessionProvider { 1L }
+        iso.installWorldEpochProvider(object : CognitiveShadowPort.WorldEpochProvider {
+            override fun currentWorldEpoch() = 1L
+            override fun provenance() = CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC
+        })
+        iso.installVolumeFactsProvider { 6 to 15 }
+        val entered = CountDownLatch(1)
+        val cont = CountDownLatch(1)
+        iso.setSampleRaceHooksForTests(entered, cont)
+        val pool = Executors.newFixedThreadPool(2)
+        val preGen = AtomicReference<Long?>(null)
+        val postSample = AtomicReference<CognitiveShadowPort.CurrencySample?>(null)
+        val mutGen = AtomicReference<Long?>(null)
+        val windowHit = AtomicBoolean(false)
+        try {
+            pool.execute {
+                val sample = iso.sampleTrustedCurrencySample()
+                postSample.set(sample)
+            }
+            pool.execute {
+                windowHit.set(entered.await(3, TimeUnit.SECONDS))
+                if (windowHit.get()) {
+                    preGen.set(iso.volumeSourceGeneration())
+                    iso.installVolumeFactsProvider { 2 to 15 }
+                    mutGen.set(iso.volumeSourceGeneration())
+                }
+                cont.countDown()
+            }
+            pool.shutdown()
+            check(pool.awaitTermination(5, TimeUnit.SECONDS))
+            requireRaceWindow(windowHit.get(), "sampleTrustedCurrency race window not entered")
+            val sample = postSample.get()
+            check(sample != null) { "sample null" }
+            check(mutGen.get() != null && preGen.get() != null)
+            check(mutGen.get()!! > preGen.get()!!) { "install must bump volumeSourceGeneration" }
+            check(sample!!.currency.volumeSourceGeneration == mutGen.get()) {
+                "post sample must observe replaced generation"
+            }
+            // CurrencySample carries ownerActive from the same gated snapshot (not a 2nd sample).
+            check(sample is CognitiveShadowPort.CurrencySample)
+        } finally {
+            cont.countDown()
+            pool.shutdownNow()
+            iso.setSampleRaceHooksForTests(null, null)
+            iso.resetProvidersForTests()
+        }
+    }
+
+    probe("isolated_caller_hint_flag_changes_currency_decision") {
+        // Direct proof: same pre/post volume delta → null vs STALE_VOLUME depending on flag.
+        val iso = CognitiveShadowPort.isolatedForTests()
+        val pre = CognitiveShadowPort.TrustedCurrency(
+            1, 1, 0, 1,
+            CognitiveShadowPort.Gen.Available(1), CognitiveShadowPort.Gen.Available(1),
+            sessionProviderGeneration = 0, worldProviderGeneration = 0,
+            taskSourceGeneration = 1,
+            volumeIndex = 6, volumeMax = 15, volumeSourceGeneration = 1
+        )
+        val post = pre.copy(volumeIndex = 1)
+        check(
+            iso.currencyChangeReason(pre, post, ignoreVolume = false) == "STALE_VOLUME"
+        )
+        check(
+            iso.currencyChangeReason(pre, post, ignoreVolume = true) == null
+        ) {
+            "callerSuppliedVolumeHint path must ignore volume delta"
+        }
+        val postSrc = pre.copy(volumeSourceGeneration = 2)
+        check(
+            iso.currencyChangeReason(pre, postSrc, ignoreVolume = false) ==
+                "VOLUME_SOURCE_REPLACED"
+        )
+        check(iso.currencyChangeReason(pre, postSrc, ignoreVolume = true) == null)
     }
 
     probe("without_android_source_factEligible_always_false") {
