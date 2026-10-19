@@ -63,12 +63,14 @@ object TaskContinuityBridge {
         val currentCancellationEpoch: Long,
         val currentSessionGeneration: Long,
         val currentRequestGeneration: Long,
+        /** Caller-rechecked MeaningToken revision, separate from world epoch and generation. */
+        val currentMeaningRevision: Long,
         val result: ResultRef,
         val active: Boolean
     )
 
     enum class Rejection {
-        INACTIVE, CANCELLED, STALE_SESSION, STALE_REQUEST, EPOCH_MISMATCH,
+        INACTIVE, CANCELLED, STALE_SESSION, STALE_REQUEST, STALE_MEANING, EPOCH_MISMATCH,
         ID_ALIAS, CONTRADICTED_RESULT, FALSE_CONFIRMATION, CLOUD_ROUTE
     }
 
@@ -131,6 +133,11 @@ object TaskContinuityBridge {
         }
         if (input.currentRequestGeneration != shadow.requestGeneration) {
             return Verdict.Rejected(Rejection.STALE_REQUEST)
+        }
+        // A clarification can advance MeaningToken.revision without changing
+        // the task ID, request generation or cancellation epoch.
+        if (input.currentMeaningRevision != shadow.meaningRevision) {
+            return Verdict.Rejected(Rejection.STALE_MEANING)
         }
         val ledger = input.result.ledger
         if (ledger != null && ledger.id != cognitive.ledgerTaskId) {

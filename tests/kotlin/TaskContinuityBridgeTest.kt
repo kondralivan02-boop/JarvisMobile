@@ -33,9 +33,10 @@ fun main() {
         epoch: Long = 12,
         session: Long = 3,
         generation: Long = 4,
+        meaningRevision: Long = 1,
         result: Bridge.ResultRef = Bridge.ResultRef(null, null, false),
         active: Boolean = true
-    ) = Bridge.Input(who, cog, epoch, session, generation, result, active)
+    ) = Bridge.Input(who, cog, epoch, session, generation, meaningRevision, result, active)
     fun accepted(result: Bridge.Verdict): Bridge.Verdict.Continuity {
         verify(result is Bridge.Verdict.Continuity, "expected continuity, got $result")
         return result as Bridge.Verdict.Continuity
@@ -72,6 +73,16 @@ fun main() {
     verify(staleSession == Bridge.Verdict.Rejected(Bridge.Rejection.STALE_SESSION), "stale session is dropped")
     val staleRequest = Bridge.inspect(input(generation = 5))
     verify(staleRequest == Bridge.Verdict.Rejected(Bridge.Rejection.STALE_REQUEST), "stale shadow generation is dropped")
+    val staleMeaning = Bridge.inspect(input(meaningRevision = 2))
+    verify(staleMeaning == Bridge.Verdict.Rejected(Bridge.Rejection.STALE_MEANING),
+        "clarification must invalidate the old meaning token even for the same request")
+    val revisedMeaning = accepted(Bridge.inspect(input(
+        who = shadow.copy(meaningRevision = 2), meaningRevision = 2
+    )))
+    verify(revisedMeaning.shadow.meaningRevision == 2L, "current clarification revision is accepted")
+    val worldEpochAsRevision = Bridge.inspect(input(meaningRevision = cognitive.worldEpoch))
+    verify(worldEpochAsRevision == Bridge.Verdict.Rejected(Bridge.Rejection.STALE_MEANING),
+        "world epoch must not stand in for the meaning revision")
     val inactive = Bridge.inspect(input(active = false))
     verify(inactive == Bridge.Verdict.Rejected(Bridge.Rejection.INACTIVE), "inactive task passes nothing")
 

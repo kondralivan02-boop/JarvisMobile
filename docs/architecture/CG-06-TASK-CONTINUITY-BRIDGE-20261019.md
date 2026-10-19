@@ -32,3 +32,7 @@ bash scripts/test_cognitive_fake_world_jvm.sh
 bash scripts/test_cognitive_isolated_cycle_jvm.sh
 git diff --check
 ```
+
+## Meaning revision preflight (isolated continuation)
+
+`TaskContext.clarifyMeaning` increments `MeaningToken.revision` without changing the shadow task ID, cancellation epoch, or request generation. Previous `TaskContinuityBridge.inspect` accepted the old `ShadowRef.meaningRevision` after such a clarification. The Lab-only input now requires `currentMeaningRevision` sampled by the caller from the current meaning token, and rejects mismatches as `STALE_MEANING` before handing out continuity metadata. This is a caller-declared consistency guard, **not** authentication, Android permission, or a new owner of the task. No production caller exists. A future caller must re-read fresh `TaskContext.meaning` before constructing the input and must not substitute world epoch or session generation for the meaning revision.
