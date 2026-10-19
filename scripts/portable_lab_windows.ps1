@@ -73,6 +73,19 @@ if (-not (Test-Path (Join-Path $JavaHome 'bin\java.exe') -PathType Leaf)) {
 }
 $env:JAVA_HOME = [System.IO.Path]::GetFullPath($JavaHome)
 $env:PATH = (Join-Path $env:JAVA_HOME 'bin') + ';' + $env:PATH
+# Git Bash is required by validate_build_doctor.py for bash -n syntax checks.
+# The validator runs under Windows Python, so its subprocess needs bash on PATH.
+$gitBash = 'D:\Tools\Git\bin\bash.exe'
+if (-not (Test-Path $gitBash -PathType Leaf)) {
+    throw 'GIT_BASH_MISSING: expected D:\Tools\Git\bin\bash.exe; required by validate_build_doctor.py'
+}
+$env:PATH = (Split-Path -Parent $gitBash) + ';' + $env:PATH
+# Kotlin host tests use kotlinc when available. An installed compiler
+# outside PATH must not be incorrectly reported as absent.
+$kotlinBin = 'D:\Tools\Kotlin\kotlinc\bin'
+if (Test-Path (Join-Path $kotlinBin 'kotlinc.bat') -PathType Leaf) {
+    $env:PATH = $kotlinBin + ';' + $env:PATH
+}
 # java -version writes to stderr; Windows PowerShell 5.1 can treat
 # redirected native stderr as an error under ErrorActionPreference=Stop.
 $previousErrorAction = $ErrorActionPreference
