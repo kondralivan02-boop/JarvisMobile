@@ -39,6 +39,9 @@ kotlinc \
   "$bridge" \
   "$repo_root/tests/kotlin/TaskContinuityRealTaskContextTest.kt" \
   "$repo_root/tests/kotlin/StageCVerticalSignalFlowTest.kt" \
+  "$repo_root/app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/CognitiveVolumeMeaningPort.kt" \
+  "$repo_root/tests/kotlin/CognitiveVolumeMeaningPortTest.kt" \
   -include-runtime -d "$tmp/task-continuity-real-shadow.jar"
 java -cp "$tmp/task-continuity-real-shadow.jar" io.jarvis.mobile.agent.runtime.cognitive.TaskContinuityRealTaskContextTestKt
 java -cp "$tmp/task-continuity-real-shadow.jar" io.jarvis.mobile.agent.runtime.cognitive.StageCVerticalSignalFlowTestKt
+java -cp "$tmp/task-continuity-real-shadow.jar" io.jarvis.mobile.agent.runtime.cognitive.CognitiveVolumeMeaningPortTestKt
