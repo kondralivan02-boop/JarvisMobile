@@ -59,9 +59,23 @@ fun main() {
     val ref = open.evidenceTaskRef()
     verify(ref.cognitiveTaskId == 7000L && ref.ledgerTaskId == 901L && ref.cancellationEpoch == 12L,
         "evidence ref uses the ledger id")
-    verify(open.handoffTaskId == 7000L && open.handoffTaskId != open.shadow.taskId &&
-        open.handoffExpectedCancellationEpoch == 12L && open.handoffObservedCancellationEpoch == 12L,
-        "handoff uses the cognitive id and the shared cancellation epoch")
+    val currentHandoff = open.handoffIfCurrent(true, 12, 3, 4, 1)
+    verify(currentHandoff != null && currentHandoff.taskId == 7000L &&
+        currentHandoff.taskId != open.shadow.taskId &&
+        currentHandoff.expectedCancellationEpoch == 12L &&
+        currentHandoff.observedCancellationEpoch == 12L &&
+        !currentHandoff.authorityGranted && !currentHandoff.deviceEffectVerified,
+        "handoff retains identity and still grants no authority")
+    verify(open.handoffIfCurrent(true, 13, 3, 4, 1) == null,
+        "STOP after inspect revokes the pending handoff")
+    verify(open.handoffIfCurrent(true, 12, 4, 4, 1) == null,
+        "replaced session after inspect rejects handoff")
+    verify(open.handoffIfCurrent(true, 12, 3, 5, 1) == null,
+        "replaced request after inspect rejects handoff")
+    verify(open.handoffIfCurrent(true, 12, 3, 4, 2) == null,
+        "clarification after inspect rejects stale meaning")
+    verify(open.handoffIfCurrent(false, 12, 3, 4, 1) == null,
+        "inactive task after inspect rejects handoff")
     verify(Bridge.inspect(input()) == open, "inspect has no stored task")
 
     val cancelled = Bridge.inspect(input(epoch = 13))

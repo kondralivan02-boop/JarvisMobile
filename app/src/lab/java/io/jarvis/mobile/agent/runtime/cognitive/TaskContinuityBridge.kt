@@ -108,7 +108,38 @@ object TaskContinuityBridge {
             /** The step contract receives the cognitive id, never the shadow or ledger id. */
             val handoffTaskId: Long get() = cognitive.cognitiveTaskId
             val handoffExpectedCancellationEpoch: Long get() = cognitive.cancellationEpoch
-            val handoffObservedCancellationEpoch: Long get() = cognitive.cancellationEpoch
+
+            /**
+             * A Continuity is a frozen snapshot. A handoff must explicitly
+             * sample the current task state again, never reuse the captured
+             * cancellation epoch as if it were the observed live value.
+             * This is caller-supplied consistency, not authentication or a permit.
+             */
+            data class HandoffRef(
+                val taskId: Long,
+                val expectedCancellationEpoch: Long,
+                val observedCancellationEpoch: Long
+            ) {
+                val authorityGranted: Boolean get() = false
+                val deviceEffectVerified: Boolean get() = false
+            }
+
+            fun handoffIfCurrent(
+                active: Boolean,
+                currentCancellationEpoch: Long,
+                currentSessionGeneration: Long,
+                currentRequestGeneration: Long,
+                currentMeaningRevision: Long
+            ): HandoffRef? {
+                if (!active ||
+                    currentCancellationEpoch != cognitive.cancellationEpoch ||
+                    currentCancellationEpoch != shadow.cancellationEpoch ||
+                    currentSessionGeneration != cognitive.sessionGeneration ||
+                    currentRequestGeneration != shadow.requestGeneration ||
+                    currentMeaningRevision != shadow.meaningRevision) return null
+                return HandoffRef(cognitive.cognitiveTaskId,
+                    cognitive.cancellationEpoch, currentCancellationEpoch)
+            }
         }
     }
 
