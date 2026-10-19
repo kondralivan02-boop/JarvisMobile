@@ -25,5 +25,16 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+        <!-- Manually triggered, read-only E3.1b device sample. Separate from normal voice UI. -->
+        <activity
+            android:name=".lab.LabVolumeProbeActivity"
+            android:exported="true"
+            android:label="Jarvis Lab — громкость"
+            android:taskAffinity="io.jarvis.mobile.lab.volume">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
     </application>
 </manifest>
