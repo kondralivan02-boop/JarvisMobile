@@ -101,9 +101,12 @@ object IsolatedCognitiveCycle {
     }
 
     // A new task, session generation, or cancellation epoch may reuse an
-    // event ID. Each scope keeps the IDs it already accepted until process
-    // death. Switching scope must not drop that history: a return still
-    // rejects the same ID and still counts toward the 32-event budget.
+    // event ID. Replay protection is per EventScope and only while that
+    // scope remains in the LRU (MAX_SEEN_SCOPES). After eviction, the same
+    // eventId in that scope may be accepted again — do not claim
+    // process-lifetime rejection for every historical scope. Within the
+    // retained window, returning to a scope still rejects its seen IDs
+    // and still counts toward the 32-event budget.
     private data class EventScope(
         val cognitiveTaskId: Long,
         val sessionGeneration: Long,

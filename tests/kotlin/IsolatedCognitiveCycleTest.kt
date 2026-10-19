@@ -378,6 +378,43 @@ fun main() {
         verify(Cycle.stored().size == Cycle.MAX_STORED_RESULTS,
             "stored ${Cycle.stored().size}")
     }
+    // NEGATIVE / BOUNDARY: LRU eviction drops replay history for eldest scopes.
+    // This documents the real guarantee — do NOT auto-fix production to restore
+    // process-lifetime rejection; report separately if a stronger contract is needed.
+    probe("replay after MAX_SEEN_SCOPES eviction is NOT duplicate (LRU boundary)") {
+        val firstWho = identity.copy(cognitiveTaskId = 80_000L)
+        val first = Cycle.run(input(61, who = firstWho, kind = Attention.Kind.AMBIENT_SPEECH))
+        verify(first.stage == Cycle.Stage.IGNORED, "first scope accepted actual ${first.stage}")
+        verify(Cycle.seenScopeCount() == 1, "one scope after first")
+        // Fill enough distinct scopes to force eviction of the eldest (firstWho).
+        for (i in 1..Cycle.MAX_SEEN_SCOPES) {
+            val who = identity.copy(cognitiveTaskId = 80_000L + i)
+            val r = Cycle.run(input(61, who = who, kind = Attention.Kind.AMBIENT_SPEECH))
+            verify(r.stage == Cycle.Stage.IGNORED, "fill scope $i actual ${r.stage}")
+        }
+        verify(Cycle.seenScopeCount() == Cycle.MAX_SEEN_SCOPES,
+            "LRU capped at ${Cycle.MAX_SEEN_SCOPES} actual ${Cycle.seenScopeCount()}")
+        val replayAfterEviction = Cycle.run(
+            input(61, who = firstWho, kind = Attention.Kind.AMBIENT_SPEECH)
+        )
+        // Architectural boundary (not a silent bug to auto-fix): after eviction,
+        // the same eventId in the evicted scope is accepted again — NOT DUPLICATE.
+        verify(
+            replayAfterEviction.stage != Cycle.Stage.DUPLICATE,
+            "REPLAY_BOUNDARY: after LRU eviction expected non-DUPLICATE " +
+                "actual ${replayAfterEviction.stage} (MAX_SEEN_SCOPES=" +
+                "${Cycle.MAX_SEEN_SCOPES}; process-lifetime rejection is NOT guaranteed)"
+        )
+        verify(replayAfterEviction.stage == Cycle.Stage.IGNORED,
+            "evicted scope replay re-accepted as IGNORED actual ${replayAfterEviction.stage}")
+        println(
+            "REPLAY_BOUNDARY_DOC: IsolatedCognitiveCycle rejects duplicate eventIds " +
+                "only while the EventScope remains in the LRU " +
+                "(MAX_SEEN_SCOPES=${Cycle.MAX_SEEN_SCOPES}). After eviction, a replay " +
+                "of the same eventId in that scope is NOT guaranteed DUPLICATE until " +
+                "process death."
+        )
+    }
     probe("one task keeps its 32-event budget after leaving and returning") {
         repeat(Cycle.MAX_SEEN_EVENTS) { i ->
             val result = Cycle.run(input(3000L + i, kind = Attention.Kind.AMBIENT_SPEECH))
