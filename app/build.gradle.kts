@@ -9,11 +9,57 @@ val ownerDeviceSha256 = envOrProperty("JARVIS_OWNER_DEVICE_SHA256")
 val ownerAccountSha256 = envOrProperty("JARVIS_OWNER_ACCOUNT_SHA256")
 val labOwnerDeviceSha256 = envOrProperty("JARVIS_LAB_OWNER_DEVICE_SHA256")
 val labOwnerAccountSha256 = envOrProperty("JARVIS_LAB_OWNER_ACCOUNT_SHA256")
-val buildRef = envOrProperty("JARVIS_BUILD_REF").ifBlank { "unknown" }
 val labTaskFlowFlag = envOrProperty("JARVIS_LAB_TASK_FLOW_ENABLED")
 val labLocalBrainFlag = envOrProperty("JARVIS_LAB_LOCAL_BRAIN_SHADOW_ENABLED")
 val sha256Hex = Regex("^[0-9a-fA-F]{64}$")
 val gitSha = Regex("^[0-9a-fA-F]{40}$")
+val allowDirtyBuild = envOrProperty("JARVIS_ALLOW_DIRTY_BUILD") == "true"
+val requireBuildRefHead = envOrProperty("JARVIS_REQUIRE_BUILD_REF_HEAD") != "false"
+
+fun gitOutput(vararg args: String): String =
+    try {
+        val pb = ProcessBuilder(listOf("git") + args.toList())
+            .directory(rootProject.projectDir)
+            .redirectErrorStream(true)
+            .start()
+        val out = pb.inputStream.bufferedReader().readText().trim()
+        if (pb.waitFor() == 0) out else ""
+    } catch (_: Exception) {
+        ""
+    }
+
+val gitHead = gitOutput("rev-parse", "HEAD").lowercase()
+val gitDirty = gitOutput("status", "--porcelain").isNotEmpty()
+val explicitBuildRef = envOrProperty("JARVIS_BUILD_REF").lowercase()
+
+// Final APK builds must pass JARVIS_BUILD_REF=<git rev-parse HEAD> on a clean tree.
+// Dirty trees are refused unless JARVIS_ALLOW_DIRTY_BUILD=true (then ref is marked -dirty).
+val buildRef = when {
+    explicitBuildRef.isBlank() -> "unknown"
+    !gitSha.matches(explicitBuildRef.removeSuffix("-dirty")) && !gitSha.matches(explicitBuildRef) ->
+        error("JARVIS_BUILD_REF must be a 40-character git SHA when provided")
+    gitDirty && !allowDirtyBuild ->
+        error(
+            "DIRTY_TREE_BUILD_REFUSED: working tree is dirty; commit first or set " +
+                "JARVIS_ALLOW_DIRTY_BUILD=true (marks buildRef as <sha>-dirty)"
+        )
+    gitDirty && allowDirtyBuild -> {
+        val base = explicitBuildRef.removeSuffix("-dirty")
+        require(gitSha.matches(base)) { "bad dirty buildRef base" }
+        if (requireBuildRefHead && gitHead.isNotBlank() && base != gitHead) {
+            error("JARVIS_BUILD_REF=$base does not match HEAD=$gitHead")
+        }
+        "$base-dirty"
+    }
+    else -> {
+        require(gitSha.matches(explicitBuildRef)) { "JARVIS_BUILD_REF must be 40-char SHA" }
+        if (requireBuildRefHead && gitHead.isNotBlank() && explicitBuildRef != gitHead) {
+            error("JARVIS_BUILD_REF=$explicitBuildRef does not match HEAD=$gitHead")
+        }
+        explicitBuildRef
+    }
+}
+
 require(labLocalBrainFlag.isBlank() || labLocalBrainFlag == "true" || labLocalBrainFlag == "false") {
     "JARVIS_LAB_LOCAL_BRAIN_SHADOW_ENABLED must be true or false"
 }
@@ -28,9 +74,10 @@ require(
     "Owner binding must provide either no hashes (enrollment) or both 64-character SHA-256 hex hashes"
 }
 require(
-    buildRef == "unknown" || gitSha.matches(buildRef)
+    buildRef == "unknown" || gitSha.matches(buildRef) ||
+        (buildRef.endsWith("-dirty") && gitSha.matches(buildRef.removeSuffix("-dirty")))
 ) {
-    "JARVIS_BUILD_REF must be a 40-character git SHA when provided"
+    "JARVIS_BUILD_REF must be a 40-character git SHA (optional -dirty suffix)"
 }
 require(
     (labOwnerDeviceSha256.isBlank() && labOwnerAccountSha256.isBlank()) ||
@@ -109,7 +156,7 @@ android {
             initWith(getByName("debug"))
             applicationIdSuffix = ".diagnostics.lab"
             // Bump only diagnostics packaging identity (Lab defaultConfig stays 7).
-            versionNameSuffix = "-diagnostics-lab-memory-v3"
+            versionNameSuffix = "-diagnostics-lab-e1"
             matchingFallbacks += listOf("debug")
             ndk { abiFilters += "arm64-v8a" }
             buildConfigField("boolean", "TASK_FLOW_ENABLED", "false")
@@ -181,8 +228,8 @@ tasks.register("assertDiagnosticsLabApplicationId") {
         val vcOut = vcProc.inputStream.bufferedReader().readText().trim()
         require(vcProc.waitFor() == 0) { "apkanalyzer version-code failed: $vcOut" }
         val versionCode = vcOut.toIntOrNull() ?: error("bad versionCode: $vcOut")
-        require(versionCode >= 9) {
-            "DIAGNOSTICS_VERSION_CODE_GUARD: expected >=9 but got $versionCode"
+        require(versionCode >= 10) {
+            "DIAGNOSTICS_VERSION_CODE_GUARD: expected >=10 but got $versionCode"
         }
         logger.lifecycle("DIAGNOSTICS_APPLICATION_ID_GUARD_PASS id=$out versionCode=$versionCode")
     }
@@ -195,7 +242,7 @@ tasks.matching { it.name == "assembleDiagnosticsLab" }.configureEach {
 extensions.configure<com.android.build.api.variant.ApplicationAndroidComponentsExtension>("androidComponents") {
     onVariants(selector().withBuildType("diagnosticsLab")) { variant ->
         variant.outputs.forEach { output ->
-            output.versionCode.set(9)
+            output.versionCode.set(10)
         }
     }
 }
