@@ -10,5 +10,20 @@
             android:name=".notifications.JarvisNotificationListenerService"
             android:label="Jarvis Lab notifications"
             tools:replace="android:label" />
+        <!-- Lab-only cognitive diagnostic UI. Not in the stable source set. -->
+        <activity
+            android:name=".lab.LabCognitiveDiagnosticActivity"
+            android:exported="true"
+            android:label="Jarvis Lab Cognitive Diagnostics"
+            android:taskAffinity="io.jarvis.mobile.lab.diagnostics">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="io.jarvis.mobile.lab.COGNITIVE_DIAGNOSTICS" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
     </application>
 </manifest>

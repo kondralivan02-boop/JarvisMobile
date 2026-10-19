@@ -27,7 +27,8 @@ object MeaningGoalConnector {
         val proposal = GoalReasoningCore.propose(
             GoalReasoningCore.Goal(setOf(goal)),
             GoalReasoningCore.World(token.revision, listOf(GoalReasoningCore.Observation(
-                fact, nowMs, GoalReasoningCore.Source.CALLER_SUPPLIED))),
+                // Synthetic caller volume is not DEVICE_ADAPTER evidence (Stage C).
+                fact, nowMs, GoalReasoningCore.Source.MEMORY_OR_MODEL))),
             listOf(GoalReasoningCore.Capability("audio.media.set_volume", setOf(fact), setOf(goal), setOf(key))), nowMs)
         if (!AgentCommandCancellation.isActive(currentEpoch) || !TaskContext.isMeaningFresh(token, currentEpoch)) return null
         return Preview(token, target, proposal)
