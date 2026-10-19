@@ -5,6 +5,7 @@ import io.jarvis.mobile.agent.runtime.CompletionVerifier
 import io.jarvis.mobile.agent.runtime.TaskEvidenceLedger
 import io.jarvis.mobile.diagnostics.VoiceTaskTrace
 import java.util.ArrayDeque
+import java.util.LinkedHashMap
 
 /**
  * CG-06 isolated Lab cycle:
@@ -97,8 +98,10 @@ object IsolatedCognitiveCycle {
         val retries: Int get() = MAX_RETRIES
     }
 
-    // Event IDs may restart for a new task or cancellation epoch. Replay
-    // protection is scoped to one live task, not the coordinator's lifetime.
+    // A new task, session generation, or cancellation epoch may reuse an
+    // event ID. Each scope keeps the IDs it already accepted until process
+    // death. Switching scope must not drop that history: a return still
+    // rejects the same ID and still counts toward the 32-event budget.
     private data class EventScope(
         val cognitiveTaskId: Long,
         val sessionGeneration: Long,
@@ -107,32 +110,34 @@ object IsolatedCognitiveCycle {
 
     private var alive = true
     private var reasoningCount = 0
-    private var eventScope: EventScope? = null
-    private val seen = ArrayDeque<Long>()
+    private val seenByScope = LinkedHashMap<EventScope, ArrayDeque<Long>>()
     private val stored = ArrayDeque<Feedback>()
 
+    @Synchronized
     fun reasoningInvocations(): Int = reasoningCount
 
+    @Synchronized
     fun stored(): List<Feedback> = stored.toList()
 
     /** Process death. In-memory proposals and event ids are discarded. */
+    @Synchronized
     fun endProcess() {
         alive = false
         reasoningCount = 0
-        seen.clear()
-        eventScope = null
+        seenByScope.clear()
         stored.clear()
     }
 
     /** Fresh process. No previous permit, receipt, or event is restored. */
+    @Synchronized
     fun restart() {
         alive = true
         reasoningCount = 0
-        seen.clear()
-        eventScope = null
+        seenByScope.clear()
         stored.clear()
     }
 
+    @Synchronized
     fun run(input: Input): Feedback {
         if (!alive || CognitiveStepHandoff.LIVE_INTEGRATION_ENABLED) {
             return unpublished(input, Stage.INACTIVE, "PROCESS_INACTIVE")
@@ -159,10 +164,7 @@ object IsolatedCognitiveCycle {
             input.identity.sessionGeneration,
             input.identity.cancellationEpoch
         )
-        if (eventScope != scope) {
-            seen.clear()
-            eventScope = scope
-        }
+        val seen = seenByScope.getOrPut(scope) { ArrayDeque() }
         if (seen.contains(input.event.eventId)) {
             return unpublished(input, Stage.DUPLICATE, "DUPLICATE_EVENT")
         }

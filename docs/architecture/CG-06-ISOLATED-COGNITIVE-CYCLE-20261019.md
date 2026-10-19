@@ -2,7 +2,7 @@
 
 **Date:** 2026-10-19. **Scope:** experimental Lab JVM contract only. No APK, no Gradle assemble, no production caller.
 
-The master A–H plan was **NOT VERIFIED**. `docs/architecture/CG-05-EVIDENCE-FEEDBACK-REVIEW-20261019.md` mentions “approved master architecture A–H” and “Stage G”, but no document in this checkout defines stages A–H. ADR-002 §8 names CG-05 as opt-in Lab integration, which is a different use of the name than the CG-05 evidence-review note. This change does not invent that plan. It stays inside the written boundaries: isolated, OFF, no OwnerGate bypass, no ActionEngine path, no new Android action budget.
+The owner master architecture handoff defines stages A–H. This cycle stays at stage C: isolated typed attention, proposal, and evidence review. It does not connect to AgentRuntime, OwnerGate, ActionEngine, or the voice runtime, so it is not stage G. Model output, CELL memory, and reasoning results grant no authority. ADR-002 §8 names CG-05 as opt-in Lab integration, which is a different use of the name than the CG-05 evidence-review note. Budgets stay 4 steps, 0 re-executions, 32 events per scope, and 8 stored feedback records.
 
 ## Component map
 
@@ -30,11 +30,14 @@ O2, unchanged inside the review: the epoch recheck compares fields already store
 
 IDs stay separate: cognitive task id, ledger task id, session generation, cancellation epoch, world epoch. STOP records an advisory and does not claim an already-sent Android operation was cancelled.
 Event replay history is scoped by cognitive task ID, session generation and
-cancellation epoch. A different task may reuse an event ID, while the same
-live task rejects duplicates and keeps a hard budget of 32 accepted event IDs.
-Callbacks with stale generation or cancellation epoch are rejected before they
-can consume this budget. This is not a persistent cross-process replay store.
- `endProcess()` drops memory. `restart()` restores no permit.
+cancellation epoch. A different scope may reuse an event ID. Leaving a scope
+does not clear it: returning to that same task, generation, or epoch rejects
+an already accepted ID and does not reset its hard budget of 32 accepted event
+IDs. Callbacks with stale generation or cancellation epoch are rejected before
+they can consume this budget. Coordinator entry points serialize access to this
+in-memory state. This is not a persistent cross-process replay store.
+`endProcess()` drops memory. `restart()` restores no permit. The number of
+retained scopes lasts until that process boundary.
 
 ## Reproduce
 

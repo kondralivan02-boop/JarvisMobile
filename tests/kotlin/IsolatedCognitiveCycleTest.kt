@@ -76,10 +76,13 @@ fun main() {
         epoch: () -> Long = { 12 },
         generation: () -> Long = { 3 },
         worldEpoch: () -> Long = { 5 },
+        eventGeneration: Long = 3,
+        attentionGeneration: Long = 3,
         who: Cycle.Identity = identity
     ) = Cycle.Input(
-        event(id, kind, source, meaning), attention(budget), who, now, startedAtMs, goal, observed,
-        capabilities, bindings, snapshot, typedAction, typedResult, active, epoch, generation, worldEpoch
+        event(id, kind, source, meaning, eventGeneration), attention(budget, attentionGeneration), who,
+        now, startedAtMs, goal, observed, capabilities, bindings, snapshot, typedAction, typedResult,
+        active, epoch, generation, worldEpoch
     )
     fun closed(result: Cycle.Feedback) {
         verify(!result.authorityGranted && !result.deviceEffectVerified && !result.androidDispatched &&
@@ -281,6 +284,196 @@ fun main() {
         verify(stopped.stage == Cycle.Stage.STOP_ADVISORY && !stopped.reasoningInvoked && stopped.handoff == null,
             "STOP advisory does not cancel a sent operation")
     }
+
+    var probeFailures = 0
+    fun probe(name: String, block: () -> Unit) {
+        Cycle.restart()
+        try {
+            block()
+            scenarios++
+            println("PROBE_PASS $name")
+        } catch (error: Throwable) {
+            probeFailures++
+            println("PROBE_FAIL $name: ${error.message}")
+        }
+    }
+    val taskB = identity.copy(cognitiveTaskId = 7001)
+    val generation4 = identity.copy(sessionGeneration = 4)
+    val epoch13 = identity.copy(cancellationEpoch = 13)
+
+    probe("task A then task B then replay of task A is duplicate") {
+        val first = Cycle.run(input(50))
+        val other = Cycle.run(input(51, who = taskB))
+        val replay = Cycle.run(input(50))
+        closed(first); closed(other); closed(replay)
+        verify(first.stage == Cycle.Stage.FEEDBACK && other.stage == Cycle.Stage.FEEDBACK,
+            "both tasks reason once")
+        verify(replay.stage == Cycle.Stage.DUPLICATE,
+            "replay of task A expected DUPLICATE actual ${replay.stage}")
+        verify(Cycle.reasoningInvocations() == 2,
+            "replay must not reason again, invocations=${Cycle.reasoningInvocations()}")
+    }
+    probe("return to the previous session generation keeps its replay") {
+        val first = Cycle.run(input(52))
+        val other = Cycle.run(input(
+            53, who = generation4, generation = { 4 },
+            eventGeneration = 4, attentionGeneration = 4
+        ))
+        val replay = Cycle.run(input(52))
+        closed(first); closed(other); closed(replay)
+        verify(first.stage == Cycle.Stage.FEEDBACK && other.stage == Cycle.Stage.FEEDBACK,
+            "a new generation may reason")
+        verify(replay.stage == Cycle.Stage.DUPLICATE,
+            "generation switch-back expected DUPLICATE actual ${replay.stage}")
+        verify(Cycle.reasoningInvocations() == 2,
+            "generation replay invocations=${Cycle.reasoningInvocations()}")
+    }
+    probe("return to the previous cancellation epoch keeps its replay") {
+        val first = Cycle.run(input(54))
+        val other = Cycle.run(input(55, who = epoch13, epoch = { 13 }))
+        val replay = Cycle.run(input(54))
+        closed(first); closed(other); closed(replay)
+        verify(first.stage == Cycle.Stage.FEEDBACK && other.stage == Cycle.Stage.FEEDBACK,
+            "a new epoch may reason")
+        verify(replay.stage == Cycle.Stage.DUPLICATE,
+            "epoch switch-back expected DUPLICATE actual ${replay.stage}")
+        verify(Cycle.reasoningInvocations() == 2,
+            "epoch replay invocations=${Cycle.reasoningInvocations()}")
+    }
+    probe("same-scope STOP replay is duplicate") {
+        val stop = Cycle.run(input(56, kind = Attention.Kind.STOP, source = Attention.Source.USER_CONTROL))
+        val replay = Cycle.run(input(56, kind = Attention.Kind.STOP, source = Attention.Source.USER_CONTROL))
+        closed(stop); closed(replay)
+        verify(stop.stage == Cycle.Stage.STOP_ADVISORY && replay.stage == Cycle.Stage.DUPLICATE,
+            "same-scope STOP replay expected DUPLICATE actual ${replay.stage}")
+    }
+    probe("STOP replay after another task is duplicate") {
+        val stop = Cycle.run(input(57, kind = Attention.Kind.STOP, source = Attention.Source.USER_CONTROL))
+        val other = Cycle.run(input(58, who = taskB, kind = Attention.Kind.AMBIENT_SPEECH))
+        val replay = Cycle.run(input(57, kind = Attention.Kind.STOP, source = Attention.Source.USER_CONTROL))
+        closed(stop); closed(other); closed(replay)
+        verify(stop.stage == Cycle.Stage.STOP_ADVISORY && other.stage == Cycle.Stage.IGNORED,
+            "STOP then other task")
+        verify(replay.stage == Cycle.Stage.DUPLICATE,
+            "STOP switch-back expected DUPLICATE actual ${replay.stage}")
+    }
+    probe("process restart discards replay history") {
+        val before = Cycle.run(input(59))
+        Cycle.run(input(60, who = taskB))
+        verify(before.stage == Cycle.Stage.FEEDBACK, "restart setup")
+        Cycle.endProcess()
+        val dead = Cycle.run(input(59))
+        verify(dead.stage == Cycle.Stage.INACTIVE && Cycle.stored().isEmpty(), "dead process")
+        Cycle.restart()
+        val after = Cycle.run(input(59))
+        closed(after)
+        verify(after.stage == Cycle.Stage.FEEDBACK && Cycle.reasoningInvocations() == 1,
+            "fresh process may accept the event again, stage=${after.stage} invocations=${Cycle.reasoningInvocations()}")
+    }
+    probe("stored feedback stays capped across task switches") {
+        repeat(20) { i ->
+            val who = if (i % 2 == 0) identity else taskB
+            Cycle.run(input(5000L + i, who = who))
+        }
+        verify(Cycle.stored().size == Cycle.MAX_STORED_RESULTS,
+            "stored ${Cycle.stored().size}")
+    }
+    probe("one task keeps its 32-event budget after leaving and returning") {
+        repeat(Cycle.MAX_SEEN_EVENTS) { i ->
+            val result = Cycle.run(input(3000L + i, kind = Attention.Kind.AMBIENT_SPEECH))
+            verify(result.stage == Cycle.Stage.IGNORED, "fill $i actual ${result.stage}")
+        }
+        val away = Cycle.run(input(4000, who = taskB, kind = Attention.Kind.AMBIENT_SPEECH))
+        verify(away.stage == Cycle.Stage.IGNORED, "other task actual ${away.stage}")
+        val overflow = Cycle.run(input(3999, kind = Attention.Kind.AMBIENT_SPEECH))
+        verify(overflow.stage == Cycle.Stage.BUDGET,
+            "33rd event of task A expected BUDGET actual ${overflow.stage}")
+        verify(Cycle.stored().size <= Cycle.MAX_STORED_RESULTS, "stored ${Cycle.stored().size}")
+    }
+    probe("concurrent same event is accepted once") {
+        val threads = 8
+        repeat(80) { round ->
+            Cycle.restart()
+            val barrier = java.util.concurrent.CyclicBarrier(threads)
+            val stages = arrayOfNulls<Cycle.Stage>(threads)
+            val errors = java.util.Collections.synchronizedList(mutableListOf<String>())
+            val workers = List(threads) { index ->
+                Thread {
+                    try {
+                        barrier.await()
+                        stages[index] = Cycle.run(input(70, kind = Attention.Kind.AMBIENT_SPEECH)).stage
+                    } catch (error: Throwable) {
+                        errors.add(error.javaClass.simpleName + ":" + error.message)
+                    }
+                }
+            }
+            workers.forEach { it.start() }
+            workers.forEach { it.join() }
+            verify(errors.isEmpty(), "round $round threw $errors")
+            val accepted = stages.count { it != null && it != Cycle.Stage.DUPLICATE }
+            verify(accepted == 1, "round $round accepted=$accepted stages=${stages.toList()}")
+        }
+    }
+    probe("concurrent distinct events stay recorded") {
+        val threads = 8
+        repeat(40) { round ->
+            Cycle.restart()
+            val barrier = java.util.concurrent.CyclicBarrier(threads)
+            val errors = java.util.Collections.synchronizedList(mutableListOf<String>())
+            val workers = List(threads) { index ->
+                Thread {
+                    try {
+                        barrier.await()
+                        Cycle.run(input(8000L + index, kind = Attention.Kind.AMBIENT_SPEECH))
+                    } catch (error: Throwable) {
+                        errors.add(error.javaClass.simpleName + ":" + error.message)
+                    }
+                }
+            }
+            workers.forEach { it.start() }
+            workers.forEach { it.join() }
+            verify(errors.isEmpty(), "round $round threw $errors")
+            repeat(threads) { index ->
+                val replay = Cycle.run(input(8000L + index, kind = Attention.Kind.AMBIENT_SPEECH))
+                verify(replay.stage == Cycle.Stage.DUPLICATE,
+                    "round $round id $index replay ${replay.stage}")
+            }
+        }
+    }
+    probe("concurrent readers of coordinator state do not crash") {
+        repeat(40) { round ->
+            Cycle.restart()
+            val barrier = java.util.concurrent.CyclicBarrier(4)
+            val errors = java.util.Collections.synchronizedList(mutableListOf<String>())
+            val writer = Thread {
+                try {
+                    barrier.await()
+                    repeat(30) { i -> Cycle.run(input(9000L + i, kind = Attention.Kind.AMBIENT_SPEECH)) }
+                } catch (error: Throwable) {
+                    errors.add("writer:" + error.javaClass.simpleName + ":" + error.message)
+                }
+            }
+            val readers = List(3) {
+                Thread {
+                    try {
+                        barrier.await()
+                        repeat(30) {
+                            Cycle.stored()
+                            Cycle.reasoningInvocations()
+                        }
+                    } catch (error: Throwable) {
+                        errors.add("reader:" + error.javaClass.simpleName + ":" + error.message)
+                    }
+                }
+            }
+            readers.forEach { it.start() }
+            writer.start()
+            writer.join()
+            readers.forEach { it.join() }
+            verify(errors.isEmpty(), "round $round threw $errors")
+        }
+    }
+    verify(probeFailures == 0, "regression probes failed=$probeFailures")
 
     Cycle.restart()
     val first = Cycle.run(input(30))
