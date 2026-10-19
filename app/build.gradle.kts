@@ -136,22 +136,24 @@ val prepareHearingModels by tasks.registering(Exec::class) {
 }
 android.sourceSets.getByName("lab").assets.srcDir(rootProject.file(".local/hearing/assets"))
 
-// Reuse Lab cognitive Kotlin sources without pulling hearing/CELL/LocalBrain
-// (those need Lab-only native/assets deps). Manifest/res stay diagnostics-only.
-android.sourceSets.getByName("diagnosticsLab").apply {
-    java.srcDir("src/lab/java")
-    java.exclude("**/hearing/**")
-    java.exclude("**/localbrain/**")
-    java.exclude("**/cell/**")
-}
+// Lab Kotlin is reused via symlinks under src/diagnosticsLab/java/io/jarvis/...
+// (not copied). Manifest/res stay diagnostics-only and strip services/permissions.
+// Hearing/CELL deps mirror Lab so those shared sources compile; the diagnostic
+// launcher never starts those services.
 
 val diagnosticsLabApplicationId = "io.jarvis.mobile.diagnostics.lab"
 
 dependencies {
     add("labImplementation", project(":cell-contract"))
     add("labImplementation", files(rootProject.file(".local/hearing/sherpa.aar")).builtBy(prepareHearingModels))
+    add("diagnosticsLabImplementation", project(":cell-contract"))
+    add(
+        "diagnosticsLabImplementation",
+        files(rootProject.file(".local/hearing/sherpa.aar")).builtBy(prepareHearingModels)
+    )
 }
 tasks.matching { it.name == "preLabBuild" }.configureEach { dependsOn(prepareHearingModels) }
+tasks.matching { it.name == "preDiagnosticsLabBuild" }.configureEach { dependsOn(prepareHearingModels) }
 
 // Fail closed: diagnostic assemble must never ship as io.jarvis.mobile.lab.
 tasks.register("assertDiagnosticsLabApplicationId") {
