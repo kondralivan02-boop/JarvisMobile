@@ -211,6 +211,9 @@ $pyVersion = $Matches[1]
 if ([version]$pyVersion -lt [version]'3.11') {
     throw "PYTHON_3_11_REQUIRED: $pyVersion"
 }
+# Pass the interpreter already verified here to Gradle's hearing-model Exec
+# task. Windows python3 can otherwise resolve to a Microsoft Store alias.
+$env:JARVIS_BUILD_PYTHON = [System.IO.Path]::GetFullPath($python)
 $gradlew = Join-Path $repo 'gradlew.bat'
 if (-not (Test-Path $gradlew -PathType Leaf)) { throw 'GRADLE_WRAPPER_MISSING' }
 
