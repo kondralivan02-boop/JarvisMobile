@@ -104,7 +104,10 @@ object LabCognitiveStressRunner {
     private val stopRequested = AtomicBoolean(false)
     private val lastReport = AtomicReference<Report?>(null)
 
-    fun isRunning(): Boolean = running.get()
+    /** Own flag only — used by MemoryV3 mutual exclusion without recursion. */
+    fun isRunningExclusive(): Boolean = running.get()
+
+    fun isRunning(): Boolean = running.get() || LabCognitiveMemoryV3Runner.isRunningExclusive()
     fun lastReport(): Report? = lastReport.get()
     fun requestStop() {
         stopRequested.set(true)
@@ -123,6 +126,7 @@ object LabCognitiveStressRunner {
         memory: MemorySampler = defaultHeapSampler(),
         listener: ProgressListener? = null
     ): Report? {
+        if (LabCognitiveMemoryV3Runner.isRunningExclusive()) return null
         if (!running.compareAndSet(false, true)) return null
         stopRequested.set(false)
         return try {

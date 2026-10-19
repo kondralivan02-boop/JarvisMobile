@@ -22,6 +22,7 @@ kotlinc \
   "$repo_root/app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/TaskOwnedReasoningGate.kt" \
   "$repo_root/app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/LabCognitiveDiagnostics.kt" \
   "$repo_root/app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/LabCognitiveStressRunner.kt" \
+  "$repo_root/app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/LabCognitiveMemoryV3Runner.kt" \
   "$repo_root/app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/LabCognitiveReportBuilder.kt" \
   "$repo_root/tests/kotlin/LabCognitiveStressRunnerTest.kt" \
   -include-runtime -d "$tmp/lab-cognitive-stress.jar"
