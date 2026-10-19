@@ -40,8 +40,42 @@ The host suite compiles both files with test-only Android fixtures. Negative com
 - `:app:compileLabKotlin` attempted through the repository Gradle wrapper with JDK 17.0.20.1. BLOCKED before source compilation: `com.android.application` 9.4.1 could not be resolved from Google, Maven Central or Gradle Plugin Portal. An initial wrapper launch used PATH Java 8; explicit JDK 17 removed that launcher blocker.
 - Android SDK/platform tools were not found in the checked locations. No APK/AAB produced; no device test. GitHub Actions not invoked. Android compilation remains required in a prepared environment with the configured AGP and SDK.
 
-## What next (do not start)
+## Independent Android compile gate — 2026-10-19 (Codex report)
 
-1. Owner decision to reopen trusted path.
-2. Э3.2 / live execution — only on owner request.
-3. DEVICE VERIFIED / APK — only on owner request.
+- Source commit **`a3d5382b0fa04f9747f22d40bc3709910db620e5`** was checked in an isolated snapshot; working checkout and other branches were not switched.
+- Reported command: `./gradlew :app:compileLabKotlin --console=plain --no-daemon`.
+- **PASS reported by Codex**: exit code 0, `BUILD SUCCESSFUL in 39s`, 16 tasks; `AndroidVolumeSampler.class` in Lab output verified with `javap`.
+- Owner environment variables were excluded; no source edits, APK, commit or Actions in this compile run.
+- The earlier plugin-resolution BLOCKED entry above describes a *different environment/attempt*, not the final compile status.
+- Evidence location from the Codex session: `/tmp/jarvis-sampler-a3d5382-compile.log` (environment-local, not a repository artifact). This handoff records the operator-provided result; it does not independently rerun Gradle.
+
+## Next milestone: Jarvis Lab APK + Samsung device gate (owner requested 2026-10-19)
+
+**Goal:** produce a real, independently installable **Jarvis Lab** integration APK (`io.jarvis.mobile.lab`) and test actual Android volume sampling and voice input/output on Samsung Galaxy A52 / Android 14. This is NOT permission to activate E3.2, CELL memory, or trusted actions.
+
+**Confirmed in source:** `app/build.gradle.kts` defines a separate `lab` variant and `scripts/build_lab.sh` runs validators/JVM suites, `:app:assembleLab`, APK signature and package-ID verification. Lab has `prepareHearingModels`, a Lab-only speech AAR and assets directory; therefore **voice model weights are not optional if the selected local speech path depends on them**. This has not been verified as a complete runtime voice pipeline for this SHA. A Kotlin compile PASS does not prove that an APK was assembled or speech worked.
+
+**Required execution sequence for next engineer:**
+
+1. Read `AGENTS.md`, `DEVELOPMENT_RULES.md`, `PROJECT_STATE.json`, `CODEX_HANDOFF.md`, this handoff, and the latest commit. Verify current branch, HEAD, `git status`, existing worktrees, and other agents' changes. Never overwrite others' work. Work in a clean isolated snapshot/worktree of the chosen SHA.
+2. Inspect actual Lab manifest, launcher, `AndroidVolumeSampler` call sites, voice service/recognizer/TTS wiring, and `scripts/prepare_hearing_models.py`. **Do not assume** the sampler is bound at runtime or that voice works just because the source set compiled. Identify the minimal safe integration changes, if any, and test them before making claims. Keep experimental functions isolated and OFF by default.
+3. Prepare Android SDK/JDK in an already available build environment; do not start Work or new agent chats without the owner's **explicit permission**. Never run GitHub Actions. Never disclose owner hashes, signing secrets, or credentials. For enrollment-only testing leave Lab owner hashes unset; do not attempt an owner-bound APK without explicit authorization and both hashes present.
+4. Run applicable validators and JVM regression suites, `git diff --check`, then `bash scripts/build_lab.sh` in a clean checkout (or the equivalent validated `:app:assembleLab` plus package/signature checks). Record exact SHA, command, exit code, artifact path, APK SHA-256, package ID and signer only if **actually produced**. Preserve the existing Lab signing identity on upgrades; use `JARVIS_LAB_PREVIOUS_APK` / `scripts/verify_lab_update.sh` where applicable. Do not overwrite the stable Jarvis installation.
+5. Only after a real APK exists, install on Samsung Galaxy A52 with owner cooperation. Confirm microphone permission, start/stop, Russian speech recognition, TTS playback, no TTS self-listening, `ERROR_NO_MATCH`/cancel/retry handling, repeated start/stop and resource usage. Check sampler bind/unbind, actual `AudioManager` volume/current max, source provenance, unavailable/invalid reads, and lifecycle across background/foreground or process restart. Capture logcat/self-test evidence and distinguish observed results from dispatched events.
+6. Before any Accessibility-dependent runtime check, explicitly ask owner to enable/re-enable `JarvisAccessibilityService` after install/update and confirm Self-Test state. Do not treat `NOT_CONFIGURED` as a runtime PASS.
+7. Keep `factEligible=false`, `androidDispatchCount=0` for the cognitive shadow, trusted path HOLD, E3.2 HOLD, and CELL OFF. Do not alter `main`, PR #32, OwnerGate, ActionEngine or owner-bound configuration as part of this gate. Do not conflate host JVM, Android compilation, APK assembly and device verification.
+
+**Current status:** G2-FIX2 committed; host checks PASS **per Astra report**; Lab Kotlin compilation PASS **per Codex report**; APK **NOT BUILT for this SHA**; Samsung device test **NOT RUN**; full voice integration **NOT VERIFIED**.
+
+## Owner workflow instruction for all next agents
+
+- The owner's `понял`, `окей`, `го`, or equivalent acknowledgment means **continue the agreed task**, not stop at a ceremonial status summary. Continue until a verified result or a concrete blocker, without asking for redundant authorization for routine in-chat work.
+- Do not autonomously open Work, Codex, other agent sessions, or spawn subagents. The owner has explicitly objected to additional chats and their cost/performance impact. Use the existing chat/tools first; if external execution is necessary, state the exact blocker and wait for explicit permission.
+- Keep responses short and evidence-based; the owner's weekly model budget was **19% remaining on 2026-10-19**, reset expected **2026-10-24**. Avoid unnecessary audits, repeated reports, or duplicated runs.
+- For code changes, distinguish **committed**, **actually tested**, **actually built**, and **unverified**. No assumed build, device access, or memory-based authority.
+
+## What next (execution authorized only within the above safety gates)
+
+1. Verify Lab voice and sampler integration from source; identify missing wiring without inventing features.
+2. Produce and verify a safe Lab APK in an available environment, with explicit owner permission before any new agent session.
+3. Run Samsung device gate with the owner. Trusted path / E3.2 remain HOLD unless separately authorized.
