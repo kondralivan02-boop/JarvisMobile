@@ -4,14 +4,14 @@ import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Neutral read-only Cognitive Core ↔ AgentRuntime boundary (Э2.3).
+ * Neutral read-only Cognitive Core ↔ AgentRuntime boundary (Э2.4).
  *
  * Lives in src/main so AgentRuntime can call it without depending on src/lab.
  * [Observation.VerifiedSeen] is created **only** inside this port after it
- * re-samples registered providers + [TaskStateSource]. Callers cannot supply
- * a post-reasoning currency supplier. Public world-provider install is always
- * diagnostic (never factEligible); trusted device registration requires a
- * [DeviceTrustToken] that is not mintable in this stage.
+ * re-samples the runtime-bound [TaskStateSource] + session/world providers.
+ * Public [installTaskStateSource] always rejects; binding requires a one-shot
+ * [TaskStateBindToken]. Provider / task-source install generations are pinned
+ * in pre-currency so mid-flight replacement is detectable.
  */
 object CognitiveShadowPort {
     data class VolumeHint(
@@ -34,8 +34,7 @@ object CognitiveShadowPort {
 
     /**
      * Currency sampled by the port from registered sources.
-     * [sessionProviderGeneration] / [worldProviderGeneration] pin provider
-     * identity across reasoning so mid-flight replacement is detectable.
+     * Provider and task-source install generations pin identity across reasoning.
      */
     data class TrustedCurrency(
         val taskId: Long,
@@ -45,12 +44,14 @@ object CognitiveShadowPort {
         val sessionGeneration: Gen,
         val worldEpoch: Gen,
         val sessionProviderGeneration: Long,
-        val worldProviderGeneration: Long
+        val worldProviderGeneration: Long,
+        val taskSourceGeneration: Long
     ) {
         init {
             require(taskId > 0L && requestGeneration > 0L && meaningRevision > 0L)
             require(cancellationEpoch >= 0L)
             require(sessionProviderGeneration >= 0L && worldProviderGeneration >= 0L)
+            require(taskSourceGeneration >= 0L)
         }
 
         fun sessionOrNull(): Long? =
@@ -108,7 +109,7 @@ object CognitiveShadowPort {
         /**
          * Port-sealed: [seal] must be [CognitiveShadowPort]'s private SEAL.
          * Forged construction with any other seal fails in init.
-         * [factEligible] stays false for all diagnostic installs in Э2.3.
+         * [factEligible] stays false for all diagnostic installs in Э2.4.
          */
         class VerifiedSeen(
             val proposal: TypedShadowProposal,
@@ -141,6 +142,8 @@ object CognitiveShadowPort {
     }
 
     private val SEAL = Any()
+    private val TASK_BIND_SEAL = Any()
+    private val taskSourceLock = Any()
 
     fun interface Adapter {
         fun observe(request: Request, stillActive: () -> Boolean): Observation
@@ -162,8 +165,8 @@ object CognitiveShadowPort {
     }
 
     /**
-     * Narrow read-only task currency source registered by AgentRuntime.
-     * Callers of [observe] cannot pass a substitute snapshot at verify time.
+     * Narrow read-only task currency source. Bound once by AgentRuntime via
+     * [TaskStateBindToken]; must not capture per-call shouldContinue closures.
      */
     fun interface TaskStateSource {
         data class Snapshot(
@@ -183,7 +186,17 @@ object CognitiveShadowPort {
     }
 
     /**
-     * Sealed trust capability — no public mint in Э2.3. Reserved so a future
+     * One-shot bind capability. Constructible only with port [TASK_BIND_SEAL]
+     * via [issueTaskStateBindTokenOnce]. Public [installTaskStateSource] cannot mint.
+     */
+    class TaskStateBindToken(seal: Any) {
+        init {
+            require(seal === TASK_BIND_SEAL) { "TASK_SOURCE_BIND_TOKEN_FORGERY" }
+        }
+    }
+
+    /**
+     * Sealed trust capability — no public mint in Э2.4. Reserved so a future
      * trusted device binder can call [installTrustedDeviceWorldEpochProvider].
      */
     class DeviceTrustToken private constructor() {
@@ -207,9 +220,11 @@ object CognitiveShadowPort {
     @Volatile private var volumeFactsProvider: VolumeFactsProvider? = null
     @Volatile private var taskStateSource: TaskStateSource? = null
     @Volatile private var trustedDeviceWorld: WorldEpochProvider? = null
+    @Volatile private var issuedTaskBindToken: TaskStateBindToken? = null
 
     private val sessionInstallGeneration = AtomicLong(0L)
     private val worldInstallGeneration = AtomicLong(0L)
+    private val taskSourceInstallGeneration = AtomicLong(0L)
     private val last = AtomicReference<Observation?>(null)
     private val observeCount = AtomicLong(0L)
     private val rejectCount = AtomicLong(0L)
@@ -224,8 +239,51 @@ object CognitiveShadowPort {
         last.set(null)
     }
 
-    fun installTaskStateSource(source: TaskStateSource?) {
-        taskStateSource = source
+    /**
+     * Public install is forbidden (Э2.4). Always returns false and never binds.
+     * Runtime must use [issueTaskStateBindTokenOnce] + [bindTaskStateSource].
+     */
+    @Suppress("UNUSED_PARAMETER")
+    fun installTaskStateSource(source: TaskStateSource?): Boolean = false
+
+    /**
+     * Mints the sole bind token. Second call returns null until
+     * [resetProvidersForTests] clears issuance (test harness only).
+     */
+    fun issueTaskStateBindTokenOnce(): TaskStateBindToken? {
+        synchronized(taskSourceLock) {
+            if (issuedTaskBindToken != null) return null
+            val token = TaskStateBindToken(TASK_BIND_SEAL)
+            issuedTaskBindToken = token
+            return token
+        }
+    }
+
+    /**
+     * Binds [source] only when [token] is the issued runtime token.
+     * Re-bind with the same token bumps [taskSourceGeneration] (detectable mid-flight).
+     */
+    fun bindTaskStateSource(token: TaskStateBindToken, source: TaskStateSource) {
+        synchronized(taskSourceLock) {
+            require(token === issuedTaskBindToken) { "TASK_SOURCE_BIND_TOKEN_INVALID" }
+            taskStateSource = source
+            taskSourceInstallGeneration.incrementAndGet()
+        }
+    }
+
+    fun hasTaskStateSource(): Boolean = taskStateSource != null
+
+    fun taskSourceGeneration(): Long = taskSourceInstallGeneration.get()
+
+    /**
+     * Test-only replacement that bumps generation so mid-reasoning swap yields
+     * [TASK_SOURCE_REPLACED]. Production code must not use this.
+     */
+    fun replaceTaskStateSourceForTests(source: TaskStateSource?) {
+        synchronized(taskSourceLock) {
+            taskStateSource = source
+            taskSourceInstallGeneration.incrementAndGet()
+        }
     }
 
     fun installSessionProvider(provider: SessionGenerationProvider?) {
@@ -246,14 +304,13 @@ object CognitiveShadowPort {
 
     /**
      * Reserved trusted-device path. Requires [DeviceTrustToken] (unmintable here).
-     * Not used in Э2.3 — present so trust cannot be claimed via the public install.
+     * Not used in Э2.4 — present so trust cannot be claimed via the public install.
      */
     @Suppress("UNUSED_PARAMETER")
     fun installTrustedDeviceWorldEpochProvider(
         token: DeviceTrustToken,
         provider: WorldEpochProvider
     ) {
-        // Unreachable without a token; keep signature for future sealed registration.
         worldProvider = provider
         trustedDeviceWorld = provider
         worldInstallGeneration.incrementAndGet()
@@ -303,13 +360,15 @@ object CognitiveShadowPort {
             sessionGeneration = sampleSessionGeneration(),
             worldEpoch = sampleWorldEpoch(),
             sessionProviderGeneration = sessionInstallGeneration.get(),
-            worldProviderGeneration = worldInstallGeneration.get()
+            worldProviderGeneration = worldInstallGeneration.get(),
+            taskSourceGeneration = taskSourceInstallGeneration.get()
         )
     }
 
     fun lastObservation(): Observation? = last.get()
 
     fun currencyChangeReason(pre: TrustedCurrency, post: TrustedCurrency): String? {
+        if (pre.taskSourceGeneration != post.taskSourceGeneration) return "TASK_SOURCE_REPLACED"
         if (pre.worldProviderGeneration != post.worldProviderGeneration) return "PROVIDER_REPLACED"
         if (pre.sessionProviderGeneration != post.sessionProviderGeneration) {
             return "SESSION_PROVIDER_REPLACED"
@@ -341,7 +400,8 @@ object CognitiveShadowPort {
 
     /**
      * Runs the adapter then **port-owned** verification. The only path that can
-     * produce [Observation.VerifiedSeen].
+     * produce [Observation.VerifiedSeen]. Per-call [stillActive] is independent of
+     * the bound [TaskStateSource] (which must not capture call closures).
      */
     fun observe(request: Request, stillActive: () -> Boolean): Observation {
         val current = adapter ?: return Observation.Disabled.also { last.set(it) }
@@ -385,6 +445,7 @@ object CognitiveShadowPort {
         preCurrency.requireComplete()?.let { return reject("UNTRUSTED_$it") }
         val taskSnap = taskStateSource?.sample()
             ?: return reject("UNAVAILABLE_TASK_STATE")
+        // Per-call liveness is stillActive — not a closure stored in TaskStateSource.
         if (!taskSnap.ownerActive || !stillActive()) {
             return reject("UNTRUSTED_OWNER_INACTIVE")
         }
@@ -396,7 +457,8 @@ object CognitiveShadowPort {
             sessionGeneration = sampleSessionGeneration(),
             worldEpoch = sampleWorldEpoch(),
             sessionProviderGeneration = sessionInstallGeneration.get(),
-            worldProviderGeneration = worldInstallGeneration.get()
+            worldProviderGeneration = worldInstallGeneration.get(),
+            taskSourceGeneration = taskSourceInstallGeneration.get()
         )
         currencyChangeReason(preCurrency, post)?.let { return reject(it) }
         if (observation.claimedCurrency != post) {
@@ -444,12 +506,16 @@ object CognitiveShadowPort {
     }
 
     fun resetProvidersForTests() {
-        sessionProvider = null
-        worldProvider = null
-        volumeFactsProvider = null
-        taskStateSource = null
-        trustedDeviceWorld = null
-        sessionInstallGeneration.incrementAndGet()
-        worldInstallGeneration.incrementAndGet()
+        synchronized(taskSourceLock) {
+            sessionProvider = null
+            worldProvider = null
+            volumeFactsProvider = null
+            taskStateSource = null
+            trustedDeviceWorld = null
+            issuedTaskBindToken = null
+            sessionInstallGeneration.incrementAndGet()
+            worldInstallGeneration.incrementAndGet()
+            taskSourceInstallGeneration.incrementAndGet()
+        }
     }
 }

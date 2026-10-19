@@ -20,6 +20,40 @@ object AgentRuntime {
     )
 
     private val state = AtomicReference(AgentState())
+    private val taskStateBindLock = Any()
+
+    /**
+     * One runtime-bound source: reads only [TaskContext] + [AgentCommandCancellation].
+     * Must never capture per-call shouldContinue / request closures (Э2.4 C1/C2).
+     */
+    private object RuntimeBoundTaskStateSource : CognitiveShadowPort.TaskStateSource {
+        override fun sample(): CognitiveShadowPort.TaskStateSource.Snapshot? {
+            val liveTask = TaskContext.current() ?: return null
+            val liveEpoch = liveTask.cancellationEpoch
+            val ownerOk =
+                io.jarvis.mobile.agent.AgentCommandCancellation.isActive(liveEpoch) &&
+                    TaskContext.isFresh(liveTask)
+            val liveSnap = TaskContext.currentMeaningIfFresh(liveEpoch) ?: return null
+            return CognitiveShadowPort.TaskStateSource.Snapshot(
+                taskId = liveTask.taskId,
+                requestGeneration = liveTask.requestGeneration,
+                cancellationEpoch = liveEpoch,
+                meaningRevision = liveSnap.token.revision,
+                ownerActive = ownerOk
+            )
+        }
+    }
+
+    /** One-shot token bind; re-issues after [CognitiveShadowPort.resetProvidersForTests]. */
+    private fun ensureRuntimeTaskStateSourceBound() {
+        if (CognitiveShadowPort.hasTaskStateSource()) return
+        synchronized(taskStateBindLock) {
+            if (CognitiveShadowPort.hasTaskStateSource()) return
+            val token = CognitiveShadowPort.issueTaskStateBindTokenOnce()
+                ?: return
+            CognitiveShadowPort.bindTaskStateSource(token, RuntimeBoundTaskStateSource)
+        }
+    }
 
     /** Existing Android routes only. Experimental CG-03 capabilities remain OFF. */
     private fun stagedInLab() = io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab") &&
@@ -144,40 +178,15 @@ object AgentRuntime {
                 // Do not invent device observations from free text.
                 return@runCatching CognitiveShadowPort.Observation.Skipped
             }
-            // Port-owned post-verify reads this source — caller cannot pass a
-            // frozen currency supplier into verification.
-            CognitiveShadowPort.installTaskStateSource(
-                CognitiveShadowPort.TaskStateSource {
-                    val liveTask = TaskContext.current() ?: return@TaskStateSource null
-                    val liveEpoch = liveTask.cancellationEpoch
-                    val ownerOk =
-                        io.jarvis.mobile.agent.AgentCommandCancellation.isActive(liveEpoch) &&
-                            shouldContinue() &&
-                            TaskContext.isFresh(liveTask)
-                    val liveSnap = TaskContext.currentMeaningIfFresh(liveEpoch)
-                        ?: return@TaskStateSource CognitiveShadowPort.TaskStateSource.Snapshot(
-                            taskId = liveTask.taskId,
-                            requestGeneration = liveTask.requestGeneration,
-                            cancellationEpoch = liveEpoch,
-                            meaningRevision = snap.token.revision,
-                            ownerActive = false
-                        )
-                    CognitiveShadowPort.TaskStateSource.Snapshot(
-                        taskId = liveTask.taskId,
-                        requestGeneration = liveTask.requestGeneration,
-                        cancellationEpoch = liveEpoch,
-                        meaningRevision = liveSnap.token.revision,
-                        ownerActive = ownerOk
-                    )
-                }
-            )
+            // Э2.4: bind TaskStateSource once (no per-call install / no shouldContinue capture).
+            ensureRuntimeTaskStateSourceBound()
             val preCurrency = CognitiveShadowPort.sampleTrustedCurrency()
                 ?: return@runCatching CognitiveShadowPort.Observation.Rejected("UNAVAILABLE_TASK_STATE")
             preCurrency.requireComplete()?.let {
                 return@runCatching CognitiveShadowPort.Observation.Rejected(it)
             }
             val volume = CognitiveShadowPort.VolumeHint(steps, index, max)
-            // observe() itself performs port-owned verifySeenOwned — no supplier.
+            // Per-call liveness stays on this observation's stillActive only.
             CognitiveShadowPort.observe(
                 CognitiveShadowPort.Request(
                     currency = preCurrency,
