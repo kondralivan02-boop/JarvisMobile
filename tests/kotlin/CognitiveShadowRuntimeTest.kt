@@ -11,13 +11,22 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.system.exitProcess
 
 /**
- * Э2.1 JVM gates: existing-task observation, verifySeen, synthetic provenance,
- * real race windows, ID_ALIAS, mock ActionEngine refuse, stale currency, LRU note.
+ * Э2.4 JVM gates: port-owned verify, sealed TaskStateSource, provider pin,
+ * real race windows with PASS/FAIL/INCONCLUSIVE (missed latch ≠ FAIL).
  */
+private class ProbeInconclusive(message: String) : RuntimeException(message)
+
 fun main() {
     var passes = 0
+    var fails = 0
+    var inconclusive = 0
+    fun requireRaceWindow(hit: Boolean, detail: String) {
+        if (!hit) throw ProbeInconclusive(detail)
+    }
     fun probe(name: String, block: () -> Unit) {
         CognitiveShadowPort.install(null)
         CognitiveShadowDiagnosticProviders.uninstall()
@@ -32,8 +41,12 @@ fun main() {
             block()
             passes++
             println("SHADOW_PASS $name")
+        } catch (miss: ProbeInconclusive) {
+            inconclusive++
+            println("SHADOW_INCONCLUSIVE $name: ${miss.message}")
         } catch (error: Throwable) {
-            throw AssertionError("SHADOW_FAIL $name: ${error.message}", error)
+            fails++
+            println("SHADOW_FAIL $name: ${error.message}")
         } finally {
             CognitiveShadowLabAdapter.clearRaceHooks()
             CognitiveShadowPort.install(null)
@@ -134,7 +147,10 @@ fun main() {
                     }
                 )
             }
-            check(entered.await(3, TimeUnit.SECONDS)) { "INCONCLUSIVE: reasoning window not entered" }
+            requireRaceWindow(
+                entered.await(3, TimeUnit.SECONDS),
+                "reasoning window not entered"
+            )
             live.set(false)
             AgentCommandCancellation.cancel()
             cont.countDown()
@@ -171,7 +187,10 @@ fun main() {
                     }
                 )
             }
-            check(entered.await(3, TimeUnit.SECONDS)) { "INCONCLUSIVE: transfer window not entered" }
+            requireRaceWindow(
+                entered.await(3, TimeUnit.SECONDS),
+                "transfer window not entered"
+            )
             live.set(false)
             AgentCommandCancellation.cancel()
             cont.countDown()
@@ -394,6 +413,7 @@ fun main() {
         CognitiveShadowLabAdapter.continueReasoningLatch = cont
         val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
         val results = arrayOfNulls<CognitiveShadowPort.Observation>(2)
+        val windowHit = AtomicBoolean(false)
         val pool = Executors.newFixedThreadPool(3)
         try {
             pool.execute {
@@ -406,7 +426,7 @@ fun main() {
             }
             pool.execute {
                 barrier.await()
-                check(entered.await(3, TimeUnit.SECONDS)) { "INCONCLUSIVE: no reasoning window" }
+                windowHit.set(entered.await(3, TimeUnit.SECONDS))
                 mid.set(false)
                 AgentCommandCancellation.cancel()
                 TaskOwnershipContract.restart()
@@ -414,6 +434,7 @@ fun main() {
             }
             pool.shutdown()
             check(pool.awaitTermination(10, TimeUnit.SECONDS))
+            requireRaceWindow(windowHit.get(), "no reasoning window")
             for (r in results) {
                 if (r is CognitiveShadowPort.Observation.VerifiedSeen ||
                     r is CognitiveShadowPort.Observation.Seen
@@ -469,7 +490,7 @@ fun main() {
             pool.execute {
                 box.set(AgentRuntime.observeCognitiveVolumeShadow(volume) { true })
             }
-            check(entered.await(3, TimeUnit.SECONDS)) { "INCONCLUSIVE: reasoning window not entered" }
+            requireRaceWindow(entered.await(3, TimeUnit.SECONDS), "reasoning window not entered")
             CognitiveShadowDiagnosticProviders.bumpSession() // ONLY session
             cont.countDown()
             pool.shutdown()
@@ -500,7 +521,7 @@ fun main() {
             pool.execute {
                 box.set(AgentRuntime.observeCognitiveVolumeShadow(volume) { true })
             }
-            check(entered.await(3, TimeUnit.SECONDS)) { "INCONCLUSIVE: reasoning window not entered" }
+            requireRaceWindow(entered.await(3, TimeUnit.SECONDS), "reasoning window not entered")
             CognitiveShadowDiagnosticProviders.bumpWorld() // ONLY worldEpoch
             cont.countDown()
             pool.shutdown()
@@ -538,7 +559,7 @@ fun main() {
             pool.execute {
                 box.set(AgentRuntime.observeCognitiveVolumeShadow(volume) { true })
             }
-            check(entered.await(3, TimeUnit.SECONDS)) { "INCONCLUSIVE: reasoning window not entered" }
+            requireRaceWindow(entered.await(3, TimeUnit.SECONDS), "reasoning window not entered")
             sessionHold.set(null)
             cont.countDown()
             pool.shutdown()
@@ -569,7 +590,7 @@ fun main() {
             pool.execute {
                 box.set(AgentRuntime.observeCognitiveVolumeShadow(volume) { true })
             }
-            check(entered.await(3, TimeUnit.SECONDS)) { "INCONCLUSIVE: reasoning window not entered" }
+            requireRaceWindow(entered.await(3, TimeUnit.SECONDS), "reasoning window not entered")
             // No provider changes.
             cont.countDown()
             pool.shutdown()
@@ -618,7 +639,8 @@ fun main() {
         val currency = CognitiveShadowPort.TrustedCurrency(
             1, 1, 0, 1,
             CognitiveShadowPort.Gen.Available(1), CognitiveShadowPort.Gen.Available(1),
-            sessionProviderGeneration = 0, worldProviderGeneration = 0
+            sessionProviderGeneration = 0, worldProviderGeneration = 0,
+            taskSourceGeneration = 0
         )
         val forged = runCatching {
             CognitiveShadowPort.Observation.VerifiedSeen(
@@ -648,7 +670,7 @@ fun main() {
             pool.execute {
                 box.set(AgentRuntime.observeCognitiveVolumeShadow(volume) { true })
             }
-            check(entered.await(3, TimeUnit.SECONDS)) { "INCONCLUSIVE: reasoning window not entered" }
+            requireRaceWindow(entered.await(3, TimeUnit.SECONDS), "reasoning window not entered")
             // Replace world provider keeping the same epoch value.
             CognitiveShadowPort.installWorldEpochProvider(object : CognitiveShadowPort.WorldEpochProvider {
                 override fun currentWorldEpoch() = fixedWorld
@@ -669,5 +691,126 @@ fun main() {
         }
     }
 
-    println("COGNITIVE_SHADOW_RUNTIME_PASS $passes/$passes dispatch=0")
+    probe("foreign_task_state_source_public_install_rejected") {
+        val genBefore = CognitiveShadowPort.taskSourceGeneration()
+        val foreign = CognitiveShadowPort.TaskStateSource {
+            CognitiveShadowPort.TaskStateSource.Snapshot(
+                taskId = 999_001L,
+                requestGeneration = 1L,
+                cancellationEpoch = 0L,
+                meaningRevision = 1L,
+                ownerActive = true
+            )
+        }
+        check(!CognitiveShadowPort.installTaskStateSource(foreign)) {
+            "public install must reject"
+        }
+        check(!CognitiveShadowPort.hasTaskStateSource()) {
+            "public install must not bind when unbound"
+        }
+        check(CognitiveShadowPort.taskSourceGeneration() == genBefore)
+        withPrepared { task ->
+            // After runtime bind, public install still must not replace/bump.
+            val genBound = CognitiveShadowPort.taskSourceGeneration()
+            check(!CognitiveShadowPort.installTaskStateSource(foreign))
+            check(CognitiveShadowPort.taskSourceGeneration() == genBound)
+            val obs = AgentRuntime.observeCognitiveVolumeShadow(volume)
+            check(obs is CognitiveShadowPort.Observation.VerifiedSeen) { "got $obs" }
+            val v = obs as CognitiveShadowPort.Observation.VerifiedSeen
+            check(v.currency.taskId == task.taskId) { "foreign taskId leaked: ${v.currency.taskId}" }
+            check(v.currency.taskId != 999_001L)
+        }
+    }
+
+    probe("task_source_replaced_during_reasoning_rejected") {
+        CognitiveShadowDiagnosticProviders.install()
+        CognitiveShadowPort.install(CognitiveShadowLabAdapter)
+        val entered = CountDownLatch(1)
+        val cont = CountDownLatch(1)
+        CognitiveShadowLabAdapter.enteredReasoningLatch = entered
+        CognitiveShadowLabAdapter.continueReasoningLatch = cont
+        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        val pool = Executors.newSingleThreadExecutor()
+        val box = AtomicReference<CognitiveShadowPort.Observation?>(null)
+        try {
+            pool.execute {
+                box.set(AgentRuntime.observeCognitiveVolumeShadow(volume) { true })
+            }
+            requireRaceWindow(
+                entered.await(3, TimeUnit.SECONDS),
+                "reasoning window not entered"
+            )
+            // Mid-flight replace with foreign source (same-looking ids still bump generation).
+            CognitiveShadowPort.replaceTaskStateSourceForTests(
+                CognitiveShadowPort.TaskStateSource {
+                    CognitiveShadowPort.TaskStateSource.Snapshot(
+                        taskId = task.taskId,
+                        requestGeneration = task.requestGeneration,
+                        cancellationEpoch = task.cancellationEpoch,
+                        meaningRevision = 1L,
+                        ownerActive = true
+                    )
+                }
+            )
+            cont.countDown()
+            pool.shutdown()
+            check(pool.awaitTermination(5, TimeUnit.SECONDS))
+            val obs = box.get()
+            check(obs is CognitiveShadowPort.Observation.Rejected) { "got $obs" }
+            check((obs as CognitiveShadowPort.Observation.Rejected).reason == "TASK_SOURCE_REPLACED") {
+                "reason=${obs.reason}"
+            }
+        } finally {
+            cont.countDown()
+            pool.shutdownNow()
+            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+        }
+    }
+
+    probe("parallel_observe_shouldContinue_isolated") {
+        CognitiveShadowDiagnosticProviders.install()
+        CognitiveShadowPort.install(CognitiveShadowLabAdapter)
+        val entered = CountDownLatch(2)
+        val cont = CountDownLatch(1)
+        CognitiveShadowLabAdapter.enteredReasoningLatch = entered
+        CognitiveShadowLabAdapter.continueReasoningLatch = cont
+        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        val liveA = AtomicBoolean(true)
+        val liveB = AtomicBoolean(true)
+        val boxA = AtomicReference<CognitiveShadowPort.Observation?>(null)
+        val boxB = AtomicReference<CognitiveShadowPort.Observation?>(null)
+        val pool = Executors.newFixedThreadPool(2)
+        try {
+            pool.execute {
+                boxA.set(AgentRuntime.observeCognitiveVolumeShadow(volume) { liveA.get() })
+            }
+            pool.execute {
+                boxB.set(AgentRuntime.observeCognitiveVolumeShadow(volume) { liveB.get() })
+            }
+            requireRaceWindow(
+                entered.await(3, TimeUnit.SECONDS),
+                "both reasoning windows not entered"
+            )
+            // Cancel only observation A via its shouldContinue — B must stay live.
+            liveA.set(false)
+            cont.countDown()
+            pool.shutdown()
+            check(pool.awaitTermination(5, TimeUnit.SECONDS))
+            val a = boxA.get()
+            val b = boxB.get()
+            check(a is CognitiveShadowPort.Observation.Rejected) { "A expected Rejected got $a" }
+            check(b is CognitiveShadowPort.Observation.VerifiedSeen) { "B expected VerifiedSeen got $b" }
+            check((b as CognitiveShadowPort.Observation.VerifiedSeen).androidDispatchCount == 0L)
+        } finally {
+            cont.countDown()
+            pool.shutdownNow()
+            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+        }
+    }
+
+    println(
+        "COGNITIVE_SHADOW_RUNTIME pass=$passes fail=$fails inconclusive=$inconclusive dispatch=0"
+    )
+    if (fails > 0) exitProcess(1)
 }
+

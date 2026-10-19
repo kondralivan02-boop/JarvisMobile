@@ -12,9 +12,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Э2.1 one-shot diagnostic: AgentRuntime ↔ Cognitive Core shadow path.
+ * Э2.4 one-shot diagnostic: AgentRuntime ↔ Cognitive Core shadow path.
  * Installs adapter + synthetic providers, prepares an existing TaskContext meaning
  * (observe never begin/cancel), runs probes, then uninstalls.
+ * Race window miss → INCONCLUSIVE (not FAIL, not PASS).
  */
 object LabCognitiveShadowRunner {
     enum class ProbeVerdict { PASS, FAIL, INCONCLUSIVE }
@@ -599,6 +600,151 @@ object LabCognitiveShadowRunner {
             "OFF observes=0; ON finite observes=${CognitiveShadowPort.stats().observes}"
         }
 
+        probe("foreign_task_state_source_public_install_rejected") {
+            val genBefore = CognitiveShadowPort.taskSourceGeneration()
+            val hadBefore = CognitiveShadowPort.hasTaskStateSource()
+            val foreign = CognitiveShadowPort.TaskStateSource {
+                CognitiveShadowPort.TaskStateSource.Snapshot(
+                    taskId = 999_001L, requestGeneration = 1L, cancellationEpoch = 0L,
+                    meaningRevision = 1L, ownerActive = true
+                )
+            }
+            check(!CognitiveShadowPort.installTaskStateSource(foreign))
+            check(CognitiveShadowPort.taskSourceGeneration() == genBefore) {
+                "public install must not bump generation"
+            }
+            check(CognitiveShadowPort.hasTaskStateSource() == hadBefore)
+            val (task, _) = prepareExistingVolumeMeaning(2)
+            try {
+                val obs = AgentRuntime.observeCognitiveVolumeShadow(
+                    CognitiveShadowPort.VolumeHint(2, 6, 15)
+                )
+                check(obs is CognitiveShadowPort.Observation.VerifiedSeen) { "got $obs" }
+                val v = obs as CognitiveShadowPort.Observation.VerifiedSeen
+                check(v.currency.taskId == task.taskId)
+                check(v.currency.taskId != 999_001L)
+                "public install rejected; runtime source taskId=${task.taskId}"
+            } finally {
+                cleanupPreparedTask(task)
+            }
+        }
+
+        run {
+            val name = "TASK_SOURCE_REPLACED_during_reasoning"
+            CognitiveShadowLabAdapter.clearRaceHooks()
+            val entered = CountDownLatch(1)
+            val cont = CountDownLatch(1)
+            CognitiveShadowLabAdapter.enteredReasoningLatch = entered
+            CognitiveShadowLabAdapter.continueReasoningLatch = cont
+            val (task, _) = prepareExistingVolumeMeaning(2)
+            val pool = Executors.newSingleThreadExecutor()
+            val result = AtomicReference<CognitiveShadowPort.Observation?>(null)
+            try {
+                pool.execute {
+                    result.set(
+                        AgentRuntime.observeCognitiveVolumeShadow(
+                            CognitiveShadowPort.VolumeHint(2, 6, 15)
+                        ) { true }
+                    )
+                }
+                val hit = entered.await(3, TimeUnit.SECONDS)
+                if (!hit) {
+                    cont.countDown()
+                    inconclusive(name, "window not entered")
+                } else {
+                    CognitiveShadowPort.replaceTaskStateSourceForTests(
+                        CognitiveShadowPort.TaskStateSource {
+                            CognitiveShadowPort.TaskStateSource.Snapshot(
+                                taskId = task.taskId,
+                                requestGeneration = task.requestGeneration,
+                                cancellationEpoch = task.cancellationEpoch,
+                                meaningRevision = 1L,
+                                ownerActive = true
+                            )
+                        }
+                    )
+                    cont.countDown()
+                    pool.shutdown()
+                    pool.awaitTermination(5, TimeUnit.SECONDS)
+                    val obs = result.get()
+                    if (obs is CognitiveShadowPort.Observation.Rejected &&
+                        obs.reason == "TASK_SOURCE_REPLACED"
+                    ) {
+                        pass(name, "windowHit=true ${obs.reason}")
+                    } else {
+                        fail(name, "windowHit=true got $obs")
+                    }
+                }
+            } catch (error: Throwable) {
+                fail(name, error.message ?: "error")
+            } finally {
+                cont.countDown()
+                pool.shutdownNow()
+                CognitiveShadowLabAdapter.clearRaceHooks()
+                cleanupPreparedTask(task)
+                CognitiveShadowDiagnosticProviders.install()
+                CognitiveShadowPort.install(CognitiveShadowLabAdapter)
+            }
+        }
+
+        run {
+            val name = "parallel_observe_shouldContinue_isolated"
+            CognitiveShadowLabAdapter.clearRaceHooks()
+            val entered = CountDownLatch(2)
+            val cont = CountDownLatch(1)
+            CognitiveShadowLabAdapter.enteredReasoningLatch = entered
+            CognitiveShadowLabAdapter.continueReasoningLatch = cont
+            val (task, _) = prepareExistingVolumeMeaning(2)
+            val liveA = AtomicBoolean(true)
+            val liveB = AtomicBoolean(true)
+            val boxA = AtomicReference<CognitiveShadowPort.Observation?>(null)
+            val boxB = AtomicReference<CognitiveShadowPort.Observation?>(null)
+            val pool = Executors.newFixedThreadPool(2)
+            try {
+                pool.execute {
+                    boxA.set(
+                        AgentRuntime.observeCognitiveVolumeShadow(
+                            CognitiveShadowPort.VolumeHint(2, 6, 15)
+                        ) { liveA.get() }
+                    )
+                }
+                pool.execute {
+                    boxB.set(
+                        AgentRuntime.observeCognitiveVolumeShadow(
+                            CognitiveShadowPort.VolumeHint(2, 6, 15)
+                        ) { liveB.get() }
+                    )
+                }
+                val hit = entered.await(3, TimeUnit.SECONDS)
+                if (!hit) {
+                    cont.countDown()
+                    inconclusive(name, "both windows not entered")
+                } else {
+                    liveA.set(false)
+                    cont.countDown()
+                    pool.shutdown()
+                    pool.awaitTermination(5, TimeUnit.SECONDS)
+                    val a = boxA.get()
+                    val b = boxB.get()
+                    when {
+                        a is CognitiveShadowPort.Observation.Rejected &&
+                            b is CognitiveShadowPort.Observation.VerifiedSeen ->
+                            pass(name, "A=${a.reason} B=VerifiedSeen dispatch=0")
+                        else -> fail(name, "A=$a B=$b")
+                    }
+                }
+            } catch (error: Throwable) {
+                fail(name, error.message ?: "error")
+            } finally {
+                cont.countDown()
+                pool.shutdownNow()
+                CognitiveShadowLabAdapter.clearRaceHooks()
+                cleanupPreparedTask(task)
+                CognitiveShadowDiagnosticProviders.install()
+                CognitiveShadowPort.install(CognitiveShadowLabAdapter)
+            }
+        }
+
         // Always leave OFF.
         CognitiveShadowLabAdapter.clearRaceHooks()
         CognitiveShadowPort.install(null)
@@ -607,11 +753,12 @@ object LabCognitiveShadowRunner {
         CognitiveShadowPort.clearStatsForTests()
         TaskContext.invalidateAll()
 
-        val hasFail = probes.any { it.verdict == ProbeVerdict.FAIL }
-        val hasInc = probes.any { it.verdict == ProbeVerdict.INCONCLUSIVE }
+        val passCount = probes.count { it.verdict == ProbeVerdict.PASS }
+        val failCount = probes.count { it.verdict == ProbeVerdict.FAIL }
+        val incCount = probes.count { it.verdict == ProbeVerdict.INCONCLUSIVE }
         val verdict = when {
-            hasFail -> "FAIL"
-            hasInc -> "INCONCLUSIVE"
+            failCount > 0 -> "FAIL"
+            incCount > 0 -> "INCONCLUSIVE"
             else -> "PASS"
         }
         val report = Report(
@@ -626,7 +773,9 @@ object LabCognitiveShadowRunner {
                 "Race probes require enteredReasoning/enteredTransfer latch hit; otherwise INCONCLUSIVE.",
                 "World observations are SYNTHETIC_DIAGNOSTIC only — not device attestation.",
                 "Direct GoalReasoningCore.propose remains callable in lab helpers; port-owned verify blocks untrusted Seen.",
-                "VerifiedSeen is port-sealed; public world-provider install is always synthetic (factEligible=false)."
+                "VerifiedSeen is port-sealed; public world-provider install is always synthetic (factEligible=false).",
+                "TaskStateSource is one-shot runtime-bound; public installTaskStateSource always rejects.",
+                "pass=$passCount fail=$failCount inconclusive=$incCount"
             ),
             deviceScopeNote =
                 "DEVICE VERIFIED is an external owner outcome, not a result of this automatic probe set."
@@ -636,8 +785,12 @@ object LabCognitiveShadowRunner {
     }
 
     fun format(report: Report): String = buildString {
-        appendLine("=== Э2.1 Cognitive Shadow Diagnostic ===")
+        val passCount = report.probes.count { it.verdict == ProbeVerdict.PASS }
+        val failCount = report.probes.count { it.verdict == ProbeVerdict.FAIL }
+        val incCount = report.probes.count { it.verdict == ProbeVerdict.INCONCLUSIVE }
+        appendLine("=== Э2.4 Cognitive Shadow Diagnostic ===")
         appendLine("verdict=${report.verdict}")
+        appendLine("pass=$passCount fail=$failCount inconclusive=$incCount")
         appendLine("androidDispatchCount=${report.androidDispatchCount}")
         appendLine("offObserveCount=${report.offObserveCount}")
         appendLine("onSeenCount=${report.onSeenCount}")
