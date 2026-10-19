@@ -44,6 +44,8 @@ $env:TEMP = $temp
 $env:HOME = $localHome
 $env:JAVA_TOOL_OPTIONS = '-Duser.home=' + $localHome
 $env:PYTHONDONTWRITEBYTECODE = '1'
+$env:PYTHONUTF8 = '1'
+$env:PYTHONIOENCODING = 'utf-8'
 # The enrollment-only test must never inherit owner hashes from another shell.
 foreach ($key in @('JARVIS_OWNER_DEVICE_SHA256','JARVIS_OWNER_ACCOUNT_SHA256',
     'JARVIS_LAB_OWNER_DEVICE_SHA256','JARVIS_LAB_OWNER_ACCOUNT_SHA256')) {
