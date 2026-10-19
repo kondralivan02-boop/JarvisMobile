@@ -4,15 +4,17 @@ import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Neutral read-only Cognitive Core ↔ AgentRuntime boundary (Э2.1).
+ * Neutral read-only Cognitive Core ↔ AgentRuntime boundary (Э2.2).
  *
  * Lives in src/main so AgentRuntime can call it without depending on src/lab.
  * Production builds never install an [Adapter]; Lab/diagnostics may install one
  * for observation only. The observation never selects a command route and never
  * reaches ActionEngine.
  *
- * [Observation.Seen] from an adapter is **not** trusted until [verifySeen]
- * re-checks currency against the caller's trusted runtime snapshot.
+ * [Observation.Seen] is **not** trusted until [verifySeen] re-samples currency
+ * via a supplier (post-reasoning) and matches pre + claimed. Provenance for
+ * VerifiedSeen comes only from the installed [WorldEpochProvider], never from
+ * a caller-elevated label on the Request/Seen.
  */
 object CognitiveShadowPort {
     /** Structured volume fields already present on TaskContext.Meaning — not phrase parsing. */
@@ -80,11 +82,14 @@ object CognitiveShadowPort {
         DEVICE_ADAPTER_CLAIM
     }
 
+    /**
+     * Caller-supplied provenance labels are intentionally absent: they must
+     * not elevate trust. [worldProvenance] / [WorldEpochProvider] alone decide.
+     */
     data class Request(
         val currency: TrustedCurrency,
         val volume: VolumeHint,
-        val originUserTurn: Boolean = true,
-        val expectedProvenance: Provenance = Provenance.SYNTHETIC_DIAGNOSTIC
+        val originUserTurn: Boolean = true
     )
 
     data class TypedShadowProposal(
@@ -115,14 +120,20 @@ object CognitiveShadowPort {
             val androidDispatchCount: Long get() = 0L
             val verified: Boolean get() = false
         }
-        /** Currency re-checked by the port/consumer against trusted runtime. */
+        /**
+         * Currency re-checked post-reasoning. [factEligible] is true only when the
+         * installed [WorldEpochProvider.isTrustedDeviceFact] says so — synthetic
+         * diagnostic provenance never becomes an executable device fact.
+         */
         data class VerifiedSeen(
             val proposal: TypedShadowProposal,
             val currency: TrustedCurrency,
-            val provenance: Provenance
+            val provenance: Provenance,
+            val factEligible: Boolean
         ) : Observation {
             val androidDispatchCount: Long get() = 0L
             val authorityGranted: Boolean get() = false
+            val diagnosticOnly: Boolean get() = !factEligible
         }
     }
 
@@ -138,6 +149,8 @@ object CognitiveShadowPort {
     interface WorldEpochProvider {
         fun currentWorldEpoch(): Long?
         fun provenance(): Provenance
+        /** True only for a future trusted device-backed provider. Default false. */
+        fun isTrustedDeviceFact(): Boolean = false
     }
 
     /**
@@ -195,7 +208,24 @@ object CognitiveShadowPort {
     fun worldProvenance(): Provenance =
         worldProvider?.provenance() ?: Provenance.SYNTHETIC_DIAGNOSTIC
 
+    fun isTrustedDeviceFactSource(): Boolean =
+        worldProvider?.isTrustedDeviceFact() == true &&
+            worldProvenance() == Provenance.DEVICE_ADAPTER_CLAIM
+
     fun lastObservation(): Observation? = last.get()
+
+    /** Specific stale/unavailable reason when post-reasoning currency differs from pre. */
+    fun currencyChangeReason(pre: TrustedCurrency, post: TrustedCurrency): String? {
+        if (post.sessionGeneration is Gen.Unavailable) return "UNAVAILABLE_SESSION_GENERATION"
+        if (post.worldEpoch is Gen.Unavailable) return "UNAVAILABLE_WORLD_EPOCH"
+        if (pre.sessionOrNull() != post.sessionOrNull()) return "STALE_SESSION_GENERATION"
+        if (pre.worldOrNull() != post.worldOrNull()) return "STALE_WORLD_EPOCH"
+        if (pre.taskId != post.taskId) return "STALE_TASK_ID"
+        if (pre.requestGeneration != post.requestGeneration) return "STALE_REQUEST_GENERATION"
+        if (pre.cancellationEpoch != post.cancellationEpoch) return "STALE_CANCELLATION_EPOCH"
+        if (pre.meaningRevision != post.meaningRevision) return "STALE_MEANING_REVISION"
+        return null
+    }
 
     fun stats(): Stats = Stats(
         observeCount.get(), seenCount.get(), verifiedCount.get(),
@@ -235,12 +265,15 @@ object CognitiveShadowPort {
     }
 
     /**
-     * Re-validates an adapter [Observation.Seen] against the trusted currency
-     * the runtime sampled. Mismatch or inactive owner → Rejected(UNTRUSTED_*).
+     * Re-validates an adapter [Observation.Seen].
+     * [currentCurrency] is sampled **now** (post-reasoning) so a consumer cannot
+     * pass a stale frozen object. Must equal [preCurrency] and [Seen.claimedCurrency].
+     * Provenance on the result comes from [worldProvenance], not the Seen label.
      */
     fun verifySeen(
         observation: Observation,
-        expected: TrustedCurrency,
+        preCurrency: TrustedCurrency,
+        currentCurrency: () -> TrustedCurrency,
         stillOwner: () -> Boolean
     ): Observation {
         if (observation is Observation.Disabled || observation is Observation.Skipped) {
@@ -250,55 +283,49 @@ object CognitiveShadowPort {
         if (observation !is Observation.Seen) {
             return Observation.Rejected("UNTRUSTED_NOT_SEEN")
         }
-        expected.requireComplete()?.let {
-            return Observation.Rejected("UNTRUSTED_$it").also { r ->
-                rejectCount.incrementAndGet()
-                last.set(r)
-            }
+        fun reject(reason: String): Observation {
+            rejectCount.incrementAndGet()
+            return Observation.Rejected(reason).also { last.set(it) }
         }
-        if (observation.claimedCurrency != expected) {
-            return Observation.Rejected("UNTRUSTED_CURRENCY_MISMATCH").also { r ->
-                rejectCount.incrementAndGet()
-                last.set(r)
-            }
+        preCurrency.requireComplete()?.let { return reject("UNTRUSTED_$it") }
+        val post = runCatching { currentCurrency() }.getOrElse {
+            return reject("CURRENCY_SAMPLE_ERROR:${it::class.simpleName}")
         }
-        if (observation.proposal.shadowTaskId != expected.taskId) {
-            return Observation.Rejected("UNTRUSTED_TASK_ID").also { r ->
-                rejectCount.incrementAndGet()
-                last.set(r)
-            }
+        currencyChangeReason(preCurrency, post)?.let { return reject(it) }
+        if (observation.claimedCurrency != post) {
+            currencyChangeReason(observation.claimedCurrency, post)?.let { return reject(it) }
+            return reject("UNTRUSTED_CURRENCY_MISMATCH")
         }
-        if (observation.proposal.meaningRevision != expected.meaningRevision) {
-            return Observation.Rejected("UNTRUSTED_MEANING_REVISION").also { r ->
-                rejectCount.incrementAndGet()
-                last.set(r)
-            }
+        if (observation.claimedCurrency != preCurrency) {
+            return reject("UNTRUSTED_CLAIMED_NE_PRE")
         }
-        val world = expected.worldOrNull()
+        if (observation.proposal.shadowTaskId != post.taskId) {
+            return reject("UNTRUSTED_TASK_ID")
+        }
+        if (observation.proposal.meaningRevision != post.meaningRevision) {
+            return reject("UNTRUSTED_MEANING_REVISION")
+        }
+        val world = post.worldOrNull()
         if (world == null || observation.proposal.worldEpoch != world) {
-            return Observation.Rejected("UNTRUSTED_WORLD_EPOCH").also { r ->
-                rejectCount.incrementAndGet()
-                last.set(r)
-            }
+            return reject("UNTRUSTED_WORLD_EPOCH")
         }
         if (!stillOwner()) {
-            return Observation.Rejected("UNTRUSTED_OWNER_INACTIVE").also { r ->
-                rejectCount.incrementAndGet()
-                last.set(r)
-            }
+            return reject("UNTRUSTED_OWNER_INACTIVE")
         }
         if (observation.proposal.authorityGranted || observation.proposal.androidDispatched ||
             observation.proposal.executableCommand != null
         ) {
-            return Observation.Rejected("UNTRUSTED_AUTHORITY_LEAK").also { r ->
-                rejectCount.incrementAndGet()
-                last.set(r)
-            }
+            return reject("UNTRUSTED_AUTHORITY_LEAK")
         }
+        // Provider decides provenance — caller/adapter labels cannot elevate to device fact.
+        val resolvedProvenance = worldProvenance()
+        val factEligible = isTrustedDeviceFactSource() &&
+            resolvedProvenance == Provenance.DEVICE_ADAPTER_CLAIM
         val verified = Observation.VerifiedSeen(
             proposal = observation.proposal,
-            currency = expected,
-            provenance = observation.provenance
+            currency = post,
+            provenance = resolvedProvenance,
+            factEligible = factEligible
         )
         verifiedCount.incrementAndGet()
         last.set(verified)
