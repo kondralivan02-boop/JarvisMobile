@@ -969,6 +969,7 @@ fun main() {
     probe("volume_flip_during_reasoning_STALE_VOLUME") {
         // callerSuppliedVolumeHint=false: provider volume is part of currency.
         CognitiveShadowDiagnosticProviders.install()
+        CognitiveShadowDiagnosticProviders.setVolumeFacts(6, 15)
         CognitiveShadowPort.install(CognitiveShadowLabAdapter)
         val entered = CountDownLatch(1)
         val cont = CountDownLatch(1)
@@ -1096,6 +1097,20 @@ fun main() {
             override fun provenance() = CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC
         })
         iso.installVolumeFactsProvider { 6 to 15 }
+        // RuntimeTaskStateSource needs a live TaskContext; Isolated replaces with a fixed snap.
+        check(
+            iso.replaceTaskStateSourceForTests(
+                CognitiveShadowPort.TaskStateSource {
+                    CognitiveShadowPort.TaskStateSource.Snapshot(
+                        taskId = 42L,
+                        requestGeneration = 1L,
+                        cancellationEpoch = 0L,
+                        meaningRevision = 1L,
+                        ownerActive = true
+                    )
+                }
+            ) == "OK"
+        )
         val entered = CountDownLatch(1)
         val cont = CountDownLatch(1)
         iso.setSampleRaceHooksForTests(entered, cont)
@@ -1128,12 +1143,12 @@ fun main() {
             check(sample!!.currency.volumeSourceGeneration == mutGen.get()) {
                 "post sample must observe replaced generation"
             }
-            // CurrencySample carries ownerActive from the same gated snapshot (not a 2nd sample).
-            check(sample is CognitiveShadowPort.CurrencySample)
+            check(sample.ownerActive) { "ownerActive must come from the same CurrencySample" }
         } finally {
             cont.countDown()
             pool.shutdownNow()
             iso.setSampleRaceHooksForTests(null, null)
+            iso.restoreRuntimeTaskStateSourceForTests()
             iso.resetProvidersForTests()
         }
     }

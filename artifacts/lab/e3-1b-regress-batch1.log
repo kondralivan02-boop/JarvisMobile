@@ -1,0 +1,22 @@
+=== ownership bypass ===
+tests/kotlin/CognitiveOwnershipBypassTest.kt:91:22: warning: no cast needed.
+            proposed as TaskOwnedReasoningGate.Verdict.OwnedProposal, live
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+BYPASS_PASS reasoning without owner is rejected (closes GoalReasoningCore bypass)
+BYPASS_PASS direct GoalReasoningCore.propose still exists outside the cycle (documented residual)
+BYPASS_PASS cancel after owned propose rejects reveal (stale proposal)
+BYPASS_PASS rebind rejects previous owned proposal reveal
+BYPASS_PASS MODEL origin cannot bind as user command
+BYPASS_PASS owned cycle path succeeds with dispatch=0
+BYPASS_PASS cancelled task event rejected independent of LRU
+COGNITIVE_OWNERSHIP_BYPASS_PASS probes=7
+=== core contract ===
+tests/kotlin/CognitiveCoreRuntimeContractTest.kt:46:48: warning: condition is always 'true'.
+    verify(!ready.proposal.authorityGranted && ready.proposal.executableCommand == null, "no authority")
+                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+COGNITIVE_CORE_RUNTIME_CONTRACT_PASS dispatch=0
+=== run lock ===
+LAB_COGNITIVE_DIAGNOSTIC_RUN_LOCK_PASS starts=1 nulls=1
+=== memory v3 ===
+V3_TINY verdict=INCONCLUSIVE wallMs=108 stages=[(BENCHMARK, PASS), (MEMORY_STRESS, INCONCLUSIVE), (SAFETY_X50, PASS)]
+LAB_COGNITIVE_MEMORY_V3_PASS

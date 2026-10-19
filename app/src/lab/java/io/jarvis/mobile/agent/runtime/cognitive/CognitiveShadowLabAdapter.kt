@@ -277,6 +277,9 @@ object CognitiveShadowDiagnosticProviders {
     @Volatile private var volumeMax: Int = 15
 
     fun install() {
+        // Reset diagnostic volume defaults so prior setVolumeFacts cannot leak across probes.
+        volumeIndex = 6
+        volumeMax = 15
         CognitiveShadowPort.installSessionProvider {
             session.get()
         }

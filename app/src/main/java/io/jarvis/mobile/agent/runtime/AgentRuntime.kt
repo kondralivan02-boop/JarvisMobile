@@ -150,14 +150,16 @@ object AgentRuntime {
             }
             // Э2.5: identity check — never accept a foreign/mutated production source.
             rejectUnlessRuntimeTaskSourceBound()?.let { return@runCatching it }
-            val callerVolumeHint = volumeIndex != null && volumeMax != null
+            val hintIndex = volumeIndex
+            val hintMax = volumeMax
+            val callerVolumeHint = hintIndex != null && hintMax != null
             val preCurrency = CognitiveShadowPort.sampleTrustedCurrency()
                 ?: return@runCatching CognitiveShadowPort.Observation.Rejected("UNAVAILABLE_TASK_STATE")
             preCurrency.requireComplete()?.let {
                 return@runCatching CognitiveShadowPort.Observation.Rejected(it)
             }
             val facts = when {
-                callerVolumeHint -> volumeIndex!! to volumeMax!!
+                hintIndex != null && hintMax != null -> hintIndex to hintMax
                 else -> {
                     val idx = preCurrency.volumeIndex
                     val mx = preCurrency.volumeMax
