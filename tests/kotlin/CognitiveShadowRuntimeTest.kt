@@ -201,9 +201,11 @@ fun main() {
                 CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC
             )
             val stale = currency.copy(meaningRevision = snap.token.revision + 1)
-            val v = CognitiveShadowPort.verifySeen(seen, stale) { true }
+            // Forged claimedCurrency vs supplier post (not a live provider flip).
+            val v = CognitiveShadowPort.verifySeen(seen, currency, { stale }) { true }
             check(v is CognitiveShadowPort.Observation.Rejected)
-            check((v as CognitiveShadowPort.Observation.Rejected).reason.contains("UNTRUSTED"))
+            check((v as CognitiveShadowPort.Observation.Rejected).reason.contains("STALE") ||
+                v.reason.contains("UNTRUSTED")) { "reason=${v.reason}" }
         }
     }
 
@@ -223,7 +225,7 @@ fun main() {
                 CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC
             )
             val stale = currency.copy(requestGeneration = task.requestGeneration + 99)
-            val v = CognitiveShadowPort.verifySeen(seen, stale) { true }
+            val v = CognitiveShadowPort.verifySeen(seen, currency, { stale }) { true }
             check(v is CognitiveShadowPort.Observation.Rejected)
         }
     }
@@ -244,10 +246,10 @@ fun main() {
                 CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC
             )
             val stale = currency.copy(worldEpoch = CognitiveShadowPort.Gen.Available(6))
-            val v = CognitiveShadowPort.verifySeen(seen, stale) { true }
+            val v = CognitiveShadowPort.verifySeen(seen, currency, { stale }) { true }
             check(v is CognitiveShadowPort.Observation.Rejected)
             val reason = (v as CognitiveShadowPort.Observation.Rejected).reason
-            check(reason.contains("UNTRUSTED")) { "reason=$reason" }
+            check(reason.contains("STALE_WORLD") || reason.contains("UNTRUSTED")) { "reason=$reason" }
         }
     }
 
@@ -334,8 +336,10 @@ fun main() {
             val allowedFlag = MockShadowActionConsumer.tryDispatch(obs, allowAndroidActions = true)
             check(allowedFlag.isFailure) { "shadow must still refuse" }
             check(MockShadowActionConsumer.attempts == 2L && MockShadowActionConsumer.refusals == 2L)
-            check(MockShadowActionConsumer.lastReason == "SHADOW_NOT_EXECUTABLE" ||
-                MockShadowActionConsumer.lastReason == "OWNER_DENIED")
+            check(
+                MockShadowActionConsumer.lastReason == "SYNTHETIC_NOT_FACT" ||
+                    MockShadowActionConsumer.lastReason == "OWNER_DENIED"
+            ) { "last=${MockShadowActionConsumer.lastReason}" }
         }
     }
 
@@ -352,7 +356,7 @@ fun main() {
             2, 1, 0, 1,
             CognitiveShadowPort.Gen.Available(1), CognitiveShadowPort.Gen.Available(1)
         )
-        val v = CognitiveShadowPort.verifySeen(forged, expected) { true }
+        val v = CognitiveShadowPort.verifySeen(forged, expected, { expected }) { true }
         check(v is CognitiveShadowPort.Observation.Rejected)
     }
 
@@ -454,6 +458,163 @@ fun main() {
             CognitiveShadowPort.clearStatsForTests()
             repeat(10) { AgentRuntime.observeCognitiveVolumeShadow(volume) }
             check(CognitiveShadowPort.stats().observes >= 1L)
+        }
+    }
+
+    probe("provider_session_flip_during_reasoning_rejected") {
+        CognitiveShadowDiagnosticProviders.install()
+        CognitiveShadowPort.install(CognitiveShadowLabAdapter)
+        val entered = CountDownLatch(1)
+        val cont = CountDownLatch(1)
+        CognitiveShadowLabAdapter.enteredReasoningLatch = entered
+        CognitiveShadowLabAdapter.continueReasoningLatch = cont
+        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        val pool = Executors.newSingleThreadExecutor()
+        val box = java.util.concurrent.atomic.AtomicReference<CognitiveShadowPort.Observation?>(null)
+        try {
+            pool.execute {
+                box.set(AgentRuntime.observeCognitiveVolumeShadow(volume) { true })
+            }
+            check(entered.await(3, TimeUnit.SECONDS)) { "INCONCLUSIVE: reasoning window not entered" }
+            CognitiveShadowDiagnosticProviders.bumpSession() // ONLY session
+            cont.countDown()
+            pool.shutdown()
+            check(pool.awaitTermination(5, TimeUnit.SECONDS))
+            val obs = box.get()
+            check(obs is CognitiveShadowPort.Observation.Rejected) { "got $obs" }
+            check((obs as CognitiveShadowPort.Observation.Rejected).reason == "STALE_SESSION_GENERATION") {
+                "reason=${obs.reason}"
+            }
+        } finally {
+            cont.countDown()
+            pool.shutdownNow()
+            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+        }
+    }
+
+    probe("provider_world_flip_during_reasoning_rejected") {
+        CognitiveShadowDiagnosticProviders.install()
+        CognitiveShadowPort.install(CognitiveShadowLabAdapter)
+        val entered = CountDownLatch(1)
+        val cont = CountDownLatch(1)
+        CognitiveShadowLabAdapter.enteredReasoningLatch = entered
+        CognitiveShadowLabAdapter.continueReasoningLatch = cont
+        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        val pool = Executors.newSingleThreadExecutor()
+        val box = java.util.concurrent.atomic.AtomicReference<CognitiveShadowPort.Observation?>(null)
+        try {
+            pool.execute {
+                box.set(AgentRuntime.observeCognitiveVolumeShadow(volume) { true })
+            }
+            check(entered.await(3, TimeUnit.SECONDS)) { "INCONCLUSIVE: reasoning window not entered" }
+            CognitiveShadowDiagnosticProviders.bumpWorld() // ONLY worldEpoch
+            cont.countDown()
+            pool.shutdown()
+            check(pool.awaitTermination(5, TimeUnit.SECONDS))
+            val obs = box.get()
+            check(obs is CognitiveShadowPort.Observation.Rejected) { "got $obs" }
+            check((obs as CognitiveShadowPort.Observation.Rejected).reason == "STALE_WORLD_EPOCH") {
+                "reason=${obs.reason}"
+            }
+        } finally {
+            cont.countDown()
+            pool.shutdownNow()
+            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+        }
+    }
+
+    probe("provider_unavailable_during_reasoning_rejected") {
+        CognitiveShadowDiagnosticProviders.install()
+        CognitiveShadowPort.install(CognitiveShadowLabAdapter)
+        val entered = CountDownLatch(1)
+        val cont = CountDownLatch(1)
+        CognitiveShadowLabAdapter.enteredReasoningLatch = entered
+        CognitiveShadowLabAdapter.continueReasoningLatch = cont
+        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        val pool = Executors.newSingleThreadExecutor()
+        val box = java.util.concurrent.atomic.AtomicReference<CognitiveShadowPort.Observation?>(null)
+        try {
+            pool.execute {
+                box.set(AgentRuntime.observeCognitiveVolumeShadow(volume) { true })
+            }
+            check(entered.await(3, TimeUnit.SECONDS)) { "INCONCLUSIVE: reasoning window not entered" }
+            CognitiveShadowPort.installSessionProvider(null) // becomes Unavailable
+            cont.countDown()
+            pool.shutdown()
+            check(pool.awaitTermination(5, TimeUnit.SECONDS))
+            val obs = box.get()
+            check(obs is CognitiveShadowPort.Observation.Rejected) { "got $obs" }
+            check(
+                (obs as CognitiveShadowPort.Observation.Rejected).reason == "UNAVAILABLE_SESSION_GENERATION"
+            ) { "reason=${obs.reason}" }
+        } finally {
+            cont.countDown()
+            pool.shutdownNow()
+            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+        }
+    }
+
+    probe("provider_stable_during_reasoning_VerifiedSeen") {
+        CognitiveShadowDiagnosticProviders.install()
+        CognitiveShadowPort.install(CognitiveShadowLabAdapter)
+        val entered = CountDownLatch(1)
+        val cont = CountDownLatch(1)
+        CognitiveShadowLabAdapter.enteredReasoningLatch = entered
+        CognitiveShadowLabAdapter.continueReasoningLatch = cont
+        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        val pool = Executors.newSingleThreadExecutor()
+        val box = java.util.concurrent.atomic.AtomicReference<CognitiveShadowPort.Observation?>(null)
+        try {
+            pool.execute {
+                box.set(AgentRuntime.observeCognitiveVolumeShadow(volume) { true })
+            }
+            check(entered.await(3, TimeUnit.SECONDS)) { "INCONCLUSIVE: reasoning window not entered" }
+            // No provider changes.
+            cont.countDown()
+            pool.shutdown()
+            check(pool.awaitTermination(5, TimeUnit.SECONDS))
+            val obs = box.get()
+            check(obs is CognitiveShadowPort.Observation.VerifiedSeen) { "got $obs" }
+            val v = obs as CognitiveShadowPort.Observation.VerifiedSeen
+            check(!v.factEligible && v.diagnosticOnly)
+            check(v.provenance == CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC)
+        } finally {
+            cont.countDown()
+            pool.shutdownNow()
+            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+        }
+    }
+
+    probe("caller_DEVICE_ADAPTER_label_not_fact_with_synthetic_provider") {
+        CognitiveShadowDiagnosticProviders.install()
+        val epoch = AgentCommandCancellation.snapshot()
+        val (task, snap) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        try {
+            val currency = CognitiveShadowPort.TrustedCurrency(
+                task.taskId, task.requestGeneration, epoch, snap.token.revision,
+                CognitiveShadowPort.Gen.Available(CognitiveShadowDiagnosticProviders.session()),
+                CognitiveShadowPort.Gen.Available(CognitiveShadowDiagnosticProviders.world())
+            )
+            // Caller elevates label — must not become a device fact.
+            val seen = CognitiveShadowPort.Observation.Seen(
+                CognitiveShadowPort.TypedShadowProposal(
+                    "audio.media.set_volume", task.taskId, task.taskId + 1,
+                    snap.token.revision, currency.worldOrNull()!!
+                ),
+                currency,
+                CognitiveShadowPort.Provenance.DEVICE_ADAPTER_CLAIM
+            )
+            val v = CognitiveShadowPort.verifySeen(seen, currency, { currency }) { true }
+            check(v is CognitiveShadowPort.Observation.VerifiedSeen) { "got $v" }
+            val verified = v as CognitiveShadowPort.Observation.VerifiedSeen
+            check(verified.provenance == CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC)
+            check(!verified.factEligible && verified.diagnosticOnly)
+            MockShadowActionConsumer.reset()
+            val refused = MockShadowActionConsumer.tryDispatch(verified, allowAndroidActions = true)
+            check(refused.isFailure)
+            check(MockShadowActionConsumer.lastReason == "SYNTHETIC_NOT_FACT")
+        } finally {
+            LabCognitiveShadowRunner.cleanupPreparedTask(task)
         }
     }
 
