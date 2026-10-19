@@ -355,52 +355,112 @@ object LabCognitiveShadowRunner {
             }
         }
 
-        probe("untrusted_seen_without_verify_rejected") {
-            val forged = CognitiveShadowPort.Observation.Seen(
-                CognitiveShadowPort.TypedShadowProposal("audio.media.set_volume", 1, 2, 1, 1),
-                CognitiveShadowPort.TrustedCurrency(
-                    1, 1, 0, 1,
-                    CognitiveShadowPort.Gen.Available(1),
-                    CognitiveShadowPort.Gen.Available(1)
-                ),
-                CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC
-            )
-            val other = CognitiveShadowPort.TrustedCurrency(
-                99, 1, 0, 1,
-                CognitiveShadowPort.Gen.Available(1),
-                CognitiveShadowPort.Gen.Available(1)
-            )
-            val v = CognitiveShadowPort.verifySeen(forged, other, { other }) { true }
-            check(v is CognitiveShadowPort.Observation.Rejected)
-            check((v as CognitiveShadowPort.Observation.Rejected).reason.contains("UNTRUSTED") ||
-                v.reason.contains("STALE"))
-            "forged Seen → ${v.reason}"
+        probe("untrusted_seen_claimed_ne_pre_rejected") {
+            val (task, _) = prepareExistingVolumeMeaning(2)
+            try {
+                CognitiveShadowPort.install { req, _ ->
+                    val forged = req.currency.copy(taskId = req.currency.taskId + 99)
+                    CognitiveShadowPort.Observation.Seen(
+                        CognitiveShadowPort.TypedShadowProposal(
+                            "audio.media.set_volume", forged.taskId, forged.taskId + 1,
+                            forged.meaningRevision, forged.worldOrNull()!!
+                        ),
+                        forged,
+                        CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC
+                    )
+                }
+                val v = AgentRuntime.observeCognitiveVolumeShadow(
+                    CognitiveShadowPort.VolumeHint(2, 6, 15)
+                )
+                check(v is CognitiveShadowPort.Observation.Rejected) { "got $v" }
+                "forged Seen → ${(v as CognitiveShadowPort.Observation.Rejected).reason}"
+            } finally {
+                cleanupPreparedTask(task)
+                CognitiveShadowPort.install(CognitiveShadowLabAdapter)
+            }
         }
 
         probe("stale_worldEpoch_forged_claimed_rejected") {
             val (task, _) = prepareExistingVolumeMeaning(2)
             try {
-                CognitiveShadowDiagnosticProviders.setWorld(5)
-                val expected = CognitiveShadowPort.TrustedCurrency(
-                    task.taskId, task.requestGeneration,
-                    AgentCommandCancellation.snapshot(),
-                    TaskContext.currentMeaningIfFresh(AgentCommandCancellation.snapshot())!!.token.revision,
-                    CognitiveShadowPort.Gen.Available(CognitiveShadowDiagnosticProviders.session()),
-                    CognitiveShadowPort.Gen.Available(5)
+                CognitiveShadowPort.install { req, _ ->
+                    val forged = req.currency.copy(
+                        worldEpoch = CognitiveShadowPort.Gen.Available(
+                            (req.currency.worldOrNull() ?: 1L) + 1L
+                        )
+                    )
+                    CognitiveShadowPort.Observation.Seen(
+                        CognitiveShadowPort.TypedShadowProposal(
+                            "audio.media.set_volume", task.taskId, task.taskId + 1,
+                            forged.meaningRevision, forged.worldOrNull()!!
+                        ),
+                        forged,
+                        CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC
+                    )
+                }
+                val v = AgentRuntime.observeCognitiveVolumeShadow(
+                    CognitiveShadowPort.VolumeHint(2, 6, 15)
                 )
-                val raw = CognitiveShadowPort.Observation.Seen(
-                    CognitiveShadowPort.TypedShadowProposal(
-                        "audio.media.set_volume", task.taskId, task.taskId + 1, expected.meaningRevision, 5
-                    ),
-                    expected,
-                    CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC
-                )
-                val staleExpected = expected.copy(worldEpoch = CognitiveShadowPort.Gen.Available(6))
-                val v = CognitiveShadowPort.verifySeen(raw, expected, { staleExpected }) { true }
-                check(v is CognitiveShadowPort.Observation.Rejected)
+                check(v is CognitiveShadowPort.Observation.Rejected) { "got $v" }
                 "Rejected ${(v as CognitiveShadowPort.Observation.Rejected).reason}"
             } finally {
                 cleanupPreparedTask(task)
+                CognitiveShadowPort.install(CognitiveShadowLabAdapter)
+            }
+        }
+
+        run {
+            val name = "PROVIDER_REPLACED_same_worldEpoch"
+            CognitiveShadowLabAdapter.clearRaceHooks()
+            val entered = CountDownLatch(1)
+            val cont = CountDownLatch(1)
+            CognitiveShadowLabAdapter.enteredReasoningLatch = entered
+            CognitiveShadowLabAdapter.continueReasoningLatch = cont
+            val fixedWorld = CognitiveShadowDiagnosticProviders.world()
+            val (task, _) = prepareExistingVolumeMeaning(2)
+            val pool = Executors.newSingleThreadExecutor()
+            val result = AtomicReference<CognitiveShadowPort.Observation?>(null)
+            try {
+                pool.execute {
+                    result.set(
+                        AgentRuntime.observeCognitiveVolumeShadow(
+                            CognitiveShadowPort.VolumeHint(2, 6, 15)
+                        ) { true }
+                    )
+                }
+                val hit = entered.await(3, TimeUnit.SECONDS)
+                if (!hit) {
+                    cont.countDown()
+                    inconclusive(name, "window not entered")
+                } else {
+                    CognitiveShadowPort.installWorldEpochProvider(
+                        object : CognitiveShadowPort.WorldEpochProvider {
+                            override fun currentWorldEpoch() = fixedWorld
+                            override fun provenance() =
+                                CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC
+                        }
+                    )
+                    cont.countDown()
+                    pool.shutdown()
+                    pool.awaitTermination(5, TimeUnit.SECONDS)
+                    val obs = result.get()
+                    if (obs is CognitiveShadowPort.Observation.Rejected &&
+                        obs.reason == "PROVIDER_REPLACED"
+                    ) {
+                        pass(name, "windowHit=true ${obs.reason}")
+                    } else {
+                        fail(name, "windowHit=true got $obs")
+                    }
+                }
+            } catch (error: Throwable) {
+                fail(name, error.message ?: "error")
+            } finally {
+                cont.countDown()
+                pool.shutdownNow()
+                CognitiveShadowLabAdapter.clearRaceHooks()
+                cleanupPreparedTask(task)
+                CognitiveShadowDiagnosticProviders.install()
+                CognitiveShadowPort.install(CognitiveShadowLabAdapter)
             }
         }
 
@@ -565,7 +625,8 @@ object LabCognitiveShadowRunner {
                 "Does not exercise real Hearing Engine, live AgentOrchestrator Android path, or ActionEngine.",
                 "Race probes require enteredReasoning/enteredTransfer latch hit; otherwise INCONCLUSIVE.",
                 "World observations are SYNTHETIC_DIAGNOSTIC only — not device attestation.",
-                "Direct GoalReasoningCore.propose remains callable in lab helpers; verifySeen blocks untrusted Seen."
+                "Direct GoalReasoningCore.propose remains callable in lab helpers; port-owned verify blocks untrusted Seen.",
+                "VerifiedSeen is port-sealed; public world-provider install is always synthetic (factEligible=false)."
             ),
             deviceScopeNote =
                 "DEVICE VERIFIED is an external owner outcome, not a result of this automatic probe set."

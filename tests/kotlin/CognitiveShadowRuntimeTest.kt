@@ -187,69 +187,62 @@ fun main() {
 
     probe("stale_meaningRevision_untrusted") {
         withPrepared { task ->
-            val epoch = AgentCommandCancellation.snapshot()
-            val snap = TaskContext.currentMeaningIfFresh(epoch)!!
-            val currency = CognitiveShadowPort.TrustedCurrency(
-                task.taskId, task.requestGeneration, epoch, snap.token.revision,
-                CognitiveShadowPort.Gen.Available(1), CognitiveShadowPort.Gen.Available(1)
-            )
-            val seen = CognitiveShadowPort.Observation.Seen(
-                CognitiveShadowPort.TypedShadowProposal(
-                    "audio.media.set_volume", task.taskId, task.taskId + 1, snap.token.revision, 1
-                ),
-                currency,
-                CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC
-            )
-            val stale = currency.copy(meaningRevision = snap.token.revision + 1)
-            // Forged claimedCurrency vs supplier post (not a live provider flip).
-            val v = CognitiveShadowPort.verifySeen(seen, currency, { stale }) { true }
-            check(v is CognitiveShadowPort.Observation.Rejected)
-            check((v as CognitiveShadowPort.Observation.Rejected).reason.contains("STALE") ||
-                v.reason.contains("UNTRUSTED")) { "reason=${v.reason}" }
+            // Malicious adapter returns Seen whose claimed meaningRevision differs from pre.
+            CognitiveShadowPort.install { req, _ ->
+                val forged = req.currency.copy(meaningRevision = req.currency.meaningRevision + 1)
+                CognitiveShadowPort.Observation.Seen(
+                    CognitiveShadowPort.TypedShadowProposal(
+                        "audio.media.set_volume", task.taskId, task.taskId + 1,
+                        forged.meaningRevision, req.currency.worldOrNull()!!
+                    ),
+                    forged,
+                    CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC
+                )
+            }
+            val obs = AgentRuntime.observeCognitiveVolumeShadow(volume)
+            check(obs is CognitiveShadowPort.Observation.Rejected) { "got $obs" }
+            check((obs as CognitiveShadowPort.Observation.Rejected).reason.contains("UNTRUSTED") ||
+                obs.reason.contains("STALE")) { "reason=${obs.reason}" }
         }
     }
 
     probe("stale_requestGeneration_untrusted") {
         withPrepared { task ->
-            val epoch = AgentCommandCancellation.snapshot()
-            val snap = TaskContext.currentMeaningIfFresh(epoch)!!
-            val currency = CognitiveShadowPort.TrustedCurrency(
-                task.taskId, task.requestGeneration, epoch, snap.token.revision,
-                CognitiveShadowPort.Gen.Available(1), CognitiveShadowPort.Gen.Available(1)
-            )
-            val seen = CognitiveShadowPort.Observation.Seen(
-                CognitiveShadowPort.TypedShadowProposal(
-                    "audio.media.set_volume", task.taskId, task.taskId + 1, snap.token.revision, 1
-                ),
-                currency,
-                CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC
-            )
-            val stale = currency.copy(requestGeneration = task.requestGeneration + 99)
-            val v = CognitiveShadowPort.verifySeen(seen, currency, { stale }) { true }
-            check(v is CognitiveShadowPort.Observation.Rejected)
+            CognitiveShadowPort.install { req, _ ->
+                val forged = req.currency.copy(requestGeneration = req.currency.requestGeneration + 99)
+                CognitiveShadowPort.Observation.Seen(
+                    CognitiveShadowPort.TypedShadowProposal(
+                        "audio.media.set_volume", task.taskId, task.taskId + 1,
+                        req.currency.meaningRevision, req.currency.worldOrNull()!!
+                    ),
+                    forged,
+                    CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC
+                )
+            }
+            val obs = AgentRuntime.observeCognitiveVolumeShadow(volume)
+            check(obs is CognitiveShadowPort.Observation.Rejected) { "got $obs" }
         }
     }
 
     probe("stale_worldEpoch_untrusted") {
         withPrepared { task ->
-            val epoch = AgentCommandCancellation.snapshot()
-            val snap = TaskContext.currentMeaningIfFresh(epoch)!!
-            val currency = CognitiveShadowPort.TrustedCurrency(
-                task.taskId, task.requestGeneration, epoch, snap.token.revision,
-                CognitiveShadowPort.Gen.Available(1), CognitiveShadowPort.Gen.Available(5)
-            )
-            val seen = CognitiveShadowPort.Observation.Seen(
-                CognitiveShadowPort.TypedShadowProposal(
-                    "audio.media.set_volume", task.taskId, task.taskId + 1, snap.token.revision, 5
-                ),
-                currency,
-                CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC
-            )
-            val stale = currency.copy(worldEpoch = CognitiveShadowPort.Gen.Available(6))
-            val v = CognitiveShadowPort.verifySeen(seen, currency, { stale }) { true }
-            check(v is CognitiveShadowPort.Observation.Rejected)
-            val reason = (v as CognitiveShadowPort.Observation.Rejected).reason
-            check(reason.contains("STALE_WORLD") || reason.contains("UNTRUSTED")) { "reason=$reason" }
+            CognitiveShadowPort.install { req, _ ->
+                val forged = req.currency.copy(worldEpoch = CognitiveShadowPort.Gen.Available(
+                    (req.currency.worldOrNull() ?: 1L) + 1L
+                ))
+                CognitiveShadowPort.Observation.Seen(
+                    CognitiveShadowPort.TypedShadowProposal(
+                        "audio.media.set_volume", task.taskId, task.taskId + 1,
+                        req.currency.meaningRevision, forged.worldOrNull()!!
+                    ),
+                    forged,
+                    CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC
+                )
+            }
+            val obs = AgentRuntime.observeCognitiveVolumeShadow(volume)
+            check(obs is CognitiveShadowPort.Observation.Rejected) { "got $obs" }
+            val reason = (obs as CognitiveShadowPort.Observation.Rejected).reason
+            check(reason.contains("STALE") || reason.contains("UNTRUSTED")) { "reason=$reason" }
         }
     }
 
@@ -344,20 +337,21 @@ fun main() {
     }
 
     probe("untrusted_seen_without_currency_match") {
-        val forged = CognitiveShadowPort.Observation.Seen(
-            CognitiveShadowPort.TypedShadowProposal("audio.media.set_volume", 1, 2, 1, 1),
-            CognitiveShadowPort.TrustedCurrency(
-                1, 1, 0, 1,
-                CognitiveShadowPort.Gen.Available(1), CognitiveShadowPort.Gen.Available(1)
-            ),
-            CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC
-        )
-        val expected = CognitiveShadowPort.TrustedCurrency(
-            2, 1, 0, 1,
-            CognitiveShadowPort.Gen.Available(1), CognitiveShadowPort.Gen.Available(1)
-        )
-        val v = CognitiveShadowPort.verifySeen(forged, expected, { expected }) { true }
-        check(v is CognitiveShadowPort.Observation.Rejected)
+        withPrepared { task ->
+            CognitiveShadowPort.install { req, _ ->
+                val other = req.currency.copy(taskId = task.taskId + 99)
+                CognitiveShadowPort.Observation.Seen(
+                    CognitiveShadowPort.TypedShadowProposal(
+                        "audio.media.set_volume", other.taskId, other.taskId + 1,
+                        other.meaningRevision, other.worldOrNull()!!
+                    ),
+                    other,
+                    CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC
+                )
+            }
+            val v = AgentRuntime.observeCognitiveVolumeShadow(volume)
+            check(v is CognitiveShadowPort.Observation.Rejected) { "got $v" }
+        }
     }
 
     probe("unavailable_session_generation_rejected") {
@@ -524,7 +518,14 @@ fun main() {
     }
 
     probe("provider_unavailable_during_reasoning_rejected") {
-        CognitiveShadowDiagnosticProviders.install()
+        // Same provider instance returns null mid-flight (no installGeneration bump).
+        val sessionHold = java.util.concurrent.atomic.AtomicReference<Long?>(1L)
+        CognitiveShadowPort.installSessionProvider { sessionHold.get() }
+        CognitiveShadowPort.installWorldEpochProvider(object : CognitiveShadowPort.WorldEpochProvider {
+            override fun currentWorldEpoch() = 1L
+            override fun provenance() = CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC
+        })
+        CognitiveShadowPort.installVolumeFactsProvider { 6 to 15 }
         CognitiveShadowPort.install(CognitiveShadowLabAdapter)
         val entered = CountDownLatch(1)
         val cont = CountDownLatch(1)
@@ -538,7 +539,7 @@ fun main() {
                 box.set(AgentRuntime.observeCognitiveVolumeShadow(volume) { true })
             }
             check(entered.await(3, TimeUnit.SECONDS)) { "INCONCLUSIVE: reasoning window not entered" }
-            CognitiveShadowPort.installSessionProvider(null) // becomes Unavailable
+            sessionHold.set(null)
             cont.countDown()
             pool.shutdown()
             check(pool.awaitTermination(5, TimeUnit.SECONDS))
@@ -586,34 +587,84 @@ fun main() {
     }
 
     probe("caller_DEVICE_ADAPTER_label_not_fact_with_synthetic_provider") {
-        CognitiveShadowDiagnosticProviders.install()
-        val epoch = AgentCommandCancellation.snapshot()
-        val (task, snap) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        // Public install wraps provider: even isTrustedDeviceFact=true + DEVICE claim → synthetic.
+        CognitiveShadowPort.installSessionProvider { 1L }
+        CognitiveShadowPort.installWorldEpochProvider(object : CognitiveShadowPort.WorldEpochProvider {
+            override fun currentWorldEpoch() = 1L
+            override fun provenance() = CognitiveShadowPort.Provenance.DEVICE_ADAPTER_CLAIM
+            override fun isTrustedDeviceFact() = true
+        })
+        CognitiveShadowPort.installVolumeFactsProvider { 6 to 15 }
+        CognitiveShadowPort.install(CognitiveShadowLabAdapter)
+        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
         try {
-            val currency = CognitiveShadowPort.TrustedCurrency(
-                task.taskId, task.requestGeneration, epoch, snap.token.revision,
-                CognitiveShadowPort.Gen.Available(CognitiveShadowDiagnosticProviders.session()),
-                CognitiveShadowPort.Gen.Available(CognitiveShadowDiagnosticProviders.world())
-            )
-            // Caller elevates label — must not become a device fact.
-            val seen = CognitiveShadowPort.Observation.Seen(
-                CognitiveShadowPort.TypedShadowProposal(
-                    "audio.media.set_volume", task.taskId, task.taskId + 1,
-                    snap.token.revision, currency.worldOrNull()!!
-                ),
-                currency,
-                CognitiveShadowPort.Provenance.DEVICE_ADAPTER_CLAIM
-            )
-            val v = CognitiveShadowPort.verifySeen(seen, currency, { currency }) { true }
+            val v = AgentRuntime.observeCognitiveVolumeShadow(volume)
             check(v is CognitiveShadowPort.Observation.VerifiedSeen) { "got $v" }
             val verified = v as CognitiveShadowPort.Observation.VerifiedSeen
             check(verified.provenance == CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC)
             check(!verified.factEligible && verified.diagnosticOnly)
+            check(!CognitiveShadowPort.isTrustedDeviceFactSource())
             MockShadowActionConsumer.reset()
             val refused = MockShadowActionConsumer.tryDispatch(verified, allowAndroidActions = true)
             check(refused.isFailure)
             check(MockShadowActionConsumer.lastReason == "SYNTHETIC_NOT_FACT")
         } finally {
+            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+        }
+    }
+
+    probe("bypass_verify_with_forged_VerifiedSeen_seal_rejected") {
+        // Public verifySeen(supplier) removed; forged VerifiedSeen without port SEAL fails.
+        val currency = CognitiveShadowPort.TrustedCurrency(
+            1, 1, 0, 1,
+            CognitiveShadowPort.Gen.Available(1), CognitiveShadowPort.Gen.Available(1),
+            sessionProviderGeneration = 0, worldProviderGeneration = 0
+        )
+        val forged = runCatching {
+            CognitiveShadowPort.Observation.VerifiedSeen(
+                CognitiveShadowPort.TypedShadowProposal("audio.media.set_volume", 1, 2, 1, 1),
+                currency,
+                CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC,
+                factEligible = true,
+                seal = Any()
+            )
+        }
+        check(forged.isFailure) { "forged VerifiedSeen must not construct" }
+        check(forged.exceptionOrNull()?.message?.contains("UNTRUSTED_VERIFIED_SEEN_FORGERY") == true)
+    }
+
+    probe("provider_replaced_same_worldEpoch_rejected") {
+        CognitiveShadowDiagnosticProviders.install()
+        CognitiveShadowPort.install(CognitiveShadowLabAdapter)
+        val fixedWorld = CognitiveShadowDiagnosticProviders.world()
+        val entered = CountDownLatch(1)
+        val cont = CountDownLatch(1)
+        CognitiveShadowLabAdapter.enteredReasoningLatch = entered
+        CognitiveShadowLabAdapter.continueReasoningLatch = cont
+        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        val pool = Executors.newSingleThreadExecutor()
+        val box = java.util.concurrent.atomic.AtomicReference<CognitiveShadowPort.Observation?>(null)
+        try {
+            pool.execute {
+                box.set(AgentRuntime.observeCognitiveVolumeShadow(volume) { true })
+            }
+            check(entered.await(3, TimeUnit.SECONDS)) { "INCONCLUSIVE: reasoning window not entered" }
+            // Replace world provider keeping the same epoch value.
+            CognitiveShadowPort.installWorldEpochProvider(object : CognitiveShadowPort.WorldEpochProvider {
+                override fun currentWorldEpoch() = fixedWorld
+                override fun provenance() = CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC
+            })
+            cont.countDown()
+            pool.shutdown()
+            check(pool.awaitTermination(5, TimeUnit.SECONDS))
+            val obs = box.get()
+            check(obs is CognitiveShadowPort.Observation.Rejected) { "got $obs" }
+            check((obs as CognitiveShadowPort.Observation.Rejected).reason == "PROVIDER_REPLACED") {
+                "reason=${obs.reason}"
+            }
+        } finally {
+            cont.countDown()
+            pool.shutdownNow()
             LabCognitiveShadowRunner.cleanupPreparedTask(task)
         }
     }
