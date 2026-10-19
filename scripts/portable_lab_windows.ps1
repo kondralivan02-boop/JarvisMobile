@@ -144,8 +144,13 @@ $head = (& $git -C $repo rev-parse HEAD).Trim()
 if ($LASTEXITCODE -ne 0 -or $head -ne $ExpectedCommit.ToLowerInvariant()) {
     throw "HEAD_MISMATCH: expected $ExpectedCommit; actual $head"
 }
-$branch = (& $git -C $repo branch --show-current).Trim()
-if ($LASTEXITCODE -ne 0 -or $branch -ne 'experiment/lab-cognitive-e3-1b-android-sampler-20261019') {
+# An isolated worktree can intentionally be pinned at the exact requested SHA
+# with detached HEAD. Keep the exact-SHA and clean-tree gates above/below.
+# Out-String avoids calling .Trim() on $null when Git prints no branch name.
+$branch = (& $git -C $repo branch --show-current | Out-String).Trim()
+if ($LASTEXITCODE -ne 0) { throw 'BRANCH_QUERY_FAILED' }
+$detached = [string]::IsNullOrWhiteSpace($branch)
+if (-not $detached -and $branch -ne 'experiment/lab-cognitive-e3-1b-android-sampler-20261019') {
     throw "WRONG_BRANCH: $branch"
 }
 $dirty = (& $git -C $repo status --porcelain)
@@ -163,7 +168,8 @@ foreach ($propertiesFile in @((Join-Path $repo 'gradle.properties'),
         }
     }
 }
-Write-Host "SOURCE VERIFIED: $branch @ $head; working tree clean"
+if ($detached) { Write-Host "SOURCE VERIFIED: detached HEAD @ $head; working tree clean" }
+else { Write-Host "SOURCE VERIFIED: $branch @ $head; working tree clean" }
 
 $python = $PythonExe
 if (-not $python) { $python = Find-Exe @('D:\Tools\Python\python.exe', 'python.exe') }
