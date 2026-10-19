@@ -35,6 +35,9 @@ object LabCognitiveMemoryV3Runner {
     const val DEFAULT_PSS_WATCHDOG_EVERY_N = 500
 
     val MEMORY_CHECKPOINTS = intArrayOf(0, 64, 256, 500, 1000, 2000, 3000, 4000, 5000)
+    /** Sentinel for the post-SAFETY checkpoint row (not a task index). */
+    const val CHECKPOINT_POST_SAFETY = Int.MIN_VALUE
+    const val CHECKPOINT_POST_SAFETY_LABEL = "POST_SAFETY"
 
     enum class StageKind { BENCHMARK, MEMORY_STRESS, SAFETY_X50 }
     enum class Verdict { PASS, FAIL, SKIPPED, ABORTED, INCONCLUSIVE }
@@ -258,13 +261,13 @@ object LabCognitiveMemoryV3Runner {
             "PSS/native are sampled only at start/end, MEMORY checkpoints, post-SAFETY, " +
                 "and every pssWatchdogEveryN=${config.pssWatchdogEveryN} tasks (never every iteration).",
             "BENCHMARK excludes forced GC; MEMORY_STRESS GC runs only at checkpoints, outside timed ops.",
-            "SAFETY_X50 uses deterministic single-thread state-change simulation " +
-                "(STOP/rebind mid-propose via live sampler / observation hook), " +
-                "NOT a real multithreaded race harness. " +
-                "Parallel start exclusion is covered by a separate multithreaded JVM lock test.",
+            "SAFETY_X50 = deterministic single-thread simulation (not a race harness).",
+            "Parallel Stress/MemoryV3 start exclusion: multithreaded JVM lock test " +
+                "(LabCognitiveDiagnosticRunLockTest).",
             "If the Scenarios list in the UI is empty, stats.runs may still include " +
                 "internal SAFETY diagnostic scenarios.",
-            "A single PSS/heap sample never declares a leak; contradictory trends → INCONCLUSIVE."
+            "A single PSS/heap sample never declares a leak; contradictory trends → INCONCLUSIVE.",
+            "POST_SAFETY scopes/stored may be 0 after SAFETY restarts IsolatedCognitiveCycle."
         )
 
         fun timedOut(): Boolean =
@@ -558,14 +561,15 @@ object LabCognitiveMemoryV3Runner {
                 "no_memory_5000_checkpoint_for_compare"
             }
             postSafetyCheckpoint = MemoryCheckpoint(
-                atTask = -1,
+                atTask = CHECKPOINT_POST_SAFETY,
                 heapBeforeGcBytes = beforeGc.heapUsedBytes,
                 heapAfterGcBytes = afterGc.heapUsedBytes,
                 pssBytes = afterGc.pssBytes,
                 nativeHeapBytes = afterGc.nativeHeapBytes,
                 seenScopes = IsolatedCognitiveCycle.seenScopeCount(),
                 storedFeedback = IsolatedCognitiveCycle.stored().size,
-                note = "post_SAFETY; $compareNote; " +
+                note = "$CHECKPOINT_POST_SAFETY_LABEL; $compareNote; " +
+                    "scopes/stored often 0 because SAFETY restarts the cycle; " +
                     "heapSrc=${afterGc.heapSource}; pssSrc=${afterGc.pssSource}"
             )
 
