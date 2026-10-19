@@ -117,8 +117,9 @@ object AgentRuntime {
      * Э2.1: observe the **existing** TaskContext task + meaning. Does not call
      * [TaskContext.begin] or [TaskContext.cancel]. Without a live structured
      * volume meaning (downSteps), returns [CognitiveShadowPort.Observation.Skipped].
-     * Optional [volumeIndex]/[volumeMax] supply synthetic diagnostic world facts
-     * only when a WorldEpochProvider is installed; they are not trusted device reads.
+     * Optional [volumeIndex]/[volumeMax] supply volume hint numbers for the request.
+     * They do not grant [CognitiveShadowPort.Observation.VerifiedSeen.factEligible];
+     * trust comes only from the private runtime-owned trusted world (Э3.1), OFF by default.
      */
     fun observeExistingStructuredVolumeMeaning(
         volumeIndex: Int?,

@@ -4,13 +4,13 @@ import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Neutral read-only Cognitive Core ↔ AgentRuntime boundary (Э2.5).
+ * Neutral read-only Cognitive Core ↔ AgentRuntime boundary (Э3.1).
  *
  * Lives in src/main so AgentRuntime can call it without depending on src/lab.
- * Production task currency is read from a **private fixed** [RuntimeTaskStateSource]
- * (TaskContext + AgentCommandCancellation only). There is no public bind/replace/
- * token mint that can swap that source. [Isolated] is a separate engine for
- * JVM/lab races; mutating an Isolated instance cannot affect production.
+ * Production task currency is read from a **private fixed** [RuntimeTaskStateSource].
+ * Trusted device world/volume is a **private runtime-owned** provider, OFF by default;
+ * public install paths cannot mint [DeviceTrustToken] or inject a trusted provider.
+ * [Isolated] is a separate engine for JVM/lab races and cannot mutate production.
  */
 object CognitiveShadowPort {
     data class VolumeHint(
@@ -190,9 +190,14 @@ object CognitiveShadowPort {
         }
     }
 
+    /**
+     * Unmintable trust capability. Private constructor + empty companion: no public
+     * or same-module mint path. [installTrustedDeviceWorldEpochProvider] refuses
+     * regardless (Э3.1).
+     */
     class DeviceTrustToken private constructor() {
         companion object {
-            // No minting API in this stage.
+            // Intentionally empty — no mint API.
         }
     }
 
@@ -219,10 +224,28 @@ object CognitiveShadowPort {
         @Volatile private var volumeFactsProvider: VolumeFactsProvider? = null
         @Volatile private var taskStateSource: TaskStateSource = fixedIdentitySource
         @Volatile private var trustedDeviceWorld: WorldEpochProvider? = null
+        @Volatile private var runtimeTrustedActive = false
 
         private val sessionInstallGeneration = AtomicLong(0L)
         private val worldInstallGeneration = AtomicLong(0L)
         private val taskSourceInstallGeneration = AtomicLong(1L)
+        private val runtimeTrustedWorldEpoch = AtomicLong(1L)
+        private val runtimeTrustedVolume = AtomicReference(6 to 15)
+
+        /** Private identity — never constructed or installed via public APIs. */
+        private val runtimeOwnedTrustedWorld = object : WorldEpochProvider {
+            override fun currentWorldEpoch(): Long? {
+                if (!runtimeTrustedActive) return null
+                val v = runtimeTrustedWorldEpoch.get()
+                return if (v > 0L) v else null
+            }
+            override fun provenance(): Provenance = Provenance.DEVICE_ADAPTER_CLAIM
+            override fun isTrustedDeviceFact(): Boolean = runtimeTrustedActive
+        }
+
+        private val runtimeOwnedTrustedVolume = VolumeFactsProvider {
+            if (!runtimeTrustedActive) null else runtimeTrustedVolume.get()
+        }
         private val last = AtomicReference<Observation?>(null)
         private val observeCount = AtomicLong(0L)
         private val rejectCount = AtomicLong(0L)
@@ -243,23 +266,73 @@ object CognitiveShadowPort {
         }
 
         fun installWorldEpochProvider(provider: WorldEpochProvider?) {
+            // Public path is always diagnostic; demotes any prior trusted activation.
+            runtimeTrustedActive = false
             worldProvider = provider?.let { DiagnosticWorldEpochGate(it) }
             trustedDeviceWorld = null
             worldInstallGeneration.incrementAndGet()
         }
 
+        /**
+         * Public trusted install is forbidden (Э3.1). Never mutates; never accepts
+         * caller-supplied providers as factEligible sources.
+         */
         @Suppress("UNUSED_PARAMETER")
         fun installTrustedDeviceWorldEpochProvider(
-            token: DeviceTrustToken,
-            provider: WorldEpochProvider
-        ) {
-            worldProvider = provider
-            trustedDeviceWorld = provider
-            worldInstallGeneration.incrementAndGet()
-        }
+            token: DeviceTrustToken?,
+            provider: WorldEpochProvider?
+        ): String = "TRUSTED_DEVICE_INSTALL_FORBIDDEN"
 
         fun installVolumeFactsProvider(provider: VolumeFactsProvider?) {
+            // Does not grant trust; trusted volume is only [runtimeOwnedTrustedVolume].
+            if (runtimeTrustedActive && volumeFactsProvider === runtimeOwnedTrustedVolume) {
+                // Keep trusted volume identity while trusted mode is on.
+                return
+            }
             volumeFactsProvider = provider
+        }
+
+        fun isRuntimeTrustedDeviceWorldActive(): Boolean =
+            runtimeTrustedActive &&
+                worldProvider === runtimeOwnedTrustedWorld &&
+                trustedDeviceWorld === runtimeOwnedTrustedWorld
+
+        /**
+         * Activates the private runtime-owned trusted world/volume. Does not accept
+         * a caller-supplied provider. OFF until called; experimental.
+         */
+        fun activateRuntimeOwnedTrustedWorld(): String {
+            runtimeTrustedActive = true
+            worldProvider = runtimeOwnedTrustedWorld
+            trustedDeviceWorld = runtimeOwnedTrustedWorld
+            volumeFactsProvider = runtimeOwnedTrustedVolume
+            worldInstallGeneration.incrementAndGet()
+            return "OK"
+        }
+
+        fun deactivateRuntimeOwnedTrustedWorld(): String {
+            val wasTrusted = worldProvider === runtimeOwnedTrustedWorld
+            runtimeTrustedActive = false
+            trustedDeviceWorld = null
+            if (wasTrusted) {
+                worldProvider = null
+                volumeFactsProvider = null
+                worldInstallGeneration.incrementAndGet()
+            }
+            return "OK"
+        }
+
+        fun bumpRuntimeTrustedWorldEpoch(): String {
+            if (!runtimeTrustedActive) return "TRUSTED_WORLD_INACTIVE"
+            runtimeTrustedWorldEpoch.incrementAndGet()
+            return "OK"
+        }
+
+        fun setRuntimeTrustedVolumeFacts(index: Int, max: Int): String {
+            if (!runtimeTrustedActive) return "TRUSTED_WORLD_INACTIVE"
+            if (max <= 0 || index !in 0..max) return "TRUSTED_VOLUME_INVALID"
+            runtimeTrustedVolume.set(index to max)
+            return "OK"
         }
 
         fun sessionProviderGeneration(): Long = sessionInstallGeneration.get()
@@ -460,6 +533,7 @@ object CognitiveShadowPort {
             worldProvider = null
             volumeFactsProvider = null
             trustedDeviceWorld = null
+            runtimeTrustedActive = false
             sessionInstallGeneration.incrementAndGet()
             worldInstallGeneration.incrementAndGet()
             // taskStateSource + taskSourceInstallGeneration intentionally untouched
@@ -509,11 +583,22 @@ object CognitiveShadowPort {
         fun replaceTaskStateSourceForTests(source: TaskStateSource?): String =
             engine.replaceTaskStateSourceForTests(source)
         fun restoreRuntimeTaskStateSourceForTests() = engine.restoreRuntimeTaskStateSourceForTests()
+        fun activateRuntimeOwnedTrustedWorld(): String =
+            engine.activateRuntimeOwnedTrustedWorld()
+        fun deactivateRuntimeOwnedTrustedWorld(): String =
+            engine.deactivateRuntimeOwnedTrustedWorld()
+        fun isRuntimeTrustedDeviceWorldActive(): Boolean =
+            engine.isRuntimeTrustedDeviceWorldActive()
+        fun bumpRuntimeTrustedWorldEpoch(): String = engine.bumpRuntimeTrustedWorldEpoch()
+        fun setRuntimeTrustedVolumeFacts(index: Int, max: Int): String =
+            engine.setRuntimeTrustedVolumeFacts(index, max)
+        fun isTrustedDeviceFactSource(): Boolean = engine.isTrustedDeviceFactSource()
         fun observe(request: Request, stillActive: () -> Boolean): Observation =
             engine.observe(request, stillActive)
         fun clearStatsForTests() = engine.clearStatsForTests()
         fun resetProvidersForTests() = engine.resetProvidersForTests()
         fun stats(): Stats = engine.stats()
+        fun worldProviderGeneration(): Long = engine.worldProviderGeneration()
 
         companion object {
             fun forTests(): Isolated = Isolated(
@@ -527,6 +612,21 @@ object CognitiveShadowPort {
 
     fun isolatedForTests(): Isolated = Isolated.forTests()
 
+    /**
+     * Experimental enablement of the **private** runtime-owned trusted device world.
+     * OFF by default. Does not accept a caller-supplied provider (cannot inject trust).
+     * Public visibility is not a trust boundary — enabling only activates the private
+     * sampler; [installTrustedDeviceWorldEpochProvider] remains forbidden.
+     */
+    object RuntimeTrustedDeviceAccess {
+        fun enable(): String = production.activateRuntimeOwnedTrustedWorld()
+        fun disable(): String = production.deactivateRuntimeOwnedTrustedWorld()
+        fun isActive(): Boolean = production.isRuntimeTrustedDeviceWorldActive()
+        fun bumpWorldEpoch(): String = production.bumpRuntimeTrustedWorldEpoch()
+        fun setVolumeFacts(index: Int, max: Int): String =
+            production.setRuntimeTrustedVolumeFacts(index, max)
+    }
+
     // --- Production façade (AgentRuntime uses only these) ---
 
     fun enabled(): Boolean = production.enabled()
@@ -535,10 +635,11 @@ object CognitiveShadowPort {
         production.installSessionProvider(provider)
     fun installWorldEpochProvider(provider: WorldEpochProvider?) =
         production.installWorldEpochProvider(provider)
+    @Suppress("UNUSED_PARAMETER")
     fun installTrustedDeviceWorldEpochProvider(
-        token: DeviceTrustToken,
-        provider: WorldEpochProvider
-    ) = production.installTrustedDeviceWorldEpochProvider(token, provider)
+        token: DeviceTrustToken?,
+        provider: WorldEpochProvider?
+    ): String = production.installTrustedDeviceWorldEpochProvider(token, provider)
     fun installVolumeFactsProvider(provider: VolumeFactsProvider?) =
         production.installVolumeFactsProvider(provider)
     fun sessionProviderGeneration(): Long = production.sessionProviderGeneration()

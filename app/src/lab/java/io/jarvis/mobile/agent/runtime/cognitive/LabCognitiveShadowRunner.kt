@@ -816,8 +816,46 @@ object LabCognitiveShadowRunner {
             }
         }
 
+        probe("runtime_trusted_device_world_factEligible") {
+            CognitiveShadowPort.installSessionProvider { 1L }
+            CognitiveShadowPort.install(CognitiveShadowLabAdapter)
+            check(CognitiveShadowPort.RuntimeTrustedDeviceAccess.enable() == "OK")
+            val (task, _) = prepareExistingVolumeMeaning(2)
+            try {
+                val obs = AgentRuntime.observeCognitiveVolumeShadow(
+                    CognitiveShadowPort.VolumeHint(2, 6, 15)
+                )
+                check(obs is CognitiveShadowPort.Observation.VerifiedSeen) { "got $obs" }
+                val v = obs as CognitiveShadowPort.Observation.VerifiedSeen
+                check(v.factEligible)
+                check(v.provenance == CognitiveShadowPort.Provenance.DEVICE_ADAPTER_CLAIM)
+                check(v.androidDispatchCount == 0L)
+                "factEligible=true provenance=DEVICE_ADAPTER_CLAIM dispatch=0"
+            } finally {
+                cleanupPreparedTask(task)
+                CognitiveShadowPort.RuntimeTrustedDeviceAccess.disable()
+            }
+        }
+
+        probe("trusted_public_install_forbidden") {
+            check(
+                CognitiveShadowPort.installTrustedDeviceWorldEpochProvider(
+                    null,
+                    object : CognitiveShadowPort.WorldEpochProvider {
+                        override fun currentWorldEpoch() = 1L
+                        override fun provenance() =
+                            CognitiveShadowPort.Provenance.DEVICE_ADAPTER_CLAIM
+                        override fun isTrustedDeviceFact() = true
+                    }
+                ) == "TRUSTED_DEVICE_INSTALL_FORBIDDEN"
+            )
+            check(!CognitiveShadowPort.isTrustedDeviceFactSource())
+            "TRUSTED_DEVICE_INSTALL_FORBIDDEN"
+        }
+
         // Always leave OFF.
         CognitiveShadowLabAdapter.clearRaceHooks()
+        CognitiveShadowPort.RuntimeTrustedDeviceAccess.disable()
         CognitiveShadowPort.install(null)
         CognitiveShadowDiagnosticProviders.uninstall()
         CognitiveShadowPort.resetProvidersForTests()
@@ -847,6 +885,7 @@ object LabCognitiveShadowRunner {
                 "VerifiedSeen is port-sealed; public world-provider install is always synthetic (factEligible=false).",
                 "Production TaskStateSource is private/fixed; public install/replace/token mint refuse.",
                 "Isolated harness alone may replace its own source for TASK_SOURCE_REPLACED races.",
+                "Trusted device world is private runtime-owned; OFF by default; public trusted install FORBIDDEN.",
                 "pass=$passCount fail=$failCount inconclusive=$incCount"
             ),
             deviceScopeNote =
@@ -860,7 +899,7 @@ object LabCognitiveShadowRunner {
         val passCount = report.probes.count { it.verdict == ProbeVerdict.PASS }
         val failCount = report.probes.count { it.verdict == ProbeVerdict.FAIL }
         val incCount = report.probes.count { it.verdict == ProbeVerdict.INCONCLUSIVE }
-        appendLine("=== Э2.5 Cognitive Shadow Diagnostic ===")
+        appendLine("=== Э3.1 Cognitive Shadow Diagnostic ===")
         appendLine("verdict=${report.verdict}")
         appendLine("pass=$passCount fail=$failCount inconclusive=$incCount")
         appendLine("androidDispatchCount=${report.androidDispatchCount}")

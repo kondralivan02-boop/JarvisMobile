@@ -1,37 +1,48 @@
-# Э3 Handoff — after Э2.5 runtime binding
+# Э3 Handoff — after Э3.1 trusted device state
 
-**From:** `experiment/lab-cognitive-e2-5-runtime-binding-20261019`  
-**Parent Э2.4 HEAD:** `9dd981546135dd244ae046db1aba76801da28f73`  
-**DEVICE VERIFIED:** NO · **BUILT:** NO · **Э3:** HOLD · **PR:** none
+**From:** `experiment/lab-cognitive-e3-1-trusted-device-state-20261019`  
+**Parent Э2.5 HEAD:** `71b01edfb70123493c5d73f8c6c6bc8d1371192c`  
+**DEVICE VERIFIED:** NO · **BUILT:** NO · **Э3.2+:** HOLD · **PR:** none
 
-## What Э2.5 closed (D1–D3)
+## What Э3.1 closed
 
-1. **D1:** Production `replaceTaskStateSourceForTests` never mutates — returns `TASK_SOURCE_REPLACE_FORBIDDEN`. Task source is a **private fixed** `RuntimeTaskStateSource` inside the port.
-2. **D2:** `resetProvidersForTests` clears only session/world/volume — never clears task-source identity or unlocks a token. `issueTaskStateBindTokenOnce` always returns null.
-3. **D3:** No first-caller token mint / lazy foreign bind. AgentRuntime checks `isRuntimeTaskSourceBound()` (identity) → else `TASK_SOURCE_NOT_RUNTIME_BOUND`.
-4. **Isolated harness:** `CognitiveShadowPort.isolatedForTests()` is a separate engine; only it may replace its own source for `TASK_SOURCE_REPLACED` races. Cannot mutate production.
-
-## Visibility note (not a trust boundary)
-
-- `internal` is **not** relied on for security: same-module JVM tests see `internal`.
-- Private: `RuntimeTaskStateSource`, `Engine`, `Isolated` constructor, SEAL.
-- Public production stubs that refuse: `installTaskStateSource`→false, `replaceTaskStateSourceForTests`→FORBIDDEN, `issueTaskStateBindTokenOnce`→null, `bindTaskStateSource`→BIND_FORBIDDEN.
-- Public: `isolatedForTests()` / `Isolated` methods (isolated only).
+1. **Private runtime-owned trusted world/volume** inside `CognitiveShadowPort.Engine` — identity `runtimeOwnedTrustedWorld` / `runtimeOwnedTrustedVolume`. OFF by default.
+2. **Public trusted install forbidden:** `installTrustedDeviceWorldEpochProvider` → `TRUSTED_DEVICE_INSTALL_FORBIDDEN` (no mutation). `DeviceTrustToken` remains unmintable.
+3. **Public `installWorldEpochProvider` always diagnostic** (`DiagnosticWorldEpochGate`) and **demotes** any prior trusted activation.
+4. **`RuntimeTrustedDeviceAccess.enable/disable`** activates only the private provider (no caller-supplied provider). Experimental; OFF by default.
+5. **`factEligible=true`** only when `isTrustedDeviceFactSource()` (private identity + `DEVICE_ADAPTER_CLAIM`). Synthetic self-declaration stays `factEligible=false` / `SYNTHETIC_NOT_FACT`.
+6. Currency recheck retained: cancel, stale world, `PROVIDER_REPLACED`, parallel `shouldContinue`.
+7. **No live ActionEngine** — even factEligible VerifiedSeen → consumer `SHADOW_NOT_EXECUTABLE`; `androidDispatchCount=0`.
 
 ## JVM evidence
 
-- shadow **pass=35 fail=0 inconclusive=0**
-- Mandatory: foreign register, production replace forbidden, reset/recapture, isolated TASK_SOURCE_REPLACED, parallel shouldContinue, normal VerifiedSeen
+- shadow **pass=44 fail=0 inconclusive=0**
+- New: trusted install forbidden, self-declared synthetic, factEligible path, demote, STALE_WORLD / PROVIDER_REPLACED / cancel / parallel under trusted mode
 
-## What Э3 must do (HOLD)
+## Visibility (not a trust boundary)
 
-1. Owner decision on live execution from `factEligible` VerifiedSeen only.
-2. Trusted device provider only via unmintable `DeviceTrustToken`.
-3. diagnosticsLab APK only on owner request.
+| Member | Visibility | Behavior |
+|--------|------------|----------|
+| `RuntimeTrustedDeviceAccess.enable/disable/isActive/bumpWorldEpoch/setVolumeFacts` | public | enables **private** sampler only; OFF by default |
+| `installTrustedDeviceWorldEpochProvider` | public | always FORBIDDEN |
+| `installWorldEpochProvider` | public | diagnostic gate; demotes trust |
+| `DeviceTrustToken` | public class, private ctor | unmintable |
+| `isTrustedDeviceFactSource` | public | identity check |
+| `runtimeOwnedTrustedWorld` / Engine | private | not callable |
+| `internal` | — | **not** used as security |
+
+Residual: anyone can call `RuntimeTrustedDeviceAccess.enable()` (elevates factEligible using private sampler values, not inject a foreign provider). Reflection can reach privates — not a security mechanism.
+
+## What next (HOLD — do not start in this stage)
+
+1. Wire private sampler to real Android read-only APIs (AudioManager etc.) without new permissions — only when owner requests.
+2. Owner decision on live execution from factEligible VerifiedSeen (OwnerGate + AndroidOperationAuthority).
+3. diagnosticsLab APK / DEVICE VERIFIED only on owner request.
 4. Protected components untouched.
 
 ## Residual risks
 
-- `Isolated` is public API in src/main (by design for JVM/lab); misuse cannot alter production source but can confuse callers who use Isolated instead of AgentRuntime.
-- JVM reflection can still reach private fields — not treated as a security mechanism.
+- `RuntimeTrustedDeviceAccess.enable` is public experimental (documented).
+- Isolated harness still public for JVM races.
 - Direct `GoalReasoningCore.propose` residual; live ActionEngine not connected.
+- JVM epoch/volume values are private store defaults until real Android probe is owned-wired.
