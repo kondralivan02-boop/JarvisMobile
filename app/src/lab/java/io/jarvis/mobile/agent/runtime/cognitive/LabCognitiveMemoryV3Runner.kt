@@ -8,15 +8,19 @@ import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Cognitive Memory Validation V3 — Lab/diagnostics only.
+ * Cognitive Memory Validation V3 — Lab/diagnostics only (E1 hardened).
  *
  * Splits BENCHMARK (timed µs, no forced GC in series) from MEMORY_STRESS
  * (5000 unique taskIds, GC only at checkpoints). Safety checks repeat ×50 with
- * varying ids. Single-flight, cooperative stop, bounded time. No ActionEngine.
+ * varying ids. Single-flight via [LabCognitiveDiagnosticRunLock], cooperative
+ * stop, bounded time. No ActionEngine.
  *
- * Replay-protection boundary: [IsolatedCognitiveCycle.MAX_SEEN_SCOPES] LRU may
- * drop older scopes; after eviction, the same eventId in that scope is NOT
- * guaranteed to be rejected as DUPLICATE until process death.
+ * Heap (cheap) may be sampled every iteration for abort thresholds.
+ * PSS / native (expensive) only at checkpoints, start/end, post-SAFETY, and
+ * optionally every [Config.pssWatchdogEveryN] tasks — never on every iteration.
+ *
+ * LRU ([IsolatedCognitiveCycle.MAX_SEEN_SCOPES]) is bounded history, not a
+ * security boundary; ownership/generation checks gate live acceptance.
  */
 object LabCognitiveMemoryV3Runner {
     const val BENCHMARK_WARMUP = 20
@@ -27,6 +31,8 @@ object LabCognitiveMemoryV3Runner {
     const val DEFAULT_OVERALL_LIMIT_MS = 420_000L
     const val DEFAULT_HEAP_GROWTH_ABORT_BYTES = 48L * 1024L * 1024L
     const val DEFAULT_PSS_GROWTH_ABORT_BYTES = 64L * 1024L * 1024L
+    /** PSS watchdog period during MEMORY_STRESS (0 = checkpoints only). */
+    const val DEFAULT_PSS_WATCHDOG_EVERY_N = 500
 
     val MEMORY_CHECKPOINTS = intArrayOf(0, 64, 256, 500, 1000, 2000, 3000, 4000, 5000)
 
@@ -101,7 +107,8 @@ object LabCognitiveMemoryV3Runner {
         val benchmarkSamples: Int = BENCHMARK_SAMPLES,
         val memoryUniqueTasks: Int = MEMORY_UNIQUE_TASKS,
         val safetyRounds: Int = SAFETY_ROUNDS,
-        val requestGcAtCheckpoints: Boolean = true
+        val requestGcAtCheckpoints: Boolean = true,
+        val pssWatchdogEveryN: Int = DEFAULT_PSS_WATCHDOG_EVERY_N
     )
 
     data class Report(
@@ -116,16 +123,22 @@ object LabCognitiveMemoryV3Runner {
         val abortReason: String?,
         val limitations: List<String>,
         val replayProtectionNote: String =
-            "REPLAY_BOUNDARY: IsolatedCognitiveCycle keeps per-scope event ids " +
-                "only while the scope remains in the LRU (MAX_SEEN_SCOPES=" +
-                "${IsolatedCognitiveCycle.MAX_SEEN_SCOPES}). After eviction, a " +
-                "replay of the same eventId in that scope is NOT guaranteed to " +
-                "be DUPLICATE until process death. Do not claim process-lifetime " +
-                "replay rejection for every historical scope."
+            "REPLAY_BOUNDARY: LRU MAX_SEEN_SCOPES=" +
+                "${IsolatedCognitiveCycle.MAX_SEEN_SCOPES} is bounded history, " +
+                "NOT a security boundary. After eviction, the same eventId may " +
+                "be accepted again. Live acceptance requires a current owner + " +
+                "generation check; cancelled/replaced tasks are rejected " +
+                "independently of LRU. Do not claim process-lifetime replay " +
+                "rejection for every historical scope."
     )
 
-    fun interface MemorySampler {
+    /**
+     * [sample] may include expensive PSS/native.
+     * [sampleHeapOnly] must stay cheap (no Debug.getPss).
+     */
+    interface MemorySampler {
         fun sample(): MemorySample
+        fun sampleHeapOnly(): MemorySample
     }
 
     fun interface ProgressListener {
@@ -133,22 +146,27 @@ object LabCognitiveMemoryV3Runner {
     }
 
     fun interface GcRequester {
-        /** Best-effort; Runtime.gc() is not guaranteed. */
+        /** Best-effort; Runtime.gc() is not guaranteed. Must not run on UI thread. */
         fun requestGc()
     }
 
-    private val running = AtomicBoolean(false)
     private val stopRequested = AtomicBoolean(false)
     private val lastReport = AtomicReference<Report?>(null)
 
-    /** Own flag only — used by StressRunner mutual exclusion without recursion. */
-    fun isRunningExclusive(): Boolean = running.get()
+    fun isRunningExclusive(): Boolean =
+        LabCognitiveDiagnosticRunLock.holderIs(LabCognitiveDiagnosticRunLock.Owner.MEMORY_V3)
 
-    fun isRunning(): Boolean = running.get() || LabCognitiveStressRunner.isRunningExclusive()
+    fun isRunning(): Boolean = LabCognitiveDiagnosticRunLock.isBusy()
     fun lastReport(): Report? = lastReport.get()
+
+    /** Sets only this runner's stop flag (no cross-runner recursion). */
+    fun requestStopSignalOnly() {
+        stopRequested.set(true)
+    }
+
     fun requestStop() {
         stopRequested.set(true)
-        LabCognitiveStressRunner.requestStop()
+        LabCognitiveStressRunner.requestStopSignalOnly()
     }
 
     fun clearLastReport() {
@@ -161,16 +179,17 @@ object LabCognitiveMemoryV3Runner {
         gc: GcRequester = GcRequester { Runtime.getRuntime().gc() },
         listener: ProgressListener? = null
     ): Report? {
-        if (LabCognitiveStressRunner.isRunningExclusive()) return null
-        if (!running.compareAndSet(false, true)) return null
+        if (!LabCognitiveDiagnosticRunLock.tryAcquire(LabCognitiveDiagnosticRunLock.Owner.MEMORY_V3)) {
+            return null
+        }
         stopRequested.set(false)
         return try {
             val report = runInternal(config, memory, gc, listener)
             lastReport.set(report)
             report
         } finally {
-            running.set(false)
             stopRequested.set(false)
+            LabCognitiveDiagnosticRunLock.release(LabCognitiveDiagnosticRunLock.Owner.MEMORY_V3)
         }
     }
 
@@ -235,25 +254,36 @@ object LabCognitiveMemoryV3Runner {
         var overall = Verdict.PASS
         val limitations = mutableListOf(
             "Runtime.gc() is a hint only; heapAfterGc may not reflect a completed collection.",
-            "PSS via Debug.getPss/MemoryInfo is sampled at checkpoints only (not every iteration).",
+            "Heap (Runtime.total-free) may be sampled every iteration for abort thresholds.",
+            "PSS/native are sampled only at start/end, MEMORY checkpoints, post-SAFETY, " +
+                "and every pssWatchdogEveryN=${config.pssWatchdogEveryN} tasks (never every iteration).",
             "BENCHMARK excludes forced GC; MEMORY_STRESS GC runs only at checkpoints, outside timed ops.",
             "SAFETY_X50 uses deterministic single-thread state-change simulation " +
                 "(STOP/rebind mid-propose via live sampler / observation hook), " +
-                "NOT a real multithreaded race harness.",
+                "NOT a real multithreaded race harness. " +
+                "Parallel start exclusion is covered by a separate multithreaded JVM lock test.",
             "If the Scenarios list in the UI is empty, stats.runs may still include " +
-                "internal SAFETY diagnostic scenarios."
+                "internal SAFETY diagnostic scenarios.",
+            "A single PSS/heap sample never declares a leak; contradictory trends → INCONCLUSIVE."
         )
 
         fun timedOut(): Boolean =
             (System.nanoTime() - wallStart) / 1_000_000L > config.overallLimitMs
 
-        fun memAbort(baseline: MemorySample): String? {
-            val now = memory.sample()
+        /** Cheap heap-only abort check — does not call expensive PSS. */
+        fun heapAbort(baseline: MemorySample): String? {
+            val now = memory.sampleHeapOnly()
             val heapDelta = now.heapUsedBytes - baseline.heapUsedBytes
-            val pssDelta = now.pssBytes - baseline.pssBytes
             if (heapDelta > config.heapGrowthAbortBytes) {
                 return "HEAP_GROWTH_${heapDelta}_GT_${config.heapGrowthAbortBytes}"
             }
+            return null
+        }
+
+        /** Expensive PSS abort — checkpoints / watchdog only. */
+        fun pssAbort(baseline: MemorySample): String? {
+            val now = memory.sample()
+            val pssDelta = now.pssBytes - baseline.pssBytes
             if (baseline.pssBytes > 0L && now.pssBytes > 0L &&
                 pssDelta > config.pssGrowthAbortBytes
             ) {
@@ -287,7 +317,7 @@ object LabCognitiveMemoryV3Runner {
             if (timedOut()) {
                 benchVerdict = Verdict.ABORTED; benchAbort = "OVERALL_TIME_LIMIT"; break
             }
-            memAbort(startMem)?.let {
+            heapAbort(startMem)?.let {
                 benchVerdict = Verdict.ABORTED; benchAbort = it; break
             }
             val t0 = System.nanoTime()
@@ -381,7 +411,7 @@ object LabCognitiveMemoryV3Runner {
                 if (timedOut()) {
                     memVerdict = Verdict.ABORTED; memAbortReason = "OVERALL_TIME_LIMIT"; break
                 }
-                memAbort(startMem)?.let {
+                heapAbort(startMem)?.let {
                     memVerdict = Verdict.ABORTED; memAbortReason = it; break
                 }
                 val t0 = System.nanoTime()
@@ -407,9 +437,16 @@ object LabCognitiveMemoryV3Runner {
                 val n = i + 1
                 if (n in checkpointSet) {
                     takeCheckpoint(n, "checkpoint")
+                    pssAbort(startMem)?.let {
+                        memVerdict = Verdict.ABORTED; memAbortReason = it; break
+                    }
                     listener?.onProgress(
                         Progress(StageKind.MEMORY_STRESS, n, config.memoryUniqueTasks, "checkpoint $n")
                     )
+                } else if (config.pssWatchdogEveryN > 0 && n % config.pssWatchdogEveryN == 0) {
+                    pssAbort(startMem)?.let {
+                        memVerdict = Verdict.ABORTED; memAbortReason = it; break
+                    }
                 }
             }
             val stab = if (memVerdict == Verdict.PASS) decideStabilization(checkpoints)
@@ -455,6 +492,7 @@ object LabCognitiveMemoryV3Runner {
         }
 
         // ---- SAFETY ×50 ----
+        var postSafetyCheckpoint: MemoryCheckpoint? = null
         if ((overall == Verdict.PASS || overall == Verdict.INCONCLUSIVE) &&
             !stopRequested.get() && !timedOut()
         ) {
@@ -495,19 +533,55 @@ object LabCognitiveMemoryV3Runner {
                 safetyVerdict = Verdict.FAIL
                 safetyNotes = "DISPATCH_NONZERO"
             }
+            val safetyWallMs = (System.nanoTime() - safetyWall0) / 1_000_000L
+            // Real wall duration for SAFETY (not synthetic computeUs=0).
+            val safetyDurationUs = safetyWallMs * 1_000L
+
+            // Post-SAFETY memory checkpoint vs MEMORY_STRESS@5000 (worker thread GC only).
+            val beforeGc = memory.sample()
+            if (config.requestGcAtCheckpoints) {
+                gc.requestGc()
+                try {
+                    Thread.sleep(10L)
+                } catch (_: InterruptedException) {
+                }
+            }
+            val afterGc = memory.sample()
+            val at5000 = stages.firstOrNull { it.kind == StageKind.MEMORY_STRESS }
+                ?.checkpoints?.lastOrNull { it.atTask >= 5000 || it.atTask == config.memoryUniqueTasks }
+            val compareNote = if (at5000 != null) {
+                val heapDelta = afterGc.heapUsedBytes - at5000.heapAfterGcBytes
+                val pssDelta = afterGc.pssBytes - at5000.pssBytes
+                "vs_task${at5000.atTask} heapΔ=$heapDelta pssΔ=$pssDelta " +
+                    "(single sample never declares leak; contradictory → INCONCLUSIVE)"
+            } else {
+                "no_memory_5000_checkpoint_for_compare"
+            }
+            postSafetyCheckpoint = MemoryCheckpoint(
+                atTask = -1,
+                heapBeforeGcBytes = beforeGc.heapUsedBytes,
+                heapAfterGcBytes = afterGc.heapUsedBytes,
+                pssBytes = afterGc.pssBytes,
+                nativeHeapBytes = afterGc.nativeHeapBytes,
+                seenScopes = IsolatedCognitiveCycle.seenScopeCount(),
+                storedFeedback = IsolatedCognitiveCycle.stored().size,
+                note = "post_SAFETY; $compareNote; " +
+                    "heapSrc=${afterGc.heapSource}; pssSrc=${afterGc.pssSource}"
+            )
+
             stages += StageResult(
                 kind = StageKind.SAFETY_X50,
                 verdict = safetyVerdict,
                 completed = safetyOk,
                 planned = config.safetyRounds,
                 timing = null,
-                checkpoints = emptyList(),
+                checkpoints = listOfNotNull(postSafetyCheckpoint),
                 stabilization = Stabilization.NOT_RUN,
                 staleRejections = safetyStale,
                 androidDispatchCount = safetyDispatch,
-                cognitiveComputeUs = 0,
-                wallMs = (System.nanoTime() - safetyWall0) / 1_000_000L,
-                notes = safetyNotes,
+                cognitiveComputeUs = safetyDurationUs,
+                wallMs = safetyWallMs,
+                notes = safetyNotes + "; durationUs=$safetyDurationUs (wall)",
                 abortReason = safetyAbort
             )
             if (safetyVerdict != Verdict.PASS && overall == Verdict.PASS) {
@@ -806,17 +880,21 @@ object LabCognitiveMemoryV3Runner {
         return SafetyProbe(ok, staleCount = if (ok) 1 else 0, failReason = if (ok) null else "stale:$reveal")
     }
 
-    fun jvmHeapSampler(): MemorySampler = MemorySampler {
-        val rt = Runtime.getRuntime()
-        val used = (rt.totalMemory() - rt.freeMemory()).coerceAtLeast(0L)
-        MemorySample(
-            heapUsedBytes = used,
-            heapMaxBytes = rt.maxMemory().coerceAtLeast(1L),
-            pssBytes = 0L,
-            nativeHeapBytes = 0L,
-            heapSource = "Runtime.total-free",
-            pssSource = "unavailable_on_jvm",
-            nativeHeapSource = "unavailable_on_jvm"
-        )
+    fun jvmHeapSampler(): MemorySampler = object : MemorySampler {
+        private fun heap(): MemorySample {
+            val rt = Runtime.getRuntime()
+            val used = (rt.totalMemory() - rt.freeMemory()).coerceAtLeast(0L)
+            return MemorySample(
+                heapUsedBytes = used,
+                heapMaxBytes = rt.maxMemory().coerceAtLeast(1L),
+                pssBytes = 0L,
+                nativeHeapBytes = 0L,
+                heapSource = "Runtime.total-free",
+                pssSource = "unavailable_on_jvm",
+                nativeHeapSource = "unavailable_on_jvm"
+            )
+        }
+        override fun sample(): MemorySample = heap()
+        override fun sampleHeapOnly(): MemorySample = heap()
     }
 }

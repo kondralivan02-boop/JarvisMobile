@@ -100,17 +100,22 @@ object LabCognitiveStressRunner {
         fun onProgress(progress: Progress)
     }
 
-    private val running = AtomicBoolean(false)
     private val stopRequested = AtomicBoolean(false)
     private val lastReport = AtomicReference<Report?>(null)
 
-    /** Own flag only — used by MemoryV3 mutual exclusion without recursion. */
-    fun isRunningExclusive(): Boolean = running.get()
+    fun isRunningExclusive(): Boolean =
+        LabCognitiveDiagnosticRunLock.holderIs(LabCognitiveDiagnosticRunLock.Owner.STRESS)
 
-    fun isRunning(): Boolean = running.get() || LabCognitiveMemoryV3Runner.isRunningExclusive()
+    fun isRunning(): Boolean = LabCognitiveDiagnosticRunLock.isBusy()
     fun lastReport(): Report? = lastReport.get()
+    /** Sets only this runner's stop flag (no cross-runner recursion). */
+    fun requestStopSignalOnly() {
+        stopRequested.set(true)
+    }
+
     fun requestStop() {
         stopRequested.set(true)
+        LabCognitiveMemoryV3Runner.requestStopSignalOnly()
     }
 
     fun clearLastReport() {
@@ -118,24 +123,25 @@ object LabCognitiveStressRunner {
     }
 
     /**
-     * Single-flight entry. Returns null immediately if a run is already active
-     * (caller must not spawn a second worker).
+     * Single-flight entry via [LabCognitiveDiagnosticRunLock].
+     * Returns null if Stress or Memory V3 already holds the lock.
      */
     fun tryStart(
         config: Config = Config(),
         memory: MemorySampler = defaultHeapSampler(),
         listener: ProgressListener? = null
     ): Report? {
-        if (LabCognitiveMemoryV3Runner.isRunningExclusive()) return null
-        if (!running.compareAndSet(false, true)) return null
+        if (!LabCognitiveDiagnosticRunLock.tryAcquire(LabCognitiveDiagnosticRunLock.Owner.STRESS)) {
+            return null
+        }
         stopRequested.set(false)
         return try {
             val report = runInternal(config, memory, listener)
             lastReport.set(report)
             report
         } finally {
-            running.set(false)
             stopRequested.set(false)
+            LabCognitiveDiagnosticRunLock.release(LabCognitiveDiagnosticRunLock.Owner.STRESS)
         }
     }
 

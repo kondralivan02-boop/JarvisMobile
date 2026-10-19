@@ -263,32 +263,45 @@ class LabCognitiveDiagnosticActivity : Activity() {
      * Do NOT call ActivityManager.getProcessMemoryInfo — it may return a cached
      * identical PSS across a long run (observed on SM-A525F stress8).
      */
-    private fun androidMemoryV3Sampler() = LabCognitiveMemoryV3Runner.MemorySampler {
-        val rt = Runtime.getRuntime()
-        val heapUsed = (rt.totalMemory() - rt.freeMemory()).coerceAtLeast(0L)
-        val heapMax = rt.maxMemory().coerceAtLeast(1L)
-        val pssKb = Debug.getPss()
-        val pssSource: String
-        val pssBytes: Long
-        if (pssKb > 0L) {
-            pssBytes = pssKb * 1024L
-            pssSource = "Debug.getPss(kB)*1024"
-        } else {
-            val mi = Debug.MemoryInfo()
-            Debug.getMemoryInfo(mi)
-            pssBytes = mi.totalPss.toLong().coerceAtLeast(0L) * 1024L
-            pssSource = "Debug.getMemoryInfo.totalPss(kB)*1024"
+    private fun androidMemoryV3Sampler() = object : LabCognitiveMemoryV3Runner.MemorySampler {
+        private fun heapOnly(): LabCognitiveMemoryV3Runner.MemorySample {
+            val rt = Runtime.getRuntime()
+            val heapUsed = (rt.totalMemory() - rt.freeMemory()).coerceAtLeast(0L)
+            val heapMax = rt.maxMemory().coerceAtLeast(1L)
+            return LabCognitiveMemoryV3Runner.MemorySample(
+                heapUsedBytes = heapUsed,
+                heapMaxBytes = heapMax,
+                pssBytes = 0L,
+                nativeHeapBytes = 0L,
+                heapSource = "Runtime.total-free",
+                pssSource = "not_sampled_heap_only",
+                nativeHeapSource = "not_sampled_heap_only"
+            )
         }
-        val native = Debug.getNativeHeapAllocatedSize().coerceAtLeast(0L)
-        LabCognitiveMemoryV3Runner.MemorySample(
-            heapUsedBytes = heapUsed,
-            heapMaxBytes = heapMax,
-            pssBytes = pssBytes,
-            nativeHeapBytes = native,
-            heapSource = "Runtime.total-free",
-            pssSource = pssSource,
-            nativeHeapSource = "Debug.getNativeHeapAllocatedSize"
-        )
+        private fun full(): LabCognitiveMemoryV3Runner.MemorySample {
+            val base = heapOnly()
+            val pssKb = Debug.getPss()
+            val pssSource: String
+            val pssBytes: Long
+            if (pssKb > 0L) {
+                pssBytes = pssKb * 1024L
+                pssSource = "Debug.getPss(kB)*1024"
+            } else {
+                val mi = Debug.MemoryInfo()
+                Debug.getMemoryInfo(mi)
+                pssBytes = mi.totalPss.toLong().coerceAtLeast(0L) * 1024L
+                pssSource = "Debug.getMemoryInfo.totalPss(kB)*1024"
+            }
+            val native = Debug.getNativeHeapAllocatedSize().coerceAtLeast(0L)
+            return base.copy(
+                pssBytes = pssBytes,
+                nativeHeapBytes = native,
+                pssSource = pssSource,
+                nativeHeapSource = "Debug.getNativeHeapAllocatedSize"
+            )
+        }
+        override fun sample(): LabCognitiveMemoryV3Runner.MemorySample = full()
+        override fun sampleHeapOnly(): LabCognitiveMemoryV3Runner.MemorySample = heapOnly()
     }
 
     /** Legacy stress sampler: same PSS source policy (no ActivityManager overwrite). */

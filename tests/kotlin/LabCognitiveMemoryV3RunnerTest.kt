@@ -45,16 +45,20 @@ fun main() {
     // --- tiny end-to-end (scaled down) ---
     LabCognitiveMemoryV3Runner.clearLastReport()
     val nested = AtomicInteger(0)
-    val blocking = LabCognitiveMemoryV3Runner.MemorySampler {
-        if (nested.getAndIncrement() == 0 && LabCognitiveMemoryV3Runner.isRunning()) {
-            val second = LabCognitiveMemoryV3Runner.tryStart(
-                LabCognitiveMemoryV3Runner.Config(
-                    memoryUniqueTasks = 2, benchmarkSamples = 2, safetyRounds = 1
+    val blocking = object : LabCognitiveMemoryV3Runner.MemorySampler {
+        private fun base(): LabCognitiveMemoryV3Runner.MemorySample {
+            if (nested.getAndIncrement() == 0 && LabCognitiveMemoryV3Runner.isRunning()) {
+                val second = LabCognitiveMemoryV3Runner.tryStart(
+                    LabCognitiveMemoryV3Runner.Config(
+                        memoryUniqueTasks = 2, benchmarkSamples = 2, safetyRounds = 1
+                    )
                 )
-            )
-            verify(second == null, "single-flight rejects nested start")
+                verify(second == null, "single-flight rejects nested start")
+            }
+            return LabCognitiveMemoryV3Runner.jvmHeapSampler().sample()
         }
-        LabCognitiveMemoryV3Runner.jvmHeapSampler().sample()
+        override fun sample() = base()
+        override fun sampleHeapOnly() = LabCognitiveMemoryV3Runner.jvmHeapSampler().sampleHeapOnly()
     }
     val tiny = LabCognitiveMemoryV3Runner.Config(
         overallLimitMs = 120_000L,
@@ -97,6 +101,11 @@ fun main() {
     verify(safety.completed == 3, "safety rounds completed=${safety.completed}")
     verify(safety.notes.contains("single-thread") || safety.notes.contains("deterministic"),
         "safety notes distinguish simulation: ${safety.notes}")
+    verify(safety.cognitiveComputeUs > 0L || safety.notes.contains("durationUs="),
+        "SAFETY reports real duration, not computeUs=0: us=${safety.cognitiveComputeUs} notes=${safety.notes}")
+    verify(safety.checkpoints.isNotEmpty(), "post-SAFETY checkpoint present")
+    verify(report.limitations.any { it.contains("pssWatchdogEveryN") || it.contains("Heap") },
+        "heap/PSS frequency limitation documented")
     verify(report.replayProtectionNote.contains("MAX_SEEN_SCOPES"), "replay boundary note")
     verify(report.limitations.any { it.contains("Runtime.gc()") }, "gc limitation")
     verify(report.startMemory.pssSource == "unavailable_on_jvm", "jvm pss source named")
@@ -104,9 +113,15 @@ fun main() {
 
     // --- STOP aborts ---
     val stopFlag = AtomicInteger(0)
-    val stopSampler = LabCognitiveMemoryV3Runner.MemorySampler {
-        if (stopFlag.incrementAndGet() == 3) LabCognitiveMemoryV3Runner.requestStop()
-        LabCognitiveMemoryV3Runner.jvmHeapSampler().sample()
+    val stopSampler = object : LabCognitiveMemoryV3Runner.MemorySampler {
+        override fun sample(): LabCognitiveMemoryV3Runner.MemorySample {
+            if (stopFlag.incrementAndGet() == 3) LabCognitiveMemoryV3Runner.requestStop()
+            return LabCognitiveMemoryV3Runner.jvmHeapSampler().sample()
+        }
+        override fun sampleHeapOnly(): LabCognitiveMemoryV3Runner.MemorySample {
+            if (stopFlag.incrementAndGet() == 3) LabCognitiveMemoryV3Runner.requestStop()
+            return LabCognitiveMemoryV3Runner.jvmHeapSampler().sampleHeapOnly()
+        }
     }
     val stopped = LabCognitiveMemoryV3Runner.tryStart(
         LabCognitiveMemoryV3Runner.Config(

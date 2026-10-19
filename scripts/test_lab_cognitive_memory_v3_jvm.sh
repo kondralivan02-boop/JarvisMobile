@@ -21,6 +21,7 @@ kotlinc \
   "$repo_root/app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/CognitiveVolumeMeaningPort.kt" \
   "$repo_root/app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/TaskOwnedReasoningGate.kt" \
   "$repo_root/app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/LabCognitiveDiagnostics.kt" \
+  "$repo_root/app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/LabCognitiveDiagnosticRunLock.kt" \
   "$repo_root/app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/LabCognitiveStressRunner.kt" \
   "$repo_root/app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/LabCognitiveMemoryV3Runner.kt" \
   "$repo_root/app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/LabCognitiveReportBuilder.kt" \
