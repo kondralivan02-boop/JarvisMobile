@@ -47,11 +47,13 @@ kotlinc \
   "$repo_root/tests/kotlin/StageCVerticalSignalFlowTest.kt" \
   "$repo_root/tests/kotlin/CognitiveVolumeMeaningPortTest.kt" \
   "$repo_root/tests/kotlin/TaskOwnedReasoningGateTest.kt" \
+  "$repo_root/tests/kotlin/StageCHardeningAuditTest.kt" \
   -include-runtime -d "$tmp/task-continuity-real-shadow.jar"
 java -cp "$tmp/task-continuity-real-shadow.jar" io.jarvis.mobile.agent.runtime.cognitive.TaskContinuityRealTaskContextTestKt
 java -cp "$tmp/task-continuity-real-shadow.jar" io.jarvis.mobile.agent.runtime.cognitive.StageCVerticalSignalFlowTestKt
 java -cp "$tmp/task-continuity-real-shadow.jar" io.jarvis.mobile.agent.runtime.cognitive.CognitiveVolumeMeaningPortTestKt
 java -cp "$tmp/task-continuity-real-shadow.jar" io.jarvis.mobile.agent.runtime.cognitive.TaskOwnedReasoningGateTestKt
+java -cp "$tmp/task-continuity-real-shadow.jar" io.jarvis.mobile.agent.runtime.cognitive.StageCHardeningAuditTestKt
 kotlinc "$owner" \
   "$repo_root/tests/kotlin/TaskOwnershipContractTest.kt" \
   "$repo_root/tests/kotlin/TaskOwnershipContractAuditTest.kt" \

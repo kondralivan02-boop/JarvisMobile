@@ -35,7 +35,13 @@ fun main() {
         first.identity.requestGeneration != first.identity.sessionGeneration,
         "task identifiers and generations remain distinct")
 
+    val beforeRestart = TaskOwnershipContract.issue(401, 402, 403, 1, 2, 3, 1, 5)
+    val beforeGen = beforeRestart.identity.ownerGeneration
     TaskOwnershipContract.restart()
     checkThat(TaskOwnershipContract.liveOwner() == null, "restart restores no owner")
+    val afterRestart = TaskOwnershipContract.issue(401, 402, 403, 1, 2, 3, 1, 5)
+    checkThat(afterRestart.identity.ownerGeneration > beforeGen &&
+        !beforeRestart.current(true, 1, 2, 3, 1, 5),
+        "restart does not reuse ownerGeneration")
     println("TASK_OWNERSHIP_CONTRACT_PASS checks=$checks android=NOT_RUN")
 }

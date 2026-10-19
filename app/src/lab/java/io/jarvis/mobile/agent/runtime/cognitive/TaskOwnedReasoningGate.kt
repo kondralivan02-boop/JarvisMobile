@@ -7,7 +7,8 @@ package io.jarvis.mobile.agent.runtime.cognitive
  *
  * Does not call LocalBrain, TaskContext, AgentRuntime, OwnerGate or
  * ActionEngine. LIVE_INTEGRATION_ENABLED stays false. A returned plan is a
- * hypothesis only.
+ * hypothesis only. [proposeIfOwned] and [acceptIfOwned] re-sample live state
+ * so STOP/rebind/cancel during or after reasoning can still reject.
  */
 object TaskOwnedReasoningGate {
     const val LIVE_INTEGRATION_ENABLED: Boolean = false
@@ -114,9 +115,61 @@ object TaskOwnedReasoningGate {
         live: LiveState,
         world: GoalReasoningCore.World,
         nowMs: Long
+    ): Verdict = proposeIfOwned(owned, { live }, world, nowMs)
+
+    fun proposeIfOwned(
+        owned: OwnedBinding,
+        live: () -> LiveState,
+        world: GoalReasoningCore.World,
+        nowMs: Long
     ): Verdict {
         if (LIVE_INTEGRATION_ENABLED) return Verdict.Disabled
         val binding = owned.binding
+        val before = live()
+        val early = ownershipRejection(binding, before) ?: worldRejection(binding, before, world)
+        if (early != null) return early
+        val proposal = GoalReasoningCore.propose(
+            owned.goal, world, listOf(owned.capability), nowMs, maxSteps = MAX_STEPS
+        )
+        val after = live()
+        ownershipRejection(binding, after)?.let { rejected ->
+            return if (rejected.reason == Rejection.STALE_OWNER ||
+                rejected.reason == Rejection.NO_OWNER
+            ) Verdict.Rejected(Rejection.CANCELLED_DURING_REASONING) else rejected
+        }
+        worldRejection(binding, after, world)?.let { return it }
+        return Verdict.OwnedProposal(
+            binding = binding,
+            proposal = proposal,
+            shadowTaskId = owned.shadowTaskId,
+            cognitiveTaskId = owned.cognitiveTaskId,
+            meaningRevision = owned.meaningRevision
+        )
+    }
+
+    /**
+     * Re-validates an already returned proposal against the live owner and
+     * freshly sampled task state. Cancel, rebind, STOP and context changes
+     * reject. Still grants no Android authority.
+     */
+    fun acceptIfOwned(
+        proposal: Verdict.OwnedProposal,
+        live: LiveState
+    ): Verdict = acceptIfOwned(proposal) { live }
+
+    fun acceptIfOwned(
+        proposal: Verdict.OwnedProposal,
+        live: () -> LiveState
+    ): Verdict {
+        if (LIVE_INTEGRATION_ENABLED) return Verdict.Disabled
+        val state = live()
+        return ownershipRejection(proposal.binding, state) ?: proposal
+    }
+
+    private fun ownershipRejection(
+        binding: TaskOwnershipContract.Binding,
+        live: LiveState
+    ): Verdict.Rejected? {
         if (TaskOwnershipContract.liveOwner()?.identity?.ownerGeneration !=
             binding.identity.ownerGeneration) {
             return Verdict.Rejected(Rejection.NO_OWNER)
@@ -131,28 +184,17 @@ object TaskOwnedReasoningGate {
             )) {
             return Verdict.Rejected(Rejection.STALE_OWNER)
         }
+        return null
+    }
+
+    private fun worldRejection(
+        binding: TaskOwnershipContract.Binding,
+        live: LiveState,
+        world: GoalReasoningCore.World
+    ): Verdict.Rejected? {
         if (world.epoch != binding.identity.worldEpoch || world.epoch != live.worldEpoch) {
             return Verdict.Rejected(Rejection.WORLD_EPOCH_MISMATCH)
         }
-        val proposal = GoalReasoningCore.propose(
-            owned.goal, world, listOf(owned.capability), nowMs, maxSteps = MAX_STEPS
-        )
-        if (!binding.current(
-                live.active,
-                live.sessionGeneration,
-                live.requestGeneration,
-                live.cancellationEpoch,
-                live.meaningRevision,
-                live.worldEpoch
-            )) {
-            return Verdict.Rejected(Rejection.CANCELLED_DURING_REASONING)
-        }
-        return Verdict.OwnedProposal(
-            binding = binding,
-            proposal = proposal,
-            shadowTaskId = owned.shadowTaskId,
-            cognitiveTaskId = owned.cognitiveTaskId,
-            meaningRevision = owned.meaningRevision
-        )
+        return null
     }
 }

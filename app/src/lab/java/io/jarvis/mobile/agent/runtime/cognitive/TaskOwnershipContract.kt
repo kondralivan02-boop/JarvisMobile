@@ -7,6 +7,9 @@ package io.jarvis.mobile.agent.runtime.cognitive
  * At most one binding is live in-process. Re-issue supersedes the previous
  * owner. STOP/cancel drops the live slot. Model, CELL and reasoning results
  * still grant no Android authority.
+ *
+ * [restart] clears the live slot but never rewinds [Identity.ownerGeneration],
+ * so a stale Binding object cannot revive by generation reuse.
  */
 object TaskOwnershipContract {
     const val LIVE_INTEGRATION_ENABLED: Boolean = false
@@ -99,10 +102,12 @@ object TaskOwnershipContract {
         }
     }
 
-    /** Process/test reset. Restores no authority. */
+    /**
+     * Process/test reset of the live slot. Restores no authority.
+     * Does not rewind ownerGeneration: stale Binding objects must stay dead.
+     */
     @Synchronized
     fun restart() {
         live = null
-        nextOwnerGeneration = 0L
     }
 }

@@ -83,8 +83,14 @@ fun main() {
     TaskOwnershipContract.cancel(again.owned.binding)
     assertThat(Gate.proposeIfOwned(again.owned, live(), world(), now) ==
         Gate.Verdict.Rejected(Gate.Rejection.NO_OWNER), "cancel rejects owned propose")
+    assertThat(Gate.acceptIfOwned(plan, live()) == Gate.Verdict.Rejected(Gate.Rejection.NO_OWNER),
+        "cancel rejects acceptIfOwned of the earlier proposal")
 
     val rebound = Gate.bindOwnership(ready, typed) as Gate.BindVerdict.Bound
+    val reboundPlan = Gate.proposeIfOwned(rebound.owned, live(), world(), now)
+        as Gate.Verdict.OwnedProposal
+    assertThat(Gate.acceptIfOwned(reboundPlan, live()) is Gate.Verdict.OwnedProposal,
+        "fresh proposal remains acceptable while owner is live")
     assertThat(Gate.proposeIfOwned(rebound.owned, live(request = task.requestGeneration + 1),
         world(), now) == Gate.Verdict.Rejected(Gate.Rejection.STALE_OWNER),
         "stale request generation rejects the decision")
@@ -94,12 +100,28 @@ fun main() {
     assertThat(Gate.proposeIfOwned(rebound.owned, live(worldEpoch = 10), world(), now) ==
         Gate.Verdict.Rejected(Gate.Rejection.STALE_OWNER),
         "world/context change rejects the decision")
+    assertThat(Gate.acceptIfOwned(reboundPlan, live(revision = 1)) ==
+        Gate.Verdict.Rejected(Gate.Rejection.STALE_OWNER),
+        "acceptIfOwned rejects after meaning change")
+
+    val epochLive = java.util.concurrent.atomic.AtomicLong(epoch)
+    val stoppedMid = Gate.proposeIfOwned(rebound.owned, {
+        Gate.LiveState(true, 3, task.requestGeneration, epochLive.get(),
+            clarified.token.revision, 9).also {
+            epochLive.compareAndSet(epoch, epoch + 1)
+        }
+    }, world(), now)
+    assertThat(stoppedMid == Gate.Verdict.Rejected(Gate.Rejection.CANCELLED_DURING_REASONING),
+        "STOP during reasoning rejects mid-call, got $stoppedMid")
 
     AgentCommandCancellation.cancel()
     val afterStop = AgentCommandCancellation.snapshot()
     assertThat(Gate.proposeIfOwned(rebound.owned, live(cancel = afterStop), world(), now) ==
         Gate.Verdict.Rejected(Gate.Rejection.STALE_OWNER),
         "STOP/cancel epoch rejects the decision")
+    assertThat(Gate.acceptIfOwned(reboundPlan, live(cancel = afterStop)) ==
+        Gate.Verdict.Rejected(Gate.Rejection.STALE_OWNER),
+        "acceptIfOwned rejects after STOP")
 
     TaskOwnershipContract.restart()
     TaskContext.invalidateAll()
