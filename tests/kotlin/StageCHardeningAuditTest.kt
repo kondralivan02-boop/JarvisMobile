@@ -21,39 +21,42 @@ fun main() {
         }
     }
 
-    val goal = GoalReasoningCore.Goal(setOf(GoalReasoningCore.Fact("audio.media.volume.index", "4")))
-    val capability = GoalReasoningCore.Capability(
-        "audio.media.set_volume",
-        setOf(
-            GoalReasoningCore.Fact("audio.media.volume.index", "6"),
-            GoalReasoningCore.Fact("audio.media.volume.max", "15")
-        ),
-        setOf(GoalReasoningCore.Fact("audio.media.volume.index", "4")),
-        setOf("audio.media.volume.index")
-    )
-    fun world() = GoalReasoningCore.World(9, listOf(
+    val now = 10_000L
+    val obs = listOf(
         GoalReasoningCore.Observation(
-            GoalReasoningCore.Fact("audio.media.volume.index", "6"), 10_000,
+            GoalReasoningCore.Fact("audio.media.volume.index", "6"), now,
             GoalReasoningCore.Source.DEVICE_ADAPTER
         ),
         GoalReasoningCore.Observation(
-            GoalReasoningCore.Fact("audio.media.volume.max", "15"), 10_000,
+            GoalReasoningCore.Fact("audio.media.volume.max", "15"), now,
             GoalReasoningCore.Source.DEVICE_ADAPTER
         )
-    ))
+    )
+    fun world() = GoalReasoningCore.World(9, obs)
+    val cog = TaskContinuityBridge.CognitiveRef(7000, 901, 3, 5, 9)
+    fun cont(request: Long = 11) = TaskContinuityBridge.inspect(
+        TaskContinuityBridge.Input(
+            TaskContinuityBridge.ShadowRef(101, request, 5, 2, TaskContinuityBridge.MeaningOrigin.USER_TURN),
+            cog, 5, 3, request, 2, TaskContinuityBridge.ResultRef(null, null, false), true
+        )
+    ) as TaskContinuityBridge.Verdict.Continuity
+    fun cand(c: TaskContinuityBridge.Verdict.Continuity) = CognitiveVolumeMeaningPort.inspect(
+        CognitiveVolumeMeaningPort.Input(
+            c,
+            CognitiveVolumeMeaningPort.MeaningFields(2, emptyList(), emptySet(), emptyList(), emptySet()),
+            world(), now,
+            CognitiveVolumeMeaningPort.LiveState(true, 5, 3, c.shadow.requestGeneration, 2)
+        )
+    ) as CognitiveVolumeMeaningPort.Verdict.Candidate
     fun liveOf(b: TaskOwnershipContract.Binding, cancel: Long = b.identity.cancellationEpoch) =
         TaskOwnedReasoningGate.LiveState(
-            true,
-            b.identity.sessionGeneration,
-            b.identity.requestGeneration,
-            cancel,
-            b.identity.meaningRevision,
-            b.identity.worldEpoch
+            true, b.identity.sessionGeneration, b.identity.requestGeneration,
+            cancel, b.identity.meaningRevision, b.identity.worldEpoch
         )
-    fun ownedOf(b: TaskOwnershipContract.Binding) = TaskOwnedReasoningGate.OwnedBinding(
-        b, goal, capability, b.identity.shadowTaskId, b.identity.cognitiveTaskId,
-        b.identity.meaningRevision
-    )
+    fun bound(request: Long = 11): TaskOwnedReasoningGate.OwnedBinding {
+        val c = cont(request)
+        return (TaskOwnedReasoningGate.bindOwnership(c, cand(c)) as TaskOwnedReasoningGate.BindVerdict.Bound).owned
+    }
 
     probe("authority stays closed") {
         val b = TaskOwnershipContract.issue(101, 202, 303, 4, 11, 7, 1, 9)
@@ -69,36 +72,34 @@ fun main() {
         check(first.identity.ownerGeneration != second.identity.ownerGeneration) {
             "ownerGeneration reused after restart: first=$firstGen second=${second.identity.ownerGeneration}"
         }
-        check(!first.current(true, 4, 11, 7, 1, 9)) {
-            "stale binding revived after restart"
-        }
+        check(!first.current(true, 4, 11, 7, 1, 9))
         check(second.current(true, 4, 11, 7, 1, 9))
     }
 
-    probe("stale OwnedProposal must not remain acceptable after cancel") {
-        val b = TaskOwnershipContract.issue(101, 202, 303, 4, 11, 7, 1, 9)
-        val proposed = TaskOwnedReasoningGate.proposeIfOwned(ownedOf(b), liveOf(b), world(), 10_000)
-        check(proposed is TaskOwnedReasoningGate.Verdict.OwnedProposal) { "setup propose failed $proposed" }
-        TaskOwnershipContract.cancel(b)
-        val accepted = TaskOwnedReasoningGate.acceptIfOwned(
-            proposed as TaskOwnedReasoningGate.Verdict.OwnedProposal, liveOf(b)
+    probe("stale OwnedProposal must not remain revealable after cancel") {
+        val owned = bound()
+        val proposed = TaskOwnedReasoningGate.proposeIfOwned(owned, { liveOf(owned.binding) }, world(), 10_000)
+        check(proposed is TaskOwnedReasoningGate.Verdict.OwnedProposal)
+        TaskOwnershipContract.cancel(owned.binding)
+        val revealed = TaskOwnedReasoningGate.revealIfOwned(
+            proposed as TaskOwnedReasoningGate.Verdict.OwnedProposal, { liveOf(owned.binding) }
         )
-        check(accepted == TaskOwnedReasoningGate.Verdict.Rejected(
+        check(revealed == TaskOwnedReasoningGate.RevealVerdict.Rejected(
             TaskOwnedReasoningGate.Rejection.NO_OWNER
-        )) { "acceptIfOwned after cancel: $accepted" }
+        )) { "revealIfOwned after cancel: $revealed" }
     }
 
     probe("propose must re-sample live state after reasoning") {
-        val b = TaskOwnershipContract.issue(101, 202, 303, 4, 11, 7, 1, 9)
-        val cancelEpoch = AtomicLong(b.identity.cancellationEpoch)
+        val owned = bound()
+        val cancelEpoch = AtomicLong(owned.binding.identity.cancellationEpoch)
         val result = TaskOwnedReasoningGate.proposeIfOwned(
-            ownedOf(b),
+            owned,
             {
-                TaskOwnedReasoningGate.LiveState(
-                    true, 4, 11, cancelEpoch.get(), 1, 9
-                ).also {
-                    // Simulate STOP between the pre- and post-propose samples.
-                    cancelEpoch.compareAndSet(b.identity.cancellationEpoch, b.identity.cancellationEpoch + 1)
+                TaskOwnedReasoningGate.LiveState(true, 3, 11, cancelEpoch.get(), 2, 9).also {
+                    cancelEpoch.compareAndSet(
+                        owned.binding.identity.cancellationEpoch,
+                        owned.binding.identity.cancellationEpoch + 1
+                    )
                 }
             },
             world(),
@@ -106,26 +107,26 @@ fun main() {
         )
         check(result == TaskOwnedReasoningGate.Verdict.Rejected(
             TaskOwnedReasoningGate.Rejection.CANCELLED_DURING_REASONING
-        )) { "STOP during reasoning expected CANCELLED_DURING_REASONING got $result" }
+        )) { "got $result" }
     }
 
-    probe("rebind rejects previous propose and accept") {
-        val first = TaskOwnershipContract.issue(101, 202, 303, 4, 11, 7, 1, 9)
-        val firstPlan = TaskOwnedReasoningGate.proposeIfOwned(ownedOf(first), liveOf(first), world(), 10_000)
+    probe("rebind rejects previous propose and reveal") {
+        val first = bound()
+        val firstPlan = TaskOwnedReasoningGate.proposeIfOwned(first, { liveOf(first.binding) }, world(), 10_000)
             as TaskOwnedReasoningGate.Verdict.OwnedProposal
-        val second = TaskOwnershipContract.issue(101, 202, 303, 4, 11, 7, 2, 10)
-        val stalePropose = TaskOwnedReasoningGate.proposeIfOwned(ownedOf(first), liveOf(first), world(), 10_000)
-        check(stalePropose is TaskOwnedReasoningGate.Verdict.Rejected) { "stale propose after rebind: $stalePropose" }
-        val staleAccept = TaskOwnedReasoningGate.acceptIfOwned(firstPlan, liveOf(first))
-        check(staleAccept is TaskOwnedReasoningGate.Verdict.Rejected) { "stale accept after rebind: $staleAccept" }
-        check(second.current(true, 4, 11, 7, 2, 10))
-        check(!first.current(true, 4, 11, 7, 1, 9))
+        val second = bound()
+        val stalePropose = TaskOwnedReasoningGate.proposeIfOwned(first, { liveOf(first.binding) }, world(), 10_000)
+        check(stalePropose is TaskOwnedReasoningGate.Verdict.Rejected)
+        val staleReveal = TaskOwnedReasoningGate.revealIfOwned(firstPlan, { liveOf(first.binding) })
+        check(staleReveal is TaskOwnedReasoningGate.RevealVerdict.Rejected)
+        check(second.binding.current(true, 3, 11, 5, 2, 9))
+        check(!first.binding.current(true, 3, 11, 5, 2, 9))
     }
 
     probe("cancel rejects subsequent propose") {
-        val b = TaskOwnershipContract.issue(101, 202, 303, 4, 11, 7, 1, 9)
-        TaskOwnershipContract.cancel(b)
-        val rejected = TaskOwnedReasoningGate.proposeIfOwned(ownedOf(b), liveOf(b), world(), 10_000)
+        val owned = bound()
+        TaskOwnershipContract.cancel(owned.binding)
+        val rejected = TaskOwnedReasoningGate.proposeIfOwned(owned, { liveOf(owned.binding) }, world(), 10_000)
         check(rejected == TaskOwnedReasoningGate.Verdict.Rejected(TaskOwnedReasoningGate.Rejection.NO_OWNER))
     }
 
@@ -133,10 +134,7 @@ fun main() {
         val first = TaskOwnershipContract.issue(101, 202, 303, 4, 11, 7, 1, 9)
         val second = TaskOwnershipContract.issue(101, 202, 303, 4, 11, 7, 2, 10)
         TaskOwnershipContract.cancel(first)
-        check(TaskOwnershipContract.liveOwner()?.identity?.ownerGeneration ==
-            second.identity.ownerGeneration) {
-            "cancel(old) cleared the new live owner"
-        }
+        check(TaskOwnershipContract.liveOwner() === second)
     }
 
     probe("concurrent issue leaves exactly one live owner") {
@@ -160,47 +158,43 @@ fun main() {
         check(errors.isEmpty()) { "concurrent issue errors $errors" }
         val live = checkNotNull(TaskOwnershipContract.liveOwner())
         val currentCount = bindings.count { it.current(true, 4, 11, 7, 1, 9) }
-        check(currentCount == 1) {
-            "concurrent live owners=$currentCount liveGen=${live.identity.ownerGeneration}"
-        }
+        check(currentCount == 1) { "concurrent live owners=$currentCount" }
+        check(bindings.any { it === live })
     }
 
     probe("concurrent cancel during propose rejects") {
         repeat(40) {
             TaskOwnershipContract.restart()
-            val b = TaskOwnershipContract.issue(101, 202, 303, 4, 11, 7, 1, 9)
+            val owned = bound()
             val barrier = CyclicBarrier(2)
             val result = AtomicReference<TaskOwnedReasoningGate.Verdict?>(null)
             val proposer = Thread {
                 barrier.await(2, TimeUnit.SECONDS)
-                result.set(TaskOwnedReasoningGate.proposeIfOwned(ownedOf(b), { liveOf(b) }, world(), 10_000))
+                result.set(TaskOwnedReasoningGate.proposeIfOwned(owned, { liveOf(owned.binding) }, world(), 10_000))
             }
             val canceller = Thread {
                 barrier.await(2, TimeUnit.SECONDS)
-                TaskOwnershipContract.cancel(b)
+                TaskOwnershipContract.cancel(owned.binding)
             }
             proposer.start(); canceller.start()
             proposer.join(); canceller.join()
             val verdict = checkNotNull(result.get())
             if (verdict is TaskOwnedReasoningGate.Verdict.OwnedProposal) {
-                check(TaskOwnershipContract.liveOwner()?.identity?.ownerGeneration ==
-                    b.identity.ownerGeneration) {
-                    "owned proposal survived concurrent cancel that cleared the live owner"
-                }
-                val accepted = TaskOwnedReasoningGate.acceptIfOwned(verdict) { liveOf(b) }
-                check(accepted is TaskOwnedReasoningGate.Verdict.OwnedProposal ||
-                    accepted is TaskOwnedReasoningGate.Verdict.Rejected) {
-                    "accept path broken: $accepted"
-                }
-                if (TaskOwnershipContract.liveOwner() == null) {
-                    check(accepted is TaskOwnedReasoningGate.Verdict.Rejected) {
-                        "acceptIfOwned must reject after cancel, got $accepted"
-                    }
-                }
+                check(TaskOwnershipContract.liveOwner() === owned.binding)
             } else {
                 check(verdict is TaskOwnedReasoningGate.Verdict.Rejected)
             }
         }
+    }
+
+    probe("frozen LiveState overload is not a public entry point") {
+        val overloads = TaskOwnedReasoningGate::class.java.methods.filter { it.name == "proposeIfOwned" }
+        check(overloads.all { m ->
+            m.parameterTypes.getOrNull(1)?.let { param ->
+                Function0::class.java.isAssignableFrom(param) ||
+                    param.name.contains("Function")
+            } == true
+        }) { "frozen LiveState overload still public: ${overloads.map { it.parameterTypes.toList() }}" }
     }
 
     println("HARDEN_AUDIT_SUMMARY passes=$passes failures=$failures")

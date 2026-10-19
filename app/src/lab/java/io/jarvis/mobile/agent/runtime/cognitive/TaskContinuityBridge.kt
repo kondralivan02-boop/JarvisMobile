@@ -77,19 +77,30 @@ object TaskContinuityBridge {
     sealed interface Verdict {
         data object Disabled : Verdict
         data class Rejected(val reason: Rejection) : Verdict
-        data class Continuity(
+        class Continuity internal constructor(
             val shadow: ShadowRef,
             val cognitive: CognitiveRef,
             val ledger: TaskEvidenceLedger.Snapshot?,
-            val typedEvidence: VoiceTaskTrace.Evidence?,
-            val meaningOrigin: MeaningOrigin
+            val typedEvidence: VoiceTaskTrace.Evidence?
         ) : Verdict {
+            /** Always the shadow token's origin. Not independently mutable. */
+            val meaningOrigin: MeaningOrigin get() = shadow.meaningOrigin
             val authorityGranted: Boolean = false
             val deviceEffectVerified: Boolean = false
             val androidDispatched: Boolean = false
             val taskCompleted: Boolean = false
             /** A passed snapshot is not a device confirmation. */
             val resultConfirmed: Boolean = false
+
+            override fun equals(other: Any?): Boolean {
+                if (this === other) return true
+                if (other !is Continuity) return false
+                return shadow == other.shadow && cognitive == other.cognitive &&
+                    ledger == other.ledger && typedEvidence == other.typedEvidence
+            }
+
+            override fun hashCode(): Int =
+                arrayOf(shadow, cognitive, ledger, typedEvidence).contentHashCode()
 
             fun cycleIdentity(): IsolatedCognitiveCycle.Identity = IsolatedCognitiveCycle.Identity(
                 cognitive.cognitiveTaskId,
@@ -186,7 +197,7 @@ object TaskContinuityBridge {
         if (input.result.claimedConfirmed || falseConfirmation(shadow, ledger, typed)) {
             return Verdict.Rejected(Rejection.FALSE_CONFIRMATION)
         }
-        return Verdict.Continuity(shadow, cognitive, ledger, typed, shadow.meaningOrigin)
+        return Verdict.Continuity(shadow, cognitive, ledger, typed)
     }
 
     private fun falseConfirmation(

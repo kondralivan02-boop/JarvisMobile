@@ -64,45 +64,48 @@ fun main() {
         !bound.owned.authorityGranted,
         "bind keeps distinct ids and grants no authority")
 
-    val owned = Gate.proposeIfOwned(bound.owned, live(), world(), now)
+    val owned = Gate.proposeIfOwned(bound.owned, { live() }, world(), now)
     assertThat(owned is Gate.Verdict.OwnedProposal, "owned propose succeeded")
-    val plan = owned as Gate.Verdict.OwnedProposal
-    val steps = (plan.proposal as? Core.Proposal.Plan)?.steps
+    val token = owned as Gate.Verdict.OwnedProposal
+    val revealed = Gate.revealIfOwned(token, { live() }) as Gate.RevealVerdict.Revealed
+    val steps = (revealed.proposal as? Core.Proposal.Plan)?.steps
     assertThat(steps != null && steps.single().capabilityId == "audio.media.set_volume" &&
-        !plan.authorityGranted && !plan.androidDispatched,
-        "owned propose yields a typed plan without dispatch")
+        !revealed.authorityGranted && !revealed.androidDispatched &&
+        revealed.shadowTaskId == task.taskId && revealed.cognitiveTaskId == 7000L,
+        "revealIfOwned yields a typed plan without dispatch")
 
     val again = Gate.bindOwnership(ready, typed) as Gate.BindVerdict.Bound
-    val stale = Gate.proposeIfOwned(bound.owned, live(), world(), now)
+    val stale = Gate.proposeIfOwned(bound.owned, { live() }, world(), now)
     assertThat(stale == Gate.Verdict.Rejected(Gate.Rejection.NO_OWNER) ||
         stale == Gate.Verdict.Rejected(Gate.Rejection.STALE_OWNER),
         "re-bind rejects the previous owned decision, got $stale")
-    assertThat(Gate.proposeIfOwned(again.owned, live(), world(), now) is Gate.Verdict.OwnedProposal,
+    assertThat(Gate.proposeIfOwned(again.owned, { live() }, world(), now) is Gate.Verdict.OwnedProposal,
         "newest owner can still propose")
 
     TaskOwnershipContract.cancel(again.owned.binding)
-    assertThat(Gate.proposeIfOwned(again.owned, live(), world(), now) ==
+    assertThat(Gate.proposeIfOwned(again.owned, { live() }, world(), now) ==
         Gate.Verdict.Rejected(Gate.Rejection.NO_OWNER), "cancel rejects owned propose")
-    assertThat(Gate.acceptIfOwned(plan, live()) == Gate.Verdict.Rejected(Gate.Rejection.NO_OWNER),
-        "cancel rejects acceptIfOwned of the earlier proposal")
+    assertThat(Gate.revealIfOwned(token, { live() }) ==
+        Gate.RevealVerdict.Rejected(Gate.Rejection.NO_OWNER),
+        "cancel rejects revealIfOwned of the earlier proposal")
 
     val rebound = Gate.bindOwnership(ready, typed) as Gate.BindVerdict.Bound
-    val reboundPlan = Gate.proposeIfOwned(rebound.owned, live(), world(), now)
+    val reboundToken = Gate.proposeIfOwned(rebound.owned, { live() }, world(), now)
         as Gate.Verdict.OwnedProposal
-    assertThat(Gate.acceptIfOwned(reboundPlan, live()) is Gate.Verdict.OwnedProposal,
-        "fresh proposal remains acceptable while owner is live")
-    assertThat(Gate.proposeIfOwned(rebound.owned, live(request = task.requestGeneration + 1),
+    assertThat(Gate.revealIfOwned(reboundToken, { live() }) is Gate.RevealVerdict.Revealed,
+        "fresh proposal remains revealable while owner is live")
+    assertThat(Gate.proposeIfOwned(rebound.owned, { live(request = task.requestGeneration + 1) },
         world(), now) == Gate.Verdict.Rejected(Gate.Rejection.STALE_OWNER),
         "stale request generation rejects the decision")
-    assertThat(Gate.proposeIfOwned(rebound.owned, live(revision = 1), world(), now) ==
+    assertThat(Gate.proposeIfOwned(rebound.owned, { live(revision = 1) }, world(), now) ==
         Gate.Verdict.Rejected(Gate.Rejection.STALE_OWNER),
         "stale meaning revision rejects the decision")
-    assertThat(Gate.proposeIfOwned(rebound.owned, live(worldEpoch = 10), world(), now) ==
+    assertThat(Gate.proposeIfOwned(rebound.owned, { live(worldEpoch = 10) }, world(), now) ==
         Gate.Verdict.Rejected(Gate.Rejection.STALE_OWNER),
         "world/context change rejects the decision")
-    assertThat(Gate.acceptIfOwned(reboundPlan, live(revision = 1)) ==
-        Gate.Verdict.Rejected(Gate.Rejection.STALE_OWNER),
-        "acceptIfOwned rejects after meaning change")
+    assertThat(Gate.revealIfOwned(reboundToken, { live(revision = 1) }) ==
+        Gate.RevealVerdict.Rejected(Gate.Rejection.STALE_OWNER),
+        "revealIfOwned rejects after meaning change")
 
     val epochLive = java.util.concurrent.atomic.AtomicLong(epoch)
     val stoppedMid = Gate.proposeIfOwned(rebound.owned, {
@@ -116,12 +119,12 @@ fun main() {
 
     AgentCommandCancellation.cancel()
     val afterStop = AgentCommandCancellation.snapshot()
-    assertThat(Gate.proposeIfOwned(rebound.owned, live(cancel = afterStop), world(), now) ==
+    assertThat(Gate.proposeIfOwned(rebound.owned, { live(cancel = afterStop) }, world(), now) ==
         Gate.Verdict.Rejected(Gate.Rejection.STALE_OWNER),
         "STOP/cancel epoch rejects the decision")
-    assertThat(Gate.acceptIfOwned(reboundPlan, live(cancel = afterStop)) ==
-        Gate.Verdict.Rejected(Gate.Rejection.STALE_OWNER),
-        "acceptIfOwned rejects after STOP")
+    assertThat(Gate.revealIfOwned(reboundToken, { live(cancel = afterStop) }) ==
+        Gate.RevealVerdict.Rejected(Gate.Rejection.STALE_OWNER),
+        "revealIfOwned rejects after STOP")
 
     TaskOwnershipContract.restart()
     TaskContext.invalidateAll()
@@ -145,22 +148,34 @@ fun main() {
         emptyList(), emptySet(), emptyList(), emptySet()), world(), now,
         Port.LiveState(true, epoch2, 3, task2.requestGeneration, clarified2.token.revision)))
         as Port.Verdict.Candidate
-    assertThat(Gate.bindOwnership(modelCont, cand2.copy(shadowTaskId = task2.taskId,
-        meaningRevision = clarified2.token.revision)) ==
+    assertThat(Gate.bindOwnership(modelCont, cand2) ==
         Gate.BindVerdict.Rejected(Gate.Rejection.NON_USER_MEANING),
         "model meaning cannot own a cognitive decision")
-    assertThat(Gate.bindOwnership(cont2, cand2.copy(shadowTaskId = task2.taskId + 99)) ==
+    val foreignShadow = Bridge.ShadowRef(task2.taskId + 99, task2.requestGeneration, epoch2,
+        clarified2.token.revision, Bridge.MeaningOrigin.USER_TURN)
+    val foreignCont = Bridge.inspect(Bridge.Input(foreignShadow,
+        Bridge.CognitiveRef(7002, 903, 3, epoch2, 9), epoch2, 3, task2.requestGeneration,
+        clarified2.token.revision, Bridge.ResultRef(null, null, false), true))
+        as Bridge.Verdict.Continuity
+    assertThat(Gate.bindOwnership(foreignCont, cand2) ==
         Gate.BindVerdict.Rejected(Gate.Rejection.ID_MISMATCH),
         "candidate shadow id must match continuity")
-    assertThat(Gate.bindOwnership(cont2, cand2.copy(worldEpoch = 99)) ==
+    val wrongWorldCont = Bridge.inspect(Bridge.Input(shadow2,
+        Bridge.CognitiveRef(7001, 902, 3, epoch2, 99), epoch2, 3, task2.requestGeneration,
+        clarified2.token.revision, Bridge.ResultRef(null, null, false), true))
+        as Bridge.Verdict.Continuity
+    assertThat(Gate.bindOwnership(wrongWorldCont, cand2) ==
         Gate.BindVerdict.Rejected(Gate.Rejection.WORLD_EPOCH_MISMATCH),
         "candidate world epoch must match continuity")
 
     val ok = Gate.bindOwnership(cont2, cand2) as Gate.BindVerdict.Bound
-    val fresh = Gate.proposeIfOwned(ok.owned, Gate.LiveState(true, 3, task2.requestGeneration,
-        epoch2, clarified2.token.revision, 9), world(), now)
-    val freshPlan = fresh as? Gate.Verdict.OwnedProposal
-    assertThat(freshPlan != null && !freshPlan.taskCompleted,
+    val fresh = Gate.proposeIfOwned(ok.owned, {
+        Gate.LiveState(true, 3, task2.requestGeneration, epoch2, clarified2.token.revision, 9)
+    }, world(), now)
+    assertThat(fresh is Gate.Verdict.OwnedProposal &&
+        Gate.revealIfOwned(fresh as Gate.Verdict.OwnedProposal, {
+            Gate.LiveState(true, 3, task2.requestGeneration, epoch2, clarified2.token.revision, 9)
+        }) is Gate.RevealVerdict.Revealed,
         "fresh owned path still plans without completion claim")
 
     println("TASK_OWNED_REASONING_GATE_PASS checks=$checks android=NOT_RUN")

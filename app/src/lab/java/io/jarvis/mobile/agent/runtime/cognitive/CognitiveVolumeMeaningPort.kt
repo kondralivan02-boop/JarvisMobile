@@ -43,7 +43,7 @@ object CognitiveVolumeMeaningPort {
         data object Disabled : Verdict
         data class Rejected(val reason: Rejection) : Verdict
         /** Symbolic candidate only; the observed label and meaning are not authenticated. */
-        data class Candidate(
+        class Candidate internal constructor(
             val goal: GoalReasoningCore.Goal,
             val capability: GoalReasoningCore.Capability,
             val worldEpoch: Long,

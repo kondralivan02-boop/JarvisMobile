@@ -2,17 +2,17 @@ package io.jarvis.mobile.agent.runtime.cognitive
 
 /**
  * Stage C Lab-only gate: Continuity + structured meaning Candidate → owned
- * symbolic proposal. Closes the gap where GoalReasoningCore.propose could be
- * called on a typed candidate without a live task-ownership check.
+ * symbolic proposal. The only public way to read a plan is [revealIfOwned],
+ * which re-checks the live owner. No Android execution path is opened.
  *
- * Does not call LocalBrain, TaskContext, AgentRuntime, OwnerGate or
- * ActionEngine. LIVE_INTEGRATION_ENABLED stays false. A returned plan is a
- * hypothesis only. [proposeIfOwned] and [acceptIfOwned] re-sample live state
- * so STOP/rebind/cancel during or after reasoning can still reject.
+ * LIVE_INTEGRATION_ENABLED stays false. Direct GoalReasoningCore.propose
+ * bypass remains a documented residual risk for callers outside this gate.
  */
 object TaskOwnedReasoningGate {
     const val LIVE_INTEGRATION_ENABLED: Boolean = false
     private const val MAX_STEPS = 4
+    private const val VOLUME_CAPABILITY = "audio.media.set_volume"
+    private const val VOLUME_INDEX = "audio.media.volume.index"
 
     data class LiveState(
         val active: Boolean,
@@ -28,44 +28,85 @@ object TaskOwnedReasoningGate {
         ID_MISMATCH,
         WORLD_EPOCH_MISMATCH,
         STALE_OWNER,
+        STALE_BIND,
+        FORGED_CANDIDATE,
         CANCELLED_DURING_REASONING,
-        NO_OWNER
+        NO_OWNER,
+        TAMPERED_PROPOSAL
     }
 
-    data class OwnedBinding(
+    class OwnedBinding private constructor(
         val binding: TaskOwnershipContract.Binding,
-        val goal: GoalReasoningCore.Goal,
-        val capability: GoalReasoningCore.Capability,
-        val shadowTaskId: Long,
-        val cognitiveTaskId: Long,
-        val meaningRevision: Long
+        internal val goal: GoalReasoningCore.Goal,
+        internal val capability: GoalReasoningCore.Capability
     ) {
-        val authorityGranted: Boolean = false
-        val deviceEffectVerified: Boolean = false
-        val androidDispatched: Boolean = false
-        val taskCompleted: Boolean = false
+        val shadowTaskId: Long get() = binding.identity.shadowTaskId
+        val cognitiveTaskId: Long get() = binding.identity.cognitiveTaskId
+        val meaningRevision: Long get() = binding.identity.meaningRevision
+        val authorityGranted: Boolean get() = false
+        val deviceEffectVerified: Boolean get() = false
+        val androidDispatched: Boolean get() = false
+        val taskCompleted: Boolean get() = false
+
+        companion object {
+            internal fun create(
+                binding: TaskOwnershipContract.Binding,
+                goal: GoalReasoningCore.Goal,
+                capability: GoalReasoningCore.Capability
+            ): OwnedBinding = OwnedBinding(binding, goal, capability)
+        }
     }
 
     sealed interface BindVerdict {
         data object Disabled : BindVerdict
         data class Rejected(val reason: Rejection) : BindVerdict
-        data class Bound(val owned: OwnedBinding) : BindVerdict
+        class Bound internal constructor(val owned: OwnedBinding) : BindVerdict
     }
 
     sealed interface Verdict {
         data object Disabled : Verdict
         data class Rejected(val reason: Rejection) : Verdict
-        data class OwnedProposal(
-            val binding: TaskOwnershipContract.Binding,
+        /** Opaque token. Plan bytes are only readable via [revealIfOwned]. */
+        class OwnedProposal private constructor(
+            internal val binding: TaskOwnershipContract.Binding,
+            private val sealedPlan: GoalReasoningCore.Proposal,
+            internal val expectedCapabilityId: String,
+            internal val expectedWorldEpoch: Long
+        ) : Verdict {
+            val authorityGranted: Boolean get() = false
+            val deviceEffectVerified: Boolean get() = false
+            val androidDispatched: Boolean get() = false
+            val taskCompleted: Boolean get() = false
+
+            /** Only [revealIfOwned] unwraps the sealed plan after a live check. */
+            internal fun unwrapPlan(): GoalReasoningCore.Proposal = sealedPlan
+
+            companion object {
+                internal fun create(
+                    binding: TaskOwnershipContract.Binding,
+                    proposal: GoalReasoningCore.Proposal,
+                    expectedCapabilityId: String,
+                    expectedWorldEpoch: Long
+                ): OwnedProposal = OwnedProposal(
+                    binding, proposal, expectedCapabilityId, expectedWorldEpoch
+                )
+            }
+        }
+    }
+
+    sealed interface RevealVerdict {
+        data object Disabled : RevealVerdict
+        data class Rejected(val reason: Rejection) : RevealVerdict
+        class Revealed internal constructor(
             val proposal: GoalReasoningCore.Proposal,
             val shadowTaskId: Long,
             val cognitiveTaskId: Long,
             val meaningRevision: Long
-        ) : Verdict {
-            val authorityGranted: Boolean = false
-            val deviceEffectVerified: Boolean = false
-            val androidDispatched: Boolean = false
-            val taskCompleted: Boolean = false
+        ) : RevealVerdict {
+            val authorityGranted: Boolean get() = false
+            val deviceEffectVerified: Boolean get() = false
+            val androidDispatched: Boolean get() = false
+            val taskCompleted: Boolean get() = false
         }
     }
 
@@ -73,15 +114,24 @@ object TaskOwnedReasoningGate {
 
     /**
      * Issues the single live owner for this continuity + candidate pair.
-     * Replaces any previous live owner. Does not propose and does not dispatch.
+     * Refuses to replace a fresher live owner for the same shadow task.
+     * Does not propose and does not dispatch.
      */
     fun bindOwnership(
         continuity: TaskContinuityBridge.Verdict.Continuity,
-        candidate: CognitiveVolumeMeaningPort.Verdict.Candidate
+        candidate: CognitiveVolumeMeaningPort.Verdict.Candidate,
+        live: (() -> LiveState)? = null
     ): BindVerdict {
         if (LIVE_INTEGRATION_ENABLED) return BindVerdict.Disabled
-        if (continuity.meaningOrigin != TaskContinuityBridge.MeaningOrigin.USER_TURN) {
+        // Provenance is on the shadow token. A Continuity.copy cannot launder MODEL.
+        if (continuity.shadow.meaningOrigin != TaskContinuityBridge.MeaningOrigin.USER_TURN ||
+            continuity.meaningOrigin != TaskContinuityBridge.MeaningOrigin.USER_TURN) {
             return BindVerdict.Rejected(Rejection.NON_USER_MEANING)
+        }
+        if (continuity.shadow.taskId == continuity.cognitive.cognitiveTaskId ||
+            continuity.shadow.taskId == continuity.cognitive.ledgerTaskId ||
+            continuity.cognitive.cognitiveTaskId == continuity.cognitive.ledgerTaskId) {
+            return BindVerdict.Rejected(Rejection.ID_MISMATCH)
         }
         if (candidate.shadowTaskId != continuity.shadow.taskId ||
             candidate.meaningRevision != continuity.shadow.meaningRevision) {
@@ -90,32 +140,41 @@ object TaskOwnedReasoningGate {
         if (candidate.worldEpoch != continuity.cognitive.worldEpoch) {
             return BindVerdict.Rejected(Rejection.WORLD_EPOCH_MISMATCH)
         }
-        val binding = TaskOwnershipContract.issue(
-            shadowTaskId = continuity.shadow.taskId,
-            cognitiveTaskId = continuity.cognitive.cognitiveTaskId,
-            ledgerTaskId = continuity.cognitive.ledgerTaskId,
-            sessionGeneration = continuity.cognitive.sessionGeneration,
-            requestGeneration = continuity.shadow.requestGeneration,
-            cancellationEpoch = continuity.cognitive.cancellationEpoch,
-            meaningRevision = candidate.meaningRevision,
-            worldEpoch = candidate.worldEpoch
-        )
-        return BindVerdict.Bound(OwnedBinding(
-            binding = binding,
-            goal = candidate.goal,
-            capability = candidate.capability,
-            shadowTaskId = candidate.shadowTaskId,
-            cognitiveTaskId = continuity.cognitive.cognitiveTaskId,
-            meaningRevision = candidate.meaningRevision
-        ))
+        if (!isVolumeCandidate(candidate)) {
+            return BindVerdict.Rejected(Rejection.FORGED_CANDIDATE)
+        }
+        live?.invoke()?.let { state ->
+            if (!state.active ||
+                state.sessionGeneration != continuity.cognitive.sessionGeneration ||
+                state.requestGeneration != continuity.shadow.requestGeneration ||
+                state.cancellationEpoch != continuity.cognitive.cancellationEpoch ||
+                state.meaningRevision != continuity.shadow.meaningRevision ||
+                state.worldEpoch != continuity.cognitive.worldEpoch) {
+                return BindVerdict.Rejected(Rejection.STALE_OWNER)
+            }
+        }
+        val existing = TaskOwnershipContract.liveOwner()
+        if (existing != null &&
+            existing.identity.shadowTaskId == continuity.shadow.taskId &&
+            continuity.shadow.requestGeneration < existing.identity.requestGeneration) {
+            return BindVerdict.Rejected(Rejection.STALE_BIND)
+        }
+        return try {
+            val binding = TaskOwnershipContract.issue(
+                shadowTaskId = continuity.shadow.taskId,
+                cognitiveTaskId = continuity.cognitive.cognitiveTaskId,
+                ledgerTaskId = continuity.cognitive.ledgerTaskId,
+                sessionGeneration = continuity.cognitive.sessionGeneration,
+                requestGeneration = continuity.shadow.requestGeneration,
+                cancellationEpoch = continuity.cognitive.cancellationEpoch,
+                meaningRevision = candidate.meaningRevision,
+                worldEpoch = candidate.worldEpoch
+            )
+            BindVerdict.Bound(OwnedBinding.create(binding, candidate.goal, candidate.capability))
+        } catch (_: IllegalArgumentException) {
+            BindVerdict.Rejected(Rejection.ID_MISMATCH)
+        }
     }
-
-    fun proposeIfOwned(
-        owned: OwnedBinding,
-        live: LiveState,
-        world: GoalReasoningCore.World,
-        nowMs: Long
-    ): Verdict = proposeIfOwned(owned, { live }, world, nowMs)
 
     fun proposeIfOwned(
         owned: OwnedBinding,
@@ -125,6 +184,15 @@ object TaskOwnedReasoningGate {
     ): Verdict {
         if (LIVE_INTEGRATION_ENABLED) return Verdict.Disabled
         val binding = owned.binding
+        if (!isVolumeCapability(owned.capability) ||
+            owned.goal.desired.any { it.key != VOLUME_INDEX }) {
+            return Verdict.Rejected(Rejection.FORGED_CANDIDATE)
+        }
+        if (owned.shadowTaskId != binding.identity.shadowTaskId ||
+            owned.cognitiveTaskId != binding.identity.cognitiveTaskId ||
+            owned.meaningRevision != binding.identity.meaningRevision) {
+            return Verdict.Rejected(Rejection.TAMPERED_PROPOSAL)
+        }
         val before = live()
         val early = ownershipRejection(binding, before) ?: worldRejection(binding, before, world)
         if (early != null) return early
@@ -138,40 +206,75 @@ object TaskOwnedReasoningGate {
             ) Verdict.Rejected(Rejection.CANCELLED_DURING_REASONING) else rejected
         }
         worldRejection(binding, after, world)?.let { return it }
-        return Verdict.OwnedProposal(
+        if (!proposalMatchesCapability(proposal, owned.capability.id, binding.identity.worldEpoch)) {
+            return Verdict.Rejected(Rejection.FORGED_CANDIDATE)
+        }
+        return Verdict.OwnedProposal.create(
             binding = binding,
             proposal = proposal,
-            shadowTaskId = owned.shadowTaskId,
-            cognitiveTaskId = owned.cognitiveTaskId,
-            meaningRevision = owned.meaningRevision
+            expectedCapabilityId = owned.capability.id,
+            expectedWorldEpoch = binding.identity.worldEpoch
         )
     }
 
     /**
-     * Re-validates an already returned proposal against the live owner and
-     * freshly sampled task state. Cancel, rebind, STOP and context changes
-     * reject. Still grants no Android authority.
+     * Sole public unwrap of an [Verdict.OwnedProposal]. Re-checks the live
+     * owner and sealed content. Still grants no Android authority.
      */
-    fun acceptIfOwned(
-        proposal: Verdict.OwnedProposal,
-        live: LiveState
-    ): Verdict = acceptIfOwned(proposal) { live }
-
-    fun acceptIfOwned(
-        proposal: Verdict.OwnedProposal,
+    fun revealIfOwned(
+        token: Verdict.OwnedProposal,
         live: () -> LiveState
-    ): Verdict {
-        if (LIVE_INTEGRATION_ENABLED) return Verdict.Disabled
+    ): RevealVerdict {
+        if (LIVE_INTEGRATION_ENABLED) return RevealVerdict.Disabled
         val state = live()
-        return ownershipRejection(proposal.binding, state) ?: proposal
+        ownershipRejection(token.binding, state)?.let {
+            return RevealVerdict.Rejected(it.reason)
+        }
+        val proposal = token.unwrapPlan()
+        if (!proposalMatchesCapability(
+                proposal, token.expectedCapabilityId, token.expectedWorldEpoch
+            )) {
+            return RevealVerdict.Rejected(Rejection.TAMPERED_PROPOSAL)
+        }
+        val id = token.binding.identity
+        return RevealVerdict.Revealed(
+            proposal = proposal,
+            shadowTaskId = id.shadowTaskId,
+            cognitiveTaskId = id.cognitiveTaskId,
+            meaningRevision = id.meaningRevision
+        )
+    }
+
+    private fun isVolumeCandidate(candidate: CognitiveVolumeMeaningPort.Verdict.Candidate): Boolean =
+        isVolumeCapability(candidate.capability) &&
+            candidate.goal.desired.isNotEmpty() &&
+            candidate.goal.desired.all { it.key == VOLUME_INDEX }
+
+    private fun isVolumeCapability(capability: GoalReasoningCore.Capability): Boolean =
+        capability.id == VOLUME_CAPABILITY &&
+            capability.mutatesKeys == setOf(VOLUME_INDEX) &&
+            capability.predicts.isNotEmpty() &&
+            capability.predicts.all { it.key == VOLUME_INDEX }
+
+    private fun proposalMatchesCapability(
+        proposal: GoalReasoningCore.Proposal,
+        capabilityId: String,
+        worldEpoch: Long
+    ): Boolean = when (proposal) {
+        is GoalReasoningCore.Proposal.Plan ->
+            proposal.worldEpoch == worldEpoch &&
+                proposal.steps.isNotEmpty() &&
+                proposal.steps.all { it.capabilityId == capabilityId }
+        is GoalReasoningCore.Proposal.AlreadyObserved ->
+            proposal.worldEpoch == worldEpoch
+        is GoalReasoningCore.Proposal.CannotPlan -> true
     }
 
     private fun ownershipRejection(
         binding: TaskOwnershipContract.Binding,
         live: LiveState
     ): Verdict.Rejected? {
-        if (TaskOwnershipContract.liveOwner()?.identity?.ownerGeneration !=
-            binding.identity.ownerGeneration) {
+        if (TaskOwnershipContract.liveOwner() !== binding) {
             return Verdict.Rejected(Rejection.NO_OWNER)
         }
         if (!binding.current(

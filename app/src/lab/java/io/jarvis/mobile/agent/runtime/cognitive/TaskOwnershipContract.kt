@@ -9,7 +9,8 @@ package io.jarvis.mobile.agent.runtime.cognitive
  * still grant no Android authority.
  *
  * [restart] clears the live slot but never rewinds [Identity.ownerGeneration],
- * so a stale Binding object cannot revive by generation reuse.
+ * so a stale Binding object cannot revive by generation reuse. Live ownership
+ * is compared by object identity, not by generation number alone.
  */
 object TaskOwnershipContract {
     const val LIVE_INTEGRATION_ENABLED: Boolean = false
@@ -36,14 +37,14 @@ object TaskOwnershipContract {
         }
     }
 
-    class Binding internal constructor(val identity: Identity) {
+    class Binding private constructor(val identity: Identity) {
         val authorityGranted: Boolean get() = false
         val deviceEffectVerified: Boolean get() = false
         val taskCompleted: Boolean get() = false
         val androidDispatched: Boolean get() = false
 
         /**
-         * True only while this binding is the single live owner and the
+         * True only while this exact binding instance is the live owner and the
          * caller-supplied live fields still match the frozen identity.
          */
         fun current(
@@ -55,13 +56,17 @@ object TaskOwnershipContract {
             worldEpoch: Long
         ): Boolean {
             val live = liveOwner() ?: return false
-            return live.identity.ownerGeneration == identity.ownerGeneration &&
+            return live === this &&
                 active &&
                 sessionGeneration == identity.sessionGeneration &&
                 requestGeneration == identity.requestGeneration &&
                 cancellationEpoch == identity.cancellationEpoch &&
                 meaningRevision == identity.meaningRevision &&
                 worldEpoch == identity.worldEpoch
+        }
+
+        companion object {
+            internal fun create(identity: Identity): Binding = Binding(identity)
         }
     }
 
@@ -84,7 +89,7 @@ object TaskOwnershipContract {
     ): Binding {
         check(!LIVE_INTEGRATION_ENABLED) { "LIVE_INTEGRATION_DISABLED" }
         val generation = ++nextOwnerGeneration
-        val binding = Binding(Identity(
+        val binding = Binding.create(Identity(
             shadowTaskId, cognitiveTaskId, ledgerTaskId,
             sessionGeneration, requestGeneration, cancellationEpoch,
             meaningRevision, worldEpoch, generation
@@ -97,7 +102,7 @@ object TaskOwnershipContract {
     /** STOP / caller cancellation of the live owner. Grants no permission. */
     @Synchronized
     fun cancel(binding: Binding) {
-        if (live?.identity?.ownerGeneration == binding.identity.ownerGeneration) {
+        if (live === binding) {
             live = null
         }
     }
