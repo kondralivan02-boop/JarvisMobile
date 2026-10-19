@@ -73,7 +73,15 @@ if (-not (Test-Path (Join-Path $JavaHome 'bin\java.exe') -PathType Leaf)) {
 }
 $env:JAVA_HOME = [System.IO.Path]::GetFullPath($JavaHome)
 $env:PATH = (Join-Path $env:JAVA_HOME 'bin') + ';' + $env:PATH
-$javaVersion = (& (Join-Path $env:JAVA_HOME 'bin\java.exe') -version 2>&1 | Out-String)
+# java -version writes to stderr; Windows PowerShell 5.1 can treat
+# redirected native stderr as an error under ErrorActionPreference=Stop.
+$previousErrorAction = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
+try {
+    $javaVersion = (& (Join-Path $env:JAVA_HOME 'bin\java.exe') -version 2>&1 | Out-String)
+} finally {
+    $ErrorActionPreference = $previousErrorAction
+}
 if ($javaVersion -notmatch '(?:openjdk|java) version "17(?:\.|")') {
     throw "JDK17_REQUIRED: found a different version at $JavaHome"
 }
