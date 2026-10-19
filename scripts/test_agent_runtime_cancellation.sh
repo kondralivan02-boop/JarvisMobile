@@ -69,6 +69,8 @@ object BuildConfig {
 }
 KOTLIN
 kotlinc \
+  "$repo_root/tests/fixtures/android-volume/Context.kt" \
+  "$repo_root/tests/fixtures/android-volume/AudioManager.kt" \
   "$src/agent/Action.kt" \
   "$src/agent/AgentCommandCancellation.kt" \
   "$src/agent/ConfirmationTicketGate.kt" \

@@ -70,11 +70,14 @@ class ConversationStore {
 KOTLIN
 
 kotlinc \
+  "$repo_root/tests/fixtures/android-volume/Context.kt" \
+  "$repo_root/tests/fixtures/android-volume/AudioManager.kt" \
   "$src/agent/Action.kt" \
   "$src/agent/AgentCommandCancellation.kt" \
   "$src/agent/ConfirmationTicketGate.kt" \
   "$src/agent/LocalCommandRouter.kt" \
   "$src/agent/runtime/CognitiveShadowPort.kt" \
+  "$lab/agent/runtime/AndroidVolumeSampler.kt" \
   "$src/agent/runtime/AgentRuntime.kt" \
   "$src/agent/runtime/TaskContext.kt" \
   "$src/agent/runtime/LocalBrainShadowObserver.kt" \
@@ -111,3 +114,25 @@ kotlinc \
   "$repo_root/tests/kotlin/CognitiveShadowRuntimeTest.kt" \
   -include-runtime -d "$tmp/cognitive-shadow.jar"
 java -jar "$tmp/cognitive-shadow.jar"
+
+# Friend access also exposes Kotlin internal declarations. These attacks must
+# fail at compilation, not merely be hidden from an external Kotlin module.
+for attack in RegisterLambda BindLambda ConstructReader; do
+  case "$attack" in
+    RegisterLambda) body='CognitiveShadowPort.registerRuntimeOwnedAndroidVolumeRead { 9 to 15 }'; expected='unresolved reference.*registerRuntimeOwnedAndroidVolumeRead' ;;
+    BindLambda) body='CognitiveShadowPort.bindAndroidVolume { 9 to 15 }'; expected='type mismatch|argument type mismatch' ;;
+    ConstructReader) body='CognitiveShadowPort.AndroidVolumeRead(android.content.Context())'; expected="cannot access.*AndroidVolumeRead" ;;
+  esac
+  printf 'import io.jarvis.mobile.agent.runtime.CognitiveShadowPort\nfun attack() { %s }\n' "$body" > "$tmp/$attack.kt"
+  if kotlinc -classpath "$tmp/cognitive-shadow.jar" -Xfriend-paths="$tmp/cognitive-shadow.jar" \
+      "$tmp/$attack.kt" -d "$tmp/attack.jar" > "$tmp/attack.log" 2>&1; then
+    echo "G2_NEGATIVE_FAIL $attack compiled" >&2
+    exit 1
+  fi
+  if ! grep -Ei "$expected" "$tmp/attack.log" >/dev/null; then
+    cat "$tmp/attack.log" >&2
+    echo "G2_NEGATIVE_FAIL $attack failed for an unexpected reason" >&2
+    exit 1
+  fi
+  echo "G2_NEGATIVE_PASS $attack rejected by compiler"
+done

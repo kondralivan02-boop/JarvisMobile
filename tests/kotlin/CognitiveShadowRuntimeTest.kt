@@ -1091,6 +1091,120 @@ fun main() {
         }
     }
 
+    probe("no_callable_runtime_owned_lambda_registration") {
+        // Also catches Kotlin internal (public JVM method with a mangled name).
+        val unsafe = CognitiveShadowPort::class.java.methods.filter {
+            it.name.startsWith("registerRuntimeOwnedAndroidVolumeRead")
+        }
+        check(unsafe.isEmpty()) { "foreign lambda registration is callable: $unsafe" }
+    }
+
+    probe("context_bind_reads_fixed_platform_source_and_rejects_missing_audio") {
+        CognitiveShadowDiagnosticProviders.install()
+        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        var reads = 0
+        val audio = object : android.media.AudioManager() {
+            override fun getStreamVolume(stream: Int): Int { reads++; return 4 }
+            override fun getStreamMaxVolume(stream: Int): Int = 12
+        }
+        val context = object : android.content.Context() {
+            override fun getSystemService(name: String): Any? = audio
+        }
+        try {
+            val generation = CognitiveShadowPort.volumeSourceGeneration()
+            check(CognitiveShadowPort.bindAndroidVolume(context) == "PLATFORM_VOLUME_BOUND_TRUST_CLOSED")
+            val currency = checkNotNull(CognitiveShadowPort.sampleTrustedCurrency())
+            check(currency.volumeIndex == 4 && currency.volumeMax == 12)
+            check(reads == 2)
+            check(currency.volumeSourceKind == CognitiveShadowPort.VolumeSourceKind.ANDROID_PLATFORM)
+            check(currency.volumeSourceGeneration > generation)
+            check(!CognitiveShadowPort.isTrustedDeviceFactSource())
+            check(!CognitiveShadowPort.RuntimeTrustedDeviceAccess.isActive())
+            CognitiveShadowPort.install(CognitiveShadowLabAdapter)
+            val observation = AgentRuntime.observeExistingStructuredVolumeMeaning(null, null)
+            check(observation is CognitiveShadowPort.Observation.VerifiedSeen) { "got $observation" }
+            check(!observation.factEligible && observation.androidDispatchCount == 0L)
+            check(observation.provenance == CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC)
+
+            // A bind with no application must not replace the source or generation.
+            val noApp = object : android.content.Context() {
+                override val applicationContext: android.content.Context? get() = null
+            }
+            check(CognitiveShadowPort.bindAndroidVolume(noApp) == "PLATFORM_VOLUME_APPLICATION_UNAVAILABLE")
+            check(CognitiveShadowPort.volumeSourceGeneration() == currency.volumeSourceGeneration)
+            check(CognitiveShadowPort.sampleTrustedCurrency()?.volumeIndex == 4)
+
+            CognitiveShadowPort.bindAndroidVolume(android.content.Context())
+            val missing = checkNotNull(CognitiveShadowPort.sampleTrustedCurrency())
+            check(missing.volumeIndex == null && missing.volumeMax == null)
+            check(missing.volumeSourceKind == CognitiveShadowPort.VolumeSourceKind.UNAVAILABLE)
+            CognitiveShadowPort.RuntimePlatformVolumeBind.detach()
+            check(CognitiveShadowPort.sampleTrustedCurrency()?.volumeSourceKind ==
+                CognitiveShadowPort.VolumeSourceKind.DIAGNOSTIC)
+        } finally {
+            CognitiveShadowPort.RuntimePlatformVolumeBind.detach()
+            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+        }
+    }
+
+    probe("invalid_platform_reads_cannot_claim_android_provenance") {
+        CognitiveShadowDiagnosticProviders.install()
+        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        try {
+            for ((first, maximum, second) in listOf(Triple(4, 0, 4), Triple(16, 15, 16), Triple(4, 15, 5))) {
+                var calls = 0
+                val audio = object : android.media.AudioManager() {
+                    override fun getStreamVolume(stream: Int): Int = if (calls++ == 0) first else second
+                    override fun getStreamMaxVolume(stream: Int): Int = maximum
+                }
+                CognitiveShadowPort.bindAndroidVolume(object : android.content.Context() {
+                    override fun getSystemService(name: String): Any? = audio
+                })
+                val currency = checkNotNull(CognitiveShadowPort.sampleTrustedCurrency())
+                check(currency.volumeIndex == null && currency.volumeMax == null)
+                check(currency.volumeSourceKind == CognitiveShadowPort.VolumeSourceKind.UNAVAILABLE)
+            }
+        } finally {
+            CognitiveShadowPort.RuntimePlatformVolumeBind.detach()
+            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+        }
+    }
+
+    probe("platform_read_outside_gate_rebind_rejects_mixed_snapshot") {
+        CognitiveShadowDiagnosticProviders.install()
+        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val pool = Executors.newFixedThreadPool(2)
+        try {
+            val audio = object : android.media.AudioManager() {
+                override fun getStreamVolume(stream: Int): Int {
+                    entered.countDown()
+                    check(release.await(3, TimeUnit.SECONDS))
+                    return 6
+                }
+            }
+            CognitiveShadowPort.bindAndroidVolume(object : android.content.Context() {
+                override fun getSystemService(name: String): Any? = audio
+            })
+            val sample = pool.submit<CognitiveShadowPort.CurrencySample?> {
+                CognitiveShadowPort.sampleTrustedCurrencySample()
+            }
+            requireRaceWindow(entered.await(3, TimeUnit.SECONDS), "platform read not entered")
+            val mutation = pool.submit<String> {
+                try { CognitiveShadowPort.RuntimePlatformVolumeBind.detach() }
+                finally { release.countDown() }
+            }
+            check(mutation.get(2, TimeUnit.SECONDS) == "PLATFORM_VOLUME_DETACHED_TRUST_CLOSED")
+            check(sample.get(3, TimeUnit.SECONDS) == null)
+        } finally {
+            release.countDown()
+            pool.shutdownNow()
+            CognitiveShadowPort.RuntimePlatformVolumeBind.detach()
+            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+        }
+    }
+
     probe("public_platform_reader_attach_forbidden") {
         // G2: public attach must refuse and must not bump volumeSourceGeneration.
         val genBefore = CognitiveShadowPort.volumeSourceGeneration()

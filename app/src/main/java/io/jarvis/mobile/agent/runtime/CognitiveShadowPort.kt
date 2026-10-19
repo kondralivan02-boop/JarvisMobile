@@ -1,5 +1,7 @@
 package io.jarvis.mobile.agent.runtime
 
+import android.content.Context
+import android.media.AudioManager
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
@@ -260,11 +262,11 @@ object CognitiveShadowPort {
         @Volatile private var worldProvider: WorldEpochProvider? = null
         @Volatile private var volumeFactsProvider: VolumeFactsProvider? = null
         /**
-         * Runtime-owned Android volume read thunk (AudioManager). Not a public
-         * injection point — only [registerRuntimeOwnedAndroidVolumeRead] sets it.
+         * Fixed Android volume reader (AudioManager). Not a public
+         * injection point — only [bindAndroidVolume] sets it.
          * Never elevates factEligible.
          */
-        @Volatile private var ownedAndroidVolumeRead: (() -> Pair<Int, Int>?)? = null
+        @Volatile private var ownedAndroidVolumeRead: AndroidVolumeRead? = null
         @Volatile private var taskStateSource: TaskStateSource = fixedIdentitySource
         /** Trusted device world remains unset (HOLD). */
         @Volatile private var trustedDeviceWorld: WorldEpochProvider? = null
@@ -320,10 +322,10 @@ object CognitiveShadowPort {
         }
 
         /**
-         * Install/clear the runtime-owned Android volume read thunk.
+         * Install/clear the private fixed Android volume reader.
          * Does not open factEligible. Not reachable via public foreign-reader attach.
          */
-        fun installOwnedAndroidVolumeRead(read: (() -> Pair<Int, Int>?)?) {
+        fun installOwnedAndroidVolumeRead(read: AndroidVolumeRead?) {
             synchronized(providerGate) {
                 ownedAndroidVolumeRead = read
                 volumeSourceInstallGeneration.incrementAndGet()
@@ -359,7 +361,7 @@ object CognitiveShadowPort {
         }
 
         fun sampleVolumeFacts(): Pair<Int, Int>? {
-            ownedAndroidVolumeRead?.invoke()?.let { return it }
+            ownedAndroidVolumeRead?.read()?.let { return it }
             return volumeFactsProvider?.currentVolumeFacts()
         }
 
@@ -369,7 +371,7 @@ object CognitiveShadowPort {
         fun isTrustedDeviceFactSource(): Boolean = false
 
         private data class VolumeSourceCapture(
-            val androidRead: (() -> Pair<Int, Int>?)?,
+            val androidRead: AndroidVolumeRead?,
             val diagnostic: VolumeFactsProvider?,
             val volumeSourceGeneration: Long
         )
@@ -413,10 +415,11 @@ object CognitiveShadowPort {
             val volCap = gateCapture.volume
             when {
                 volCap.androidRead != null -> {
-                    val pair = volCap.androidRead.invoke()
+                    val pair = volCap.androidRead.read()
                     volumeIndex = pair?.first
                     volumeMax = pair?.second
-                    volumeKind = VolumeSourceKind.ANDROID_PLATFORM
+                    volumeKind = if (pair != null) VolumeSourceKind.ANDROID_PLATFORM
+                        else VolumeSourceKind.UNAVAILABLE
                 }
                 volCap.diagnostic != null -> {
                     val pair = volCap.diagnostic.currentVolumeFacts()
@@ -741,7 +744,7 @@ object CognitiveShadowPort {
     /**
      * Public foreign-reader attach is **closed** (G2). Arbitrary [Any] / fake readers
      * cannot be installed here. The only supported entry is
-     * [AndroidVolumeSampler.bind] (Context) → [registerRuntimeOwnedAndroidVolumeRead].
+     * [AndroidVolumeSampler.bind] (Context) → [bindAndroidVolume].
      * Detach clears the runtime-owned read without elevating trust.
      */
     object RuntimePlatformVolumeBind {
@@ -755,18 +758,26 @@ object CognitiveShadowPort {
     }
 
     /**
-     * Registers a runtime-owned Android volume read thunk created around a Context
-     * inside AndroidVolumeSampler (lab). Not a public foreign-reader injection:
-     * the sampler builds the thunk privately after Context validation.
-     * Does not open factEligible.
-     *
-     * JVM limitation: same-module code could call this with a synthetic lambda;
-     * [RuntimePlatformVolumeBind.attach] is the public surface and always refuses.
-     * Exclusive Context-only ownership is enforced by keeping AudioManager/Context
-     * out of this file and only constructing the thunk in the Android sampler.
+     * Fixed platform implementation owned by this boundary. Private and final:
+     * callers cannot construct/subclass it or supply a reader, even in this module.
+     * Binder calls run outside providerGate; capture/generation checks still apply.
      */
-    fun registerRuntimeOwnedAndroidVolumeRead(read: () -> Pair<Int, Int>?): String {
-        production.installOwnedAndroidVolumeRead(read)
+    private class AndroidVolumeRead(private val context: Context) {
+        fun read(): Pair<Int, Int>? {
+            val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                ?: return null
+            val first = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+            val maximum = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            val second = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+            if (maximum <= 0 || first != second || first !in 0..maximum) return null
+            return first to maximum
+        }
+    }
+
+    /** Context-only bind; no callback, provider or caller-supplied numbers accepted. */
+    fun bindAndroidVolume(context: Context): String {
+        val app = context.applicationContext ?: return "PLATFORM_VOLUME_APPLICATION_UNAVAILABLE"
+        production.installOwnedAndroidVolumeRead(AndroidVolumeRead(app))
         return "PLATFORM_VOLUME_BOUND_TRUST_CLOSED"
     }
 
