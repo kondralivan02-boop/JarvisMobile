@@ -1,44 +1,31 @@
-# Э3 Handoff — after Э2 Runtime Shadow
+# Э3 Handoff — after Э2.1 Runtime Shadow Fix
 
-**From:** `experiment/lab-cognitive-e2-runtime-shadow-20261019`  
-**Parent Э1 HEAD:** `2ae7d23b7e3b52d6f27f19200ddbdf575781840e`  
-**DEVICE VERIFIED:** NO
+**From:** `experiment/lab-cognitive-e2-1-runtime-shadow-fix-20261019`  
+**Parent Э2 HEAD:** `ab9829c7d17336283729a670ec389b247dade3c8`  
+**DEVICE VERIFIED:** NO (owner must run v12)
 
-## What Э2 delivered
+## What Э2.1 fixed (vs PARTIAL Э2)
 
-- Neutral `CognitiveShadowPort` in `src/main` (no `src/main` → `src/lab` dependency).
-- Lab adapter `CognitiveShadowLabAdapter` + diagnostic `LabCognitiveShadowRunner` (OFF by default; install only for diagnostics).
-- `AgentRuntime.observeCognitiveVolumeShadow` — structured volume hint only (no phrase dictionary); fail-closed; never selects route; never calls ActionEngine.
-- Ownership/currency checks (taskId, generations, cancellation epoch, meaningRevision, worldEpoch, USER_TURN origin) before publish.
-- Negative JVM gate: unowned `GoalReasoningCore.propose` cannot become `Observation.Seen` via runtime contract.
-- E1 cosmetics: `POST_SAFETY` label; scopes/stored=0 explained; parallel-lock limitation text untruncated; diagnosticsLab versionCode **11**.
-- JVM: `scripts/test_cognitive_shadow_runtime_jvm.sh` (16 probes) + E1 regressions.
-
-## Propose call-site audit (residual)
-
-| Site | Role | Reaches runtime consumer? | Gate required? |
-|------|------|---------------------------|----------------|
-| `TaskOwnedReasoningGate` | owned propose | Yes (only owned) | Yes — this IS the gate |
-| `CognitiveShadowLabAdapter.rejectUnauditedDirectPropose` | negative audit helper | No — always Rejected | N/A |
-| `FakeWorldReasoningCycle` | lab analysis | No ActionEngine | Local only |
-| `CognitiveEvidenceReview` | feedback analysis | No Android dispatch | Local only |
-| `CognitiveStepHandoff` | binding helper | No authority grant | Local only |
-| `MeaningGoalConnector` | meaning→goal demo | No runtime port | Local only |
-
-**Rule carried forward:** no unowned propose result may enter `CognitiveShadowPort` as `Seen`.
+1. `matchLocal` / meaning pipeline observes **existing** TaskContext meaning only (no phrase parse; no TaskContext.begin/cancel inside observe).
+2. `sessionGeneration` / `worldEpoch` from installed providers or **UNAVAILABLE** (no hardcoded 3L / worldEpoch=9).
+3. Synthetic world marked `SYNTHETIC_DIAGNOSTIC` (GoalReasoningCore.Source + port Provenance).
+4. `CognitiveShadowPort.verifySeen` — adapter Seen is untrusted until currency re-check.
+5. Derived cognitive/ledger ids (legacy 901/7000 ID_ALIAS reproduced + fixed).
+6. Real latch windows for STOP-during-reasoning and cancel-during-transfer; miss → INCONCLUSIVE.
+7. Real `MockShadowActionConsumer` attempts+refusals (not tautology).
+8. diagnosticsLab versionCode **12**.
 
 ## What Э3 must do
 
-1. Decide whether any owned typed proposal may ever become a *candidate* for existing ActionEngine (still behind OwnerGate + AndroidOperationAuthority) — owner approval required.
-2. On-device A52: install v11+, run «Э2 SHADOW (авто)», paste report; optionally MEMORY_V3 for PSS trends.
-3. Do not treat LRU / LiveState as Android authority.
-4. Keep Lab `versionCode` 7 / manifest SHA stable unless a Lab release is approved.
-5. No auto-merge to main; no PR without owner request.
-6. If live integration needs protected-component changes (OwnerGate / ActionEngine / CELL / NeuroVoice) → BLOCKED with concrete reason, do not widen authority.
+1. Owner-approved path from VerifiedSeen → existing ActionEngine candidate (still OwnerGate + AndroidOperationAuthority) — or keep forever read-only.
+2. A52: install v12, «Э2.1 SHADOW (авто)», paste report; confirm race probes `windowHit=true`.
+3. Optional: trusted device VolumeFactsProvider (AudioManager) — separate from synthetic diagnostic.
+4. No auto-merge; no PR without owner; Lab versionCode 7 stable.
+5. Protected components (OwnerGate / production ActionEngine / CELL / NeuroVoice) — BLOCKED if change required.
 
 ## Residual risks
 
-- Direct `GoalReasoningCore.propose` remains callable in lab helpers (documented).
-- Shadow path uses demo volume domain only.
-- Production variants never install the Lab adapter; live flag stays false.
-- DEVICE VERIFIED remains NO until owner runs the APK.
+- Direct `GoalReasoningCore.propose` still exists in lab helpers; cannot become VerifiedSeen without owned path + verifySeen.
+- `SYNTHETIC_DIAGNOSTIC` is accepted by GoalReasoningCore/VolumeMeaningPort for Lab planning only; EvidenceReview/StepHandoff still require DEVICE_ADAPTER.
+- Production never installs Lab adapter/providers → observe stays Disabled/Unavailable.
+- LRU event replay remains IsolatedCognitiveCycle concern, not CognitiveShadowPort.
