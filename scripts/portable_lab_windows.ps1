@@ -29,9 +29,9 @@ $sdk = Join-Path $workspaceFull 'android-sdk'
 $gradleHome = Join-Path $workspaceFull 'gradle-cache'
 $androidHome = Join-Path $workspaceFull 'android-home'
 $temp = Join-Path $workspaceFull 'temp'
-$home = Join-Path $workspaceFull 'home'
+$localHome = Join-Path $workspaceFull 'home'
 $artifactDir = Join-Path $workspaceFull 'artifacts'
-foreach ($dir in @($workspaceFull, $gradleHome, $androidHome, $temp, $home, $artifactDir)) {
+foreach ($dir in @($workspaceFull, $gradleHome, $androidHome, $temp, $localHome, $artifactDir)) {
     New-Item -Path $dir -ItemType Directory -Force | Out-Null
 }
 # Environment changes affect only this PowerShell process and its children.
@@ -41,8 +41,8 @@ $env:ANDROID_USER_HOME = $androidHome
 $env:GRADLE_USER_HOME = $gradleHome
 $env:TMP = $temp
 $env:TEMP = $temp
-$env:HOME = $home
-$env:JAVA_TOOL_OPTIONS = '-Duser.home=' + $home
+$env:HOME = $localHome
+$env:JAVA_TOOL_OPTIONS = '-Duser.home=' + $localHome
 $env:PYTHONDONTWRITEBYTECODE = '1'
 # The enrollment-only test must never inherit owner hashes from another shell.
 foreach ($key in @('JARVIS_OWNER_DEVICE_SHA256','JARVIS_OWNER_ACCOUNT_SHA256',
