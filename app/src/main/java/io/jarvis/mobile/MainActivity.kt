@@ -104,6 +104,7 @@ class MainActivity : Activity() {
             if (traceView?.visibility == View.VISIBLE && now - labTraceUpdatedAt >= 1000L) {
                 labTraceUpdatedAt = now
                 val trace = io.jarvis.mobile.diagnostics.VoiceTaskTrace.detailedDiagnostic()
+                    .lines().takeLast(5).joinToString("\n")
                 if (trace != labTraceRendered) {
                     labTraceRendered = trace
                     traceView.text = trace
