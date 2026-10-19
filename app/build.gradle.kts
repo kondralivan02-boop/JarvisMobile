@@ -156,7 +156,7 @@ android {
             initWith(getByName("debug"))
             applicationIdSuffix = ".diagnostics.lab"
             // Bump only diagnostics packaging identity (Lab defaultConfig stays 7).
-            versionNameSuffix = "-diagnostics-lab-e1"
+            versionNameSuffix = "-diagnostics-lab-e2"
             matchingFallbacks += listOf("debug")
             ndk { abiFilters += "arm64-v8a" }
             buildConfigField("boolean", "TASK_FLOW_ENABLED", "false")
@@ -228,8 +228,8 @@ tasks.register("assertDiagnosticsLabApplicationId") {
         val vcOut = vcProc.inputStream.bufferedReader().readText().trim()
         require(vcProc.waitFor() == 0) { "apkanalyzer version-code failed: $vcOut" }
         val versionCode = vcOut.toIntOrNull() ?: error("bad versionCode: $vcOut")
-        require(versionCode >= 10) {
-            "DIAGNOSTICS_VERSION_CODE_GUARD: expected >=10 but got $versionCode"
+        require(versionCode >= 11) {
+            "DIAGNOSTICS_VERSION_CODE_GUARD: expected >=11 but got $versionCode"
         }
         logger.lifecycle("DIAGNOSTICS_APPLICATION_ID_GUARD_PASS id=$out versionCode=$versionCode")
     }
@@ -242,7 +242,7 @@ tasks.matching { it.name == "assembleDiagnosticsLab" }.configureEach {
 extensions.configure<com.android.build.api.variant.ApplicationAndroidComponentsExtension>("androidComponents") {
     onVariants(selector().withBuildType("diagnosticsLab")) { variant ->
         variant.outputs.forEach { output ->
-            output.versionCode.set(10)
+            output.versionCode.set(11)
         }
     }
 }

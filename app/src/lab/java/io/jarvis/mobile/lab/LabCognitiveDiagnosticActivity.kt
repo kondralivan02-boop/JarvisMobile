@@ -21,6 +21,7 @@ import io.jarvis.mobile.BuildConfig
 import io.jarvis.mobile.agent.runtime.cognitive.LabCognitiveDiagnostics
 import io.jarvis.mobile.agent.runtime.cognitive.LabCognitiveMemoryV3Runner
 import io.jarvis.mobile.agent.runtime.cognitive.LabCognitiveReportBuilder
+import io.jarvis.mobile.agent.runtime.cognitive.LabCognitiveShadowRunner
 import io.jarvis.mobile.agent.runtime.cognitive.LabCognitiveStressRunner
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
@@ -38,6 +39,7 @@ class LabCognitiveDiagnosticActivity : Activity() {
     private lateinit var statsView: TextView
     private lateinit var stressButton: Button
     private lateinit var memoryV3Button: Button
+    private lateinit var shadowE2Button: Button
     private lateinit var stopButton: Button
     private lateinit var copyButton: Button
 
@@ -106,6 +108,12 @@ class LabCognitiveDiagnosticActivity : Activity() {
         }
         root.addView(stressRow)
 
+        shadowE2Button = actionButton("Э2 SHADOW (авто)") { startShadowE2() }.also {
+            it.setBackgroundColor(Color.rgb(55, 75, 45))
+            it.setTextColor(Color.WHITE)
+            root.addView(it)
+        }
+
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         buttons.addView(actionButton("Запустить все сценарии") { runAll() })
         buttons.addView(actionButton("Полный цикл") {
@@ -142,6 +150,7 @@ class LabCognitiveDiagnosticActivity : Activity() {
             LabCognitiveDiagnostics.clear()
             LabCognitiveStressRunner.clearLastReport()
             LabCognitiveMemoryV3Runner.clearLastReport()
+            LabCognitiveShadowRunner.clearLastReport()
             scenarioLines = emptyList()
             report.text = "Диагностическое состояние очищено."
             refreshStats()
@@ -173,14 +182,16 @@ class LabCognitiveDiagnosticActivity : Activity() {
         setContentView(root)
         refreshStats()
         refreshRunButtons()
+        val previousShadow = LabCognitiveShadowRunner.lastReport()
         val previousV3 = LabCognitiveMemoryV3Runner.lastReport()
         val previousStress = LabCognitiveStressRunner.lastReport()
         report.text = when {
+            previousShadow != null -> LabCognitiveShadowRunner.format(previousShadow)
             previousV3 != null -> formatMemoryV3(previousV3)
             previousStress != null -> formatStress(previousStress)
             else ->
-                "Выберите сценарий, СТРЕСС-ТЕСТ или ПАМЯТЬ V3. " +
-                    "«Скопировать полный отчёт» всегда доступна."
+                "A52: нажмите «Э2 SHADOW (авто)» — один прогон. " +
+                    "Затем «Скопировать полный отчёт»."
         }
     }
 
@@ -333,7 +344,30 @@ class LabCognitiveDiagnosticActivity : Activity() {
         val running = anyRunnerBusy()
         stressButton.isEnabled = !running
         memoryV3Button.isEnabled = !running
+        shadowE2Button.isEnabled = !running
         stopButton.isEnabled = running
+    }
+
+    private fun startShadowE2() {
+        if (anyRunnerBusy()) {
+            toast("Уже выполняется другой прогон")
+            return
+        }
+        refreshRunButtons()
+        shadowE2Button.isEnabled = false
+        stressButton.isEnabled = false
+        memoryV3Button.isEnabled = false
+        report.text = "Э2 Cognitive Shadow — автоматический прогон…"
+        worker.execute {
+            val result = LabCognitiveShadowRunner.runAuto()
+            ui.post {
+                val text = LabCognitiveShadowRunner.format(result)
+                scenarioLines = text.lines()
+                report.text = text
+                refreshStats()
+                refreshRunButtons()
+            }
+        }
     }
 
     private fun runAll() {
@@ -436,7 +470,11 @@ class LabCognitiveDiagnosticActivity : Activity() {
             if (s.checkpoints.isNotEmpty()) {
                 sb.append("  checkpoint at heapBefore heapAfter pss native scopes\n")
                 for (c in s.checkpoints) {
-                    sb.append("  ").append(c.atTask).append(' ')
+                    val atLabel =
+                        if (c.atTask == LabCognitiveMemoryV3Runner.CHECKPOINT_POST_SAFETY)
+                            LabCognitiveMemoryV3Runner.CHECKPOINT_POST_SAFETY_LABEL
+                        else c.atTask.toString()
+                    sb.append("  ").append(atLabel).append(' ')
                         .append(c.heapBeforeGcBytes).append(' ')
                         .append(c.heapAfterGcBytes).append(' ')
                         .append(c.pssBytes).append(' ')
@@ -469,7 +507,8 @@ class LabCognitiveDiagnosticActivity : Activity() {
                 scenarioLines = scenarioLines,
                 statsLine = statsLine,
                 stress = LabCognitiveStressRunner.lastReport(),
-                memoryV3 = LabCognitiveMemoryV3Runner.lastReport()
+                memoryV3 = LabCognitiveMemoryV3Runner.lastReport(),
+                shadow = LabCognitiveShadowRunner.lastReport()?.let(LabCognitiveShadowRunner::toSummary)
             )
         )
         val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager

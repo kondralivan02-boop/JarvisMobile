@@ -18,12 +18,24 @@ object LabCognitiveReportBuilder {
         val buildRef: String
     )
 
+    /** Lightweight Э2 shadow summary — avoids coupling ReportBuilder to AgentRuntime. */
+    data class ShadowSummary(
+        val verdict: String,
+        val durationMs: Long,
+        val androidDispatchCount: Long,
+        val offObserveCount: Long,
+        val onSeenCount: Long,
+        val probeLines: List<String>,
+        val limitations: List<String>
+    )
+
     data class Snapshot(
         val header: DeviceHeader,
         val scenarioLines: List<String>,
         val statsLine: String,
         val stress: LabCognitiveStressRunner.Report?,
-        val memoryV3: LabCognitiveMemoryV3Runner.Report? = null
+        val memoryV3: LabCognitiveMemoryV3Runner.Report? = null,
+        val shadow: ShadowSummary? = null
     )
 
     fun build(snapshot: Snapshot): String {
@@ -59,6 +71,19 @@ object LabCognitiveReportBuilder {
             }
         }
         sb.appendLine()
+
+        val shadow = snapshot.shadow
+        if (shadow != null) {
+            sb.appendLine("--- Э2 Cognitive Shadow ---")
+            sb.appendLine("verdict=${shadow.verdict} durationMs=${shadow.durationMs}")
+            sb.appendLine(
+                "androidDispatchCount=${shadow.androidDispatchCount} " +
+                    "offObserveCount=${shadow.offObserveCount} onSeenCount=${shadow.onSeenCount}"
+            )
+            for (line in shadow.probeLines.take(24)) sb.appendLine("  ${line.take(240)}")
+            for (lim in shadow.limitations.take(8)) sb.appendLine("  - ${lim.take(320)}")
+            sb.appendLine()
+        }
 
         val v3 = snapshot.memoryV3
         if (v3 != null) {
@@ -130,14 +155,18 @@ object LabCognitiveReportBuilder {
             if (stage.checkpoints.isNotEmpty()) {
                 sb.appendLine("checkpoint_table: at heapBeforeGc heapAfterGc pss native scopes stored")
                 for (c in stage.checkpoints) {
+                    val atLabel =
+                        if (c.atTask == LabCognitiveMemoryV3Runner.CHECKPOINT_POST_SAFETY)
+                            LabCognitiveMemoryV3Runner.CHECKPOINT_POST_SAFETY_LABEL
+                        else c.atTask.toString()
                     sb.appendLine(
-                        "  ${c.atTask} ${c.heapBeforeGcBytes} ${c.heapAfterGcBytes} " +
+                        "  $atLabel ${c.heapBeforeGcBytes} ${c.heapAfterGcBytes} " +
                             "${c.pssBytes} ${c.nativeHeapBytes} ${c.seenScopes} ${c.storedFeedback}"
                     )
                 }
             }
         }
         sb.appendLine("limitations:")
-        for (lim in r.limitations) sb.appendLine("  - ${lim.take(220)}")
+        for (lim in r.limitations) sb.appendLine("  - ${lim.take(320)}")
     }
 }
