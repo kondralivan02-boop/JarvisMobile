@@ -1,31 +1,30 @@
-# Э3 Handoff — after Э2.3 port-owned verify
+# Э3 Handoff — after Э2.4 task-source pin
 
-**From:** `experiment/lab-cognitive-e2-3-port-owned-verify-20261019`  
-**Parent Э2.2 HEAD:** `2da71ad554d8bfb06501b796640162ad11d113a9`  
-**Commits:** `ef1c6efb` (port/trust) · `d35059a7` (probes) · docs tip on branch  
-**DEVICE VERIFIED:** NO · **BUILT:** NO (owner: no APK this stage) · **PR:** none
+**From:** `experiment/lab-cognitive-e2-4-task-source-pin-20261019`  
+**Parent Э2.3 HEAD:** `9469bb205e6eda8ca8565b3e2c0354c746dfb7ff`  
+**DEVICE VERIFIED:** NO · **BUILT:** NO (owner: no APK) · **Э3:** HOLD · **PR:** none
 
-## What Э2.3 closed
+## What Э2.4 closed (C1/C2/C3)
 
-1. **Port-owned verify:** `observe()` alone produces `VerifiedSeen` after re-sampling registered `TaskStateSource` + session/world providers. Public `verifySeen(supplier)` removed. `VerifiedSeen` requires port SEAL (forgery throws `UNTRUSTED_VERIFIED_SEEN_FORGERY`).
-2. **No self-declared device trust:** public `installWorldEpochProvider` wraps providers in a diagnostic gate (forced `SYNTHETIC_DIAGNOSTIC`, `isTrustedDeviceFact=false`). Trusted path needs unmintable `DeviceTrustToken` (unused in Э2.3).
-3. **Provider identity pin:** currency carries `worldProviderGeneration` / `sessionProviderGeneration`; mid-reasoning replace with same epoch → `PROVIDER_REPLACED`.
+1. **C1 sealed TaskStateSource:** public `installTaskStateSource` always returns false / never binds. Runtime binds once via `issueTaskStateBindTokenOnce` + `bindTaskStateSource` (token sealed with `TASK_BIND_SEAL`). `taskSourceGeneration` pinned in pre-currency; mid-flight replace → `TASK_SOURCE_REPLACED`.
+2. **C2 no per-call reinstall / no shouldContinue capture:** `AgentRuntime` binds a single `RuntimeBoundTaskStateSource` that reads only `TaskContext` + `AgentCommandCancellation`. Per-observe cancel stays on the call’s `stillActive` / `shouldContinue`.
+3. **C3 race miss = INCONCLUSIVE:** JVM + Lab runners report `pass` / `fail` / `inconclusive` separately; missed latch ≠ FAIL and ≠ PASS.
 
 ## JVM evidence (this stage)
 
-- `test_cognitive_shadow_runtime_jvm.sh` → **30/30 PASS** (incl. seal bypass, PROVIDER_REPLACED, trust elevation → SYNTHETIC_NOT_FACT)
-- ownership bypass 7 · core contract PASS · Memory V3 PASS (tiny MEMORY_STRESS INCONCLUSIVE) · run lock PASS
-- AgentRuntime cancellation 29/29 · clarification 30 + meaning 7 · voice shadow 30 · task-flow host 28 · security contract OK
+- `test_cognitive_shadow_runtime_jvm.sh` → **pass=33 fail=0 inconclusive=0** (incl. foreign install reject, TASK_SOURCE_REPLACED, parallel shouldContinue isolation)
+- Prior 30 probes retained; +3 E2.4 probes
 
-## What Э3 must do
+## What Э3 must do (still HOLD)
 
-1. Owner decision on live execution from `factEligible` VerifiedSeen only (still OwnerGate + AndroidOperationAuthority) — or keep forever read-only.
-2. If a trusted device `WorldEpochProvider` is ever added: mint `DeviceTrustToken` via a sealed binder, never via public install.
-3. New diagnosticsLab APK only when owner requests device re-verify after Э2.3.
+1. Owner decision on live execution from `factEligible` VerifiedSeen only — or keep read-only.
+2. Trusted device `WorldEpochProvider` only via unmintable `DeviceTrustToken` binder.
+3. diagnosticsLab APK only when owner requests device re-verify.
 4. Lab versionCode 7 stable; protected components untouched.
 
 ## Residual risks
 
-- Lab GoalReasoningCore/VolumeMeaningPort still accept `SYNTHETIC_DIAGNOSTIC` for diagnostic planning; execution consumers must use `factEligible` (always false until trusted token path exists).
-- Direct `GoalReasoningCore.propose` residual in lab helpers unchanged.
-- JVM reflection could theoretically construct `DeviceTrustToken` / forge SEAL access — not closed by language visibility alone; no mint API in source.
+- `replaceTaskStateSourceForTests` / `resetProvidersForTests` remain test hooks (generation-bumping).
+- Reflection can still forge seals/tokens at JVM level.
+- Direct `GoalReasoningCore.propose` residual unchanged; planning may still see `SYNTHETIC_DIAGNOSTIC`.
+- Live ActionEngine not connected (by owner decision).
