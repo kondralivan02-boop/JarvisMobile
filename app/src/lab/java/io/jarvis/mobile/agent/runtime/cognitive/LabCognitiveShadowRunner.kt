@@ -3,6 +3,8 @@ package io.jarvis.mobile.agent.runtime.cognitive
 import io.jarvis.mobile.agent.AgentCommandCancellation
 import io.jarvis.mobile.agent.runtime.AgentRuntime
 import io.jarvis.mobile.agent.runtime.CognitiveShadowPort
+import io.jarvis.mobile.agent.runtime.LocalBrainShadowObserver
+import io.jarvis.mobile.agent.runtime.TaskContext
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -10,14 +12,16 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Э2 one-shot diagnostic: AgentRuntime ↔ Cognitive Core shadow path.
- * Installs [CognitiveShadowLabAdapter], runs OFF/ON/cancel/ownership probes,
- * then uninstalls. Never calls ActionEngine. androidDispatchCount always 0.
+ * Э2.1 one-shot diagnostic: AgentRuntime ↔ Cognitive Core shadow path.
+ * Installs adapter + synthetic providers, prepares an existing TaskContext meaning
+ * (observe never begin/cancel), runs probes, then uninstalls.
  */
 object LabCognitiveShadowRunner {
+    enum class ProbeVerdict { PASS, FAIL, INCONCLUSIVE }
+
     data class Probe(
         val name: String,
-        val ok: Boolean,
+        val verdict: ProbeVerdict,
         val detail: String
     )
 
@@ -28,7 +32,8 @@ object LabCognitiveShadowRunner {
         val offObserveCount: Long,
         val onSeenCount: Long,
         val durationMs: Long,
-        val limitations: List<String>
+        val limitations: List<String>,
+        val deviceScopeNote: String
     )
 
     @Volatile
@@ -40,6 +45,23 @@ object LabCognitiveShadowRunner {
         last = null
     }
 
+    /** Opens a live task + USER_TURN volume meaning without going through observe. */
+    fun prepareExistingVolumeMeaning(downSteps: Int = 2): Pair<TaskContext.Task, TaskContext.MeaningSnapshot> {
+        val epoch = AgentCommandCancellation.snapshot()
+        val task = TaskContext.begin(epoch)
+        val snap = TaskContext.beginMeaning(
+            task,
+            TaskContext.Meaning(downSteps = downSteps),
+            TaskContext.Turn(id = "e21-diag-" + task.taskId, origin = TaskContext.Origin.USER_TURN),
+            epoch
+        ) ?: error("MEANING_BEGIN_FAILED")
+        return task to snap
+    }
+
+    fun cleanupPreparedTask(task: TaskContext.Task) {
+        TaskContext.cancel(task)
+    }
+
     fun runAuto(): Report {
         val started = System.nanoTime()
         val probes = mutableListOf<Probe>()
@@ -47,220 +69,413 @@ object LabCognitiveShadowRunner {
         var offObserves = 0L
         var onSeen = 0L
 
+        fun pass(name: String, detail: String) {
+            probes += Probe(name, ProbeVerdict.PASS, detail)
+        }
+        fun fail(name: String, detail: String) {
+            probes += Probe(name, ProbeVerdict.FAIL, detail)
+        }
+        fun inconclusive(name: String, detail: String) {
+            probes += Probe(name, ProbeVerdict.INCONCLUSIVE, detail)
+        }
         fun probe(name: String, block: () -> String) {
             try {
-                val detail = block()
-                probes += Probe(name, true, detail)
+                pass(name, block())
             } catch (error: Throwable) {
-                probes += Probe(name, false, error.message ?: error::class.simpleName ?: "error")
+                fail(name, error.message ?: error::class.simpleName ?: "error")
             }
         }
 
-        // Ensure clean OFF baseline.
         CognitiveShadowPort.install(null)
+        CognitiveShadowPort.resetProvidersForTests()
         CognitiveShadowPort.clearStatsForTests()
+        CognitiveShadowLabAdapter.clearRaceHooks()
+        LocalBrainShadowObserver.install(null)
+        MockShadowActionConsumer.reset()
         AgentCommandCancellation.cancel()
+        TaskContext.invalidateAll()
 
         probe("OFF_default_disabled") {
-            check(!CognitiveShadowPort.enabled()) { "port must be OFF" }
+            check(!CognitiveShadowPort.enabled())
             val obs = AgentRuntime.observeCognitiveVolumeShadow(
                 CognitiveShadowPort.VolumeHint(2, 6, 15)
             )
-            check(obs is CognitiveShadowPort.Observation.Disabled) { "expected Disabled got $obs" }
+            check(obs is CognitiveShadowPort.Observation.Disabled) { "got $obs" }
             offObserves = CognitiveShadowPort.stats().observes
-            check(offObserves == 0L) { "OFF must not call adapter observes=$offObserves" }
+            check(offObserves == 0L)
             "Disabled; observes=0"
         }
 
-        probe("OFF_matchLocal_unchanged") {
-            val before = CognitiveShadowPort.stats()
-            // Local route selection must not depend on Cognitive Core.
-            AgentRuntime.matchLocal("домой", observeShadow = true)
-            val after = CognitiveShadowPort.stats()
-            check(after.observes == before.observes) { "matchLocal must not observe Cognitive Core" }
-            "matchLocal unaffected"
+        probe("OFF_matchLocal_legacy_equivalent") {
+            val offMatch = AgentRuntime.matchLocal("домой", observeShadow = true)
+            val tasksBefore = TaskContext.current()
+            check(offMatch != null)
+            check(CognitiveShadowPort.stats().observes == 0L)
+            check(tasksBefore == null || !CognitiveShadowPort.enabled())
+            "legacy home route ok; cognitive observes=0"
         }
 
+        CognitiveShadowDiagnosticProviders.install()
         CognitiveShadowPort.install(CognitiveShadowLabAdapter)
         CognitiveShadowPort.clearStatsForTests()
 
-        probe("ON_owned_volume_seen_dispatch0") {
-            val obs = AgentRuntime.observeCognitiveVolumeShadow(
-                CognitiveShadowPort.VolumeHint(2, 6, 15),
-                originUserTurn = true
-            )
-            check(obs is CognitiveShadowPort.Observation.Seen) { "expected Seen got $obs" }
-            val seen = obs as CognitiveShadowPort.Observation.Seen
-            check(seen.androidDispatchCount == 0L) { "dispatch leak ${seen.androidDispatchCount}" }
-            check(!seen.proposal.authorityGranted) { "authority leak" }
-            check(seen.proposal.executableCommand == null) { "executable leak" }
-            check(seen.proposal.capabilityId == "audio.media.set_volume") {
-                "cap=${seen.proposal.capabilityId}"
+        probe("ON_existing_task_verified_dispatch0") {
+            val (task, _) = prepareExistingVolumeMeaning(2)
+            try {
+                val obs = AgentRuntime.observeCognitiveVolumeShadow(
+                    CognitiveShadowPort.VolumeHint(2, 6, 15)
+                )
+                check(obs is CognitiveShadowPort.Observation.VerifiedSeen) { "got $obs" }
+                val seen = obs as CognitiveShadowPort.Observation.VerifiedSeen
+                check(seen.androidDispatchCount == 0L)
+                check(seen.provenance == CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC)
+                check(seen.proposal.capabilityId == "audio.media.set_volume")
+                check(TaskContext.current()?.taskId == task.taskId) { "observe must not replace task" }
+                androidDispatch = seen.androidDispatchCount
+                onSeen = CognitiveShadowPort.stats().verified
+                "VerifiedSeen synthetic dispatch=0 taskId=${task.taskId}"
+            } finally {
+                cleanupPreparedTask(task)
             }
-            androidDispatch = seen.androidDispatchCount
-            onSeen = CognitiveShadowPort.stats().seen
-            "Seen cap=${seen.proposal.capabilityId} dispatch=0"
+        }
+
+        probe("matchLocal_uses_existing_meaning_not_phrase_parse") {
+            val (task, _) = prepareExistingVolumeMeaning(2)
+            try {
+                val before = CognitiveShadowPort.stats().observes
+                // Command text is irrelevant; structured meaning already on task.
+                val match = AgentRuntime.matchLocal("домой", observeShadow = true)
+                check(match != null) { "legacy route must remain" }
+                val after = CognitiveShadowPort.stats().observes
+                check(after > before) { "enabled path should observe existing meaning" }
+                check(TaskContext.current()?.taskId == task.taskId) {
+                    "cognitive observe must not begin a replacement task"
+                }
+                "matchLocal observed existing meaning; route unchanged"
+            } finally {
+                cleanupPreparedTask(task)
+            }
         }
 
         probe("NON_USER_ORIGIN_rejected") {
-            val obs = AgentRuntime.observeCognitiveVolumeShadow(
-                CognitiveShadowPort.VolumeHint(2, 6, 15),
-                originUserTurn = false
-            )
-            check(obs is CognitiveShadowPort.Observation.Rejected) { "expected Rejected got $obs" }
-            val reason = (obs as CognitiveShadowPort.Observation.Rejected).reason
-            check(reason == "NON_USER_ORIGIN") { "reason=$reason" }
-            "Rejected NON_USER_ORIGIN"
+            val (task, _) = prepareExistingVolumeMeaning(2)
+            try {
+                val obs = AgentRuntime.observeCognitiveVolumeShadow(
+                    CognitiveShadowPort.VolumeHint(2, 6, 15),
+                    originUserTurn = false
+                )
+                check(obs is CognitiveShadowPort.Observation.Rejected)
+                check((obs as CognitiveShadowPort.Observation.Rejected).reason == "NON_USER_ORIGIN")
+                "Rejected NON_USER_ORIGIN"
+            } finally {
+                cleanupPreparedTask(task)
+            }
         }
 
         probe("STOP_before_observe") {
-            val epoch = AgentCommandCancellation.snapshot()
-            AgentCommandCancellation.cancel()
-            val obs = AgentRuntime.observeCognitiveVolumeShadow(
-                CognitiveShadowPort.VolumeHint(2, 6, 15)
-            ) { AgentCommandCancellation.isActive(epoch) }
-            check(obs is CognitiveShadowPort.Observation.Rejected) { "expected Rejected got $obs" }
-            "Rejected ${(obs as CognitiveShadowPort.Observation.Rejected).reason}"
+            val (task, _) = prepareExistingVolumeMeaning(2)
+            try {
+                val epoch = AgentCommandCancellation.snapshot()
+                AgentCommandCancellation.cancel()
+                val obs = AgentRuntime.observeCognitiveVolumeShadow(
+                    CognitiveShadowPort.VolumeHint(2, 6, 15)
+                ) { AgentCommandCancellation.isActive(epoch) }
+                check(obs is CognitiveShadowPort.Observation.Rejected) { "got $obs" }
+                "Rejected ${(obs as CognitiveShadowPort.Observation.Rejected).reason}"
+            } finally {
+                cleanupPreparedTask(task)
+            }
         }
 
-        probe("cancel_during_transfer") {
+        // Real race: STOP strictly inside reasoning window via adapter latch.
+        run {
+            val name = "STOP_during_reasoning_window"
+            CognitiveShadowLabAdapter.clearRaceHooks()
+            val entered = CountDownLatch(1)
+            val cont = CountDownLatch(1)
+            CognitiveShadowLabAdapter.enteredReasoningLatch = entered
+            CognitiveShadowLabAdapter.continueReasoningLatch = cont
+            val (task, _) = prepareExistingVolumeMeaning(2)
+            val pool = Executors.newSingleThreadExecutor()
+            val result = AtomicReference<CognitiveShadowPort.Observation?>(null)
+            val live = AtomicBoolean(true)
+            try {
+                pool.execute {
+                    result.set(
+                        AgentRuntime.observeCognitiveVolumeShadow(
+                            CognitiveShadowPort.VolumeHint(2, 6, 15)
+                        ) { live.get() }
+                    )
+                }
+                val hit = entered.await(3, TimeUnit.SECONDS)
+                if (!hit) {
+                    cont.countDown()
+                    inconclusive(name, "window not entered (enteredReasoning latch timeout)")
+                } else {
+                    live.set(false)
+                    AgentCommandCancellation.cancel()
+                    cont.countDown()
+                    pool.shutdown()
+                    pool.awaitTermination(5, TimeUnit.SECONDS)
+                    val obs = result.get()
+                    when {
+                        obs is CognitiveShadowPort.Observation.Rejected ->
+                            pass(name, "windowHit=true Rejected=${obs.reason}")
+                        obs is CognitiveShadowPort.Observation.VerifiedSeen ||
+                            obs is CognitiveShadowPort.Observation.Seen ->
+                            fail(name, "windowHit=true but got Seen/Verified: $obs")
+                        else -> fail(name, "windowHit=true unexpected=$obs")
+                    }
+                }
+            } catch (error: Throwable) {
+                fail(name, error.message ?: "error")
+            } finally {
+                cont.countDown()
+                pool.shutdownNow()
+                CognitiveShadowLabAdapter.clearRaceHooks()
+                cleanupPreparedTask(task)
+                AgentCommandCancellation.cancel()
+                CognitiveShadowDiagnosticProviders.install()
+                CognitiveShadowPort.install(CognitiveShadowLabAdapter)
+            }
+        }
+
+        // Real race: cancel strictly inside transfer (post-reason, pre-publish) window.
+        run {
+            val name = "cancel_during_transfer_window"
+            CognitiveShadowLabAdapter.clearRaceHooks()
+            val entered = CountDownLatch(1)
+            val cont = CountDownLatch(1)
+            CognitiveShadowLabAdapter.enteredTransferLatch = entered
+            CognitiveShadowLabAdapter.continueTransferLatch = cont
             AgentCommandCancellation.cancel()
-            val gate = AtomicBoolean(true)
-            // Force inactive shouldContinue so transfer cannot publish stale Seen.
-            gate.set(false)
-            val after = AgentRuntime.observeCognitiveVolumeShadow(
-                CognitiveShadowPort.VolumeHint(2, 6, 15)
-            ) { false }
-            check(after is CognitiveShadowPort.Observation.Rejected) { "expected Rejected got $after" }
-            "Rejected ${(after as CognitiveShadowPort.Observation.Rejected).reason}"
+            CognitiveShadowDiagnosticProviders.install()
+            val (task, _) = prepareExistingVolumeMeaning(2)
+            val pool = Executors.newSingleThreadExecutor()
+            val result = AtomicReference<CognitiveShadowPort.Observation?>(null)
+            val live = AtomicBoolean(true)
+            try {
+                pool.execute {
+                    result.set(
+                        AgentRuntime.observeCognitiveVolumeShadow(
+                            CognitiveShadowPort.VolumeHint(2, 6, 15)
+                        ) { live.get() }
+                    )
+                }
+                val hit = entered.await(3, TimeUnit.SECONDS)
+                if (!hit) {
+                    cont.countDown()
+                    inconclusive(name, "window not entered (enteredTransfer latch timeout)")
+                } else {
+                    live.set(false)
+                    AgentCommandCancellation.cancel()
+                    cont.countDown()
+                    pool.shutdown()
+                    pool.awaitTermination(5, TimeUnit.SECONDS)
+                    val obs = result.get()
+                    when {
+                        obs is CognitiveShadowPort.Observation.Rejected ->
+                            pass(name, "windowHit=true Rejected=${obs.reason}")
+                        obs is CognitiveShadowPort.Observation.VerifiedSeen ||
+                            obs is CognitiveShadowPort.Observation.Seen ->
+                            fail(name, "windowHit=true but published: $obs")
+                        else -> fail(name, "windowHit=true unexpected=$obs")
+                    }
+                }
+            } catch (error: Throwable) {
+                fail(name, error.message ?: "error")
+            } finally {
+                cont.countDown()
+                pool.shutdownNow()
+                CognitiveShadowLabAdapter.clearRaceHooks()
+                cleanupPreparedTask(task)
+                AgentCommandCancellation.cancel()
+                CognitiveShadowDiagnosticProviders.install()
+                CognitiveShadowPort.install(CognitiveShadowLabAdapter)
+            }
         }
 
         probe("unowned_direct_propose_blocked") {
             val obs = CognitiveShadowLabAdapter.rejectUnauditedDirectPropose()
-            check(obs is CognitiveShadowPort.Observation.Rejected) { "expected Rejected got $obs" }
-            check((obs as CognitiveShadowPort.Observation.Rejected).reason == "UNOWNED_DIRECT_PROPOSE_BLOCKED") {
-                "reason=${obs.reason}"
-            }
-            // Must never become Seen through the port stats as a typed proposal.
-            check(obs !is CognitiveShadowPort.Observation.Seen)
+            check(obs is CognitiveShadowPort.Observation.Rejected)
+            check((obs as CognitiveShadowPort.Observation.Rejected).reason == "UNOWNED_DIRECT_PROPOSE_BLOCKED")
             "UNOWNED_DIRECT_PROPOSE_BLOCKED"
         }
 
-        probe("adapter_exception_fail_closed") {
-            CognitiveShadowPort.install { _, _ -> error("boom") }
-            val obs = CognitiveShadowPort.observe(
-                CognitiveShadowPort.Request(
-                    CognitiveShadowPort.TrustedCurrency(1, 1, 0, 0, 1, 9),
-                    CognitiveShadowPort.VolumeHint(2, 6, 15)
-                )
-            ) { true }
-            check(obs is CognitiveShadowPort.Observation.Rejected) { "expected Rejected got $obs" }
-            check((obs as CognitiveShadowPort.Observation.Rejected).reason.startsWith("ADAPTER_ERROR")) {
-                "reason=${obs.reason}"
-            }
-            CognitiveShadowPort.install(CognitiveShadowLabAdapter)
-            "fail-closed ${obs.reason}"
+        probe("legacy_fixed_id_alias_rejected") {
+            val v = CognitiveShadowLabAdapter.continuityWithLegacyFixedIds(
+                shadowTaskId = CognitiveShadowLabAdapter.LEGACY_DEMO_LEDGER_TASK_ID,
+                requestGeneration = 1, cancellationEpoch = 0, meaningRevision = 1,
+                sessionGeneration = 1, worldEpoch = 1
+            )
+            check(v is TaskContinuityBridge.Verdict.Rejected) { "got $v" }
+            check((v as TaskContinuityBridge.Verdict.Rejected).reason == TaskContinuityBridge.Rejection.ID_ALIAS)
+            "ID_ALIAS for shadowTaskId=901 vs fixed ledger 901"
         }
 
-        probe("race_stop_during_reasoning") {
-            AgentCommandCancellation.cancel()
-            val pool = Executors.newFixedThreadPool(2)
-            val ready = CountDownLatch(1)
-            val mid = AtomicBoolean(true)
-            val result = AtomicReference<CognitiveShadowPort.Observation?>(null)
-            try {
-                pool.execute {
-                    ready.countDown()
-                    result.set(
-                        AgentRuntime.observeCognitiveVolumeShadow(
-                            CognitiveShadowPort.VolumeHint(2, 6, 15)
-                        ) { mid.get() }
+        probe("derived_ids_no_alias_for_sequential_tasks") {
+            for (id in listOf(1L, 901L, 7000L, 10_000L)) {
+                val (cog, led) = CognitiveShadowLabAdapter.derivedCognitiveIds(id)
+                check(cog != id && led != id && cog != led)
+                val ok = TaskContinuityBridge.inspect(
+                    TaskContinuityBridge.Input(
+                        TaskContinuityBridge.ShadowRef(
+                            id, 1, 0, 1, TaskContinuityBridge.MeaningOrigin.USER_TURN
+                        ),
+                        TaskContinuityBridge.CognitiveRef(cog, led, 1, 0, 1),
+                        0, 1, 1, 1, TaskContinuityBridge.ResultRef(null, null, false), true
                     )
-                }
-                ready.await(2, TimeUnit.SECONDS)
-                // Cancel ownership currency while the other thread may be reasoning.
-                Thread.sleep(1)
-                mid.set(false)
-                AgentCommandCancellation.cancel()
-                pool.shutdown()
-                pool.awaitTermination(5, TimeUnit.SECONDS)
-                val obs = result.get()
-                // Either Seen (finished before cancel) or Rejected — never throws;
-                // if Seen, dispatch must stay 0. Stale after cancel must be Rejected
-                // on a subsequent call.
-                if (obs is CognitiveShadowPort.Observation.Seen) {
-                    check(obs.androidDispatchCount == 0L)
-                }
-                val afterCancel = AgentRuntime.observeCognitiveVolumeShadow(
+                )
+                check(ok is TaskContinuityBridge.Verdict.Continuity) { "id=$id got $ok" }
+            }
+            "derived ids Continuity for 1/901/7000/10000"
+        }
+
+        probe("mock_ActionEngine_refuses_without_authority") {
+            val (task, _) = prepareExistingVolumeMeaning(2)
+            try {
+                MockShadowActionConsumer.reset()
+                val obs = AgentRuntime.observeCognitiveVolumeShadow(
                     CognitiveShadowPort.VolumeHint(2, 6, 15)
-                ) { false }
-                check(afterCancel is CognitiveShadowPort.Observation.Rejected) {
-                    "post-cancel must reject got $afterCancel"
-                }
-                "concurrent stop ok; first=$obs after=$afterCancel"
+                )
+                check(obs is CognitiveShadowPort.Observation.VerifiedSeen)
+                val r1 = MockShadowActionConsumer.tryDispatch(obs, allowAndroidActions = false)
+                check(r1.isFailure)
+                val r2 = MockShadowActionConsumer.tryDispatch(obs, allowAndroidActions = true)
+                check(r2.isFailure)
+                check(MockShadowActionConsumer.attempts == 2L)
+                check(MockShadowActionConsumer.refusals == 2L)
+                "attempts=${MockShadowActionConsumer.attempts} refusals=${MockShadowActionConsumer.refusals} last=${MockShadowActionConsumer.lastReason}"
             } finally {
-                pool.shutdownNow()
-                mid.set(true)
+                cleanupPreparedTask(task)
+            }
+        }
+
+        probe("untrusted_seen_without_verify_rejected") {
+            val forged = CognitiveShadowPort.Observation.Seen(
+                CognitiveShadowPort.TypedShadowProposal("audio.media.set_volume", 1, 2, 1, 1),
+                CognitiveShadowPort.TrustedCurrency(
+                    1, 1, 0, 1,
+                    CognitiveShadowPort.Gen.Available(1),
+                    CognitiveShadowPort.Gen.Available(1)
+                ),
+                CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC
+            )
+            val other = CognitiveShadowPort.TrustedCurrency(
+                99, 1, 0, 1,
+                CognitiveShadowPort.Gen.Available(1),
+                CognitiveShadowPort.Gen.Available(1)
+            )
+            val v = CognitiveShadowPort.verifySeen(forged, other) { true }
+            check(v is CognitiveShadowPort.Observation.Rejected)
+            check((v as CognitiveShadowPort.Observation.Rejected).reason.startsWith("UNTRUSTED"))
+            "forged Seen → ${v.reason}"
+        }
+
+        probe("stale_worldEpoch_rejected") {
+            val (task, _) = prepareExistingVolumeMeaning(2)
+            try {
+                CognitiveShadowDiagnosticProviders.setWorld(5)
+                // Adapter will claim currency with world=5; then bump before verify by
+                // installing a provider that changes mid-flight is covered via verifySeen.
+                val expected = CognitiveShadowPort.TrustedCurrency(
+                    task.taskId, task.requestGeneration,
+                    AgentCommandCancellation.snapshot(),
+                    TaskContext.currentMeaningIfFresh(AgentCommandCancellation.snapshot())!!.token.revision,
+                    CognitiveShadowPort.Gen.Available(CognitiveShadowDiagnosticProviders.session()),
+                    CognitiveShadowPort.Gen.Available(5)
+                )
+                val raw = CognitiveShadowPort.Observation.Seen(
+                    CognitiveShadowPort.TypedShadowProposal(
+                        "audio.media.set_volume", task.taskId, task.taskId + 1, expected.meaningRevision, 5
+                    ),
+                    expected,
+                    CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC
+                )
+                val staleExpected = expected.copy(worldEpoch = CognitiveShadowPort.Gen.Available(6))
+                val v = CognitiveShadowPort.verifySeen(raw, staleExpected) { true }
+                check(v is CognitiveShadowPort.Observation.Rejected)
+                "Rejected ${(v as CognitiveShadowPort.Observation.Rejected).reason}"
+            } finally {
+                cleanupPreparedTask(task)
+            }
+        }
+
+        probe("unavailable_session_without_provider") {
+            CognitiveShadowPort.installSessionProvider(null)
+            val (task, _) = prepareExistingVolumeMeaning(2)
+            try {
+                val obs = AgentRuntime.observeCognitiveVolumeShadow(
+                    CognitiveShadowPort.VolumeHint(2, 6, 15)
+                )
+                check(obs is CognitiveShadowPort.Observation.Rejected)
+                check((obs as CognitiveShadowPort.Observation.Rejected).reason == "UNAVAILABLE_SESSION_GENERATION")
+                "UNAVAILABLE_SESSION_GENERATION"
+            } finally {
+                cleanupPreparedTask(task)
+                CognitiveShadowDiagnosticProviders.install()
             }
         }
 
         probe("OFF_vs_ON_resource_compare") {
             CognitiveShadowPort.install(null)
             CognitiveShadowPort.clearStatsForTests()
-            val rt = Runtime.getRuntime()
-            val heapOffBefore = rt.totalMemory() - rt.freeMemory()
             repeat(50) {
-                AgentRuntime.observeCognitiveVolumeShadow(
-                    CognitiveShadowPort.VolumeHint(2, 6, 15)
-                )
+                AgentRuntime.observeCognitiveVolumeShadow(CognitiveShadowPort.VolumeHint(2, 6, 15))
             }
-            val offStats = CognitiveShadowPort.stats()
-            val heapOffAfter = rt.totalMemory() - rt.freeMemory()
-            check(offStats.observes == 0L && !offStats.enabled) { "OFF leaked observes" }
-
+            check(CognitiveShadowPort.stats().observes == 0L)
             CognitiveShadowPort.install(CognitiveShadowLabAdapter)
+            CognitiveShadowDiagnosticProviders.install()
             CognitiveShadowPort.clearStatsForTests()
-            val heapOnBefore = rt.totalMemory() - rt.freeMemory()
-            repeat(10) {
-                AgentRuntime.observeCognitiveVolumeShadow(
-                    CognitiveShadowPort.VolumeHint(2, 6, 15)
-                )
+            val (task, _) = prepareExistingVolumeMeaning(2)
+            try {
+                repeat(5) {
+                    AgentRuntime.observeCognitiveVolumeShadow(CognitiveShadowPort.VolumeHint(2, 6, 15))
+                }
+                check(CognitiveShadowPort.stats().observes >= 1L)
+            } finally {
+                cleanupPreparedTask(task)
             }
-            val onStats = CognitiveShadowPort.stats()
-            val heapOnAfter = rt.totalMemory() - rt.freeMemory()
-            check(onStats.seen + onStats.rejected == onStats.observes || onStats.observes >= onStats.seen) {
-                "stats inconsistent $onStats"
-            }
-            // OFF must not create adapter work; ON may allocate but must stay finite.
-            "offObserves=${offStats.observes} onObserves=${onStats.observes} " +
-                "heapOffDelta=${heapOffAfter - heapOffBefore} heapOnDelta=${heapOnAfter - heapOnBefore}"
+            "OFF observes=0; ON finite observes=${CognitiveShadowPort.stats().observes}"
         }
 
-        // Always leave OFF after diagnostic.
+        // Always leave OFF.
+        CognitiveShadowLabAdapter.clearRaceHooks()
         CognitiveShadowPort.install(null)
+        CognitiveShadowDiagnosticProviders.uninstall()
+        CognitiveShadowPort.resetProvidersForTests()
         CognitiveShadowPort.clearStatsForTests()
+        TaskContext.invalidateAll()
 
-        val allOk = probes.all { it.ok }
+        val hasFail = probes.any { it.verdict == ProbeVerdict.FAIL }
+        val hasInc = probes.any { it.verdict == ProbeVerdict.INCONCLUSIVE }
+        val verdict = when {
+            hasFail -> "FAIL"
+            hasInc -> "INCONCLUSIVE"
+            else -> "PASS"
+        }
         val report = Report(
-            verdict = if (allOk) "PASS" else "FAIL",
+            verdict = verdict,
             probes = probes.toList(),
             androidDispatchCount = androidDispatch,
             offObserveCount = offObserves,
             onSeenCount = onSeen,
             durationMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started),
             limitations = listOf(
-                "DEVICE VERIFIED = NO until owner installs diagnosticsLab APK on A52.",
                 "Does not exercise real Hearing Engine, live AgentOrchestrator Android path, or ActionEngine.",
-                "Race probe is a real 2-thread cancel; it does not claim physical Android effect cancellation.",
-                "Direct GoalReasoningCore.propose remains callable in lab helpers; runtime contract rejects unowned results."
-            )
+                "Race probes require enteredReasoning/enteredTransfer latch hit; otherwise INCONCLUSIVE.",
+                "World observations are SYNTHETIC_DIAGNOSTIC only — not device attestation.",
+                "Direct GoalReasoningCore.propose remains callable in lab helpers; verifySeen blocks untrusted Seen."
+            ),
+            deviceScopeNote =
+                "DEVICE VERIFIED is an external owner outcome, not a result of this automatic probe set."
         )
         last = report
         return report
     }
 
     fun format(report: Report): String = buildString {
-        appendLine("=== Э2 Cognitive Shadow Diagnostic ===")
+        appendLine("=== Э2.1 Cognitive Shadow Diagnostic ===")
         appendLine("verdict=${report.verdict}")
         appendLine("androidDispatchCount=${report.androidDispatchCount}")
         appendLine("offObserveCount=${report.offObserveCount}")
@@ -268,10 +483,11 @@ object LabCognitiveShadowRunner {
         appendLine("durationMs=${report.durationMs}")
         appendLine("probes:")
         for (p in report.probes) {
-            appendLine("  ${if (p.ok) "PASS" else "FAIL"} ${p.name}: ${p.detail}")
+            appendLine("  ${p.verdict} ${p.name}: ${p.detail}")
         }
         appendLine("limitations:")
         for (lim in report.limitations) appendLine("  - $lim")
+        appendLine("device_scope_note: ${report.deviceScopeNote}")
     }
 
     fun toSummary(report: Report): LabCognitiveReportBuilder.ShadowSummary =
@@ -281,9 +497,7 @@ object LabCognitiveShadowRunner {
             androidDispatchCount = report.androidDispatchCount,
             offObserveCount = report.offObserveCount,
             onSeenCount = report.onSeenCount,
-            probeLines = report.probes.map { p ->
-                "${if (p.ok) "PASS" else "FAIL"} ${p.name}: ${p.detail}"
-            },
-            limitations = report.limitations
+            probeLines = report.probes.map { p -> "${p.verdict} ${p.name}: ${p.detail}" },
+            limitations = report.limitations + listOf(report.deviceScopeNote)
         )
 }

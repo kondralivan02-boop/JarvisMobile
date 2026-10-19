@@ -108,7 +108,7 @@ class LabCognitiveDiagnosticActivity : Activity() {
         }
         root.addView(stressRow)
 
-        shadowE2Button = actionButton("Э2 SHADOW (авто)") { startShadowE2() }.also {
+        shadowE2Button = actionButton("Э2.1 SHADOW (авто)") { startShadowE2() }.also {
             it.setBackgroundColor(Color.rgb(55, 75, 45))
             it.setTextColor(Color.WHITE)
             root.addView(it)
@@ -190,7 +190,7 @@ class LabCognitiveDiagnosticActivity : Activity() {
             previousV3 != null -> formatMemoryV3(previousV3)
             previousStress != null -> formatStress(previousStress)
             else ->
-                "A52: нажмите «Э2 SHADOW (авто)» — один прогон. " +
+                "A52: нажмите «Э2.1 SHADOW (авто)» — один прогон. " +
                     "Затем «Скопировать полный отчёт»."
         }
     }
@@ -357,7 +357,7 @@ class LabCognitiveDiagnosticActivity : Activity() {
         shadowE2Button.isEnabled = false
         stressButton.isEnabled = false
         memoryV3Button.isEnabled = false
-        report.text = "Э2 Cognitive Shadow — автоматический прогон…"
+        report.text = "Э2.1 Cognitive Shadow — автоматический прогон…"
         worker.execute {
             val result = LabCognitiveShadowRunner.runAuto()
             ui.post {

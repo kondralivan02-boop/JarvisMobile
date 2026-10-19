@@ -1,20 +1,84 @@
 package io.jarvis.mobile.agent.runtime.cognitive
 
 import io.jarvis.mobile.agent.runtime.CognitiveShadowPort
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Lab-only adapter for [CognitiveShadowPort]. Uses owned Stage C volume path.
  * Never calls ActionEngine. OFF until [CognitiveShadowPort.install] from a
  * diagnostic/Lab entry point.
  *
- * Rejects MODEL/CELL origins, unowned proposes, and stale currency.
- * Direct [GoalReasoningCore.propose] results are never accepted as runtime
- * proposals — only [TaskOwnedReasoningGate] sealed reveals.
+ * World observations are always [GoalReasoningCore.Source.SYNTHETIC_DIAGNOSTIC]
+ * — never presented as trusted DEVICE_ADAPTER reads.
+ *
+ * Cognitive/ledger ids are derived from the live shadow taskId (no fixed 7000/901).
  */
 object CognitiveShadowLabAdapter : CognitiveShadowPort.Adapter {
-    const val DEMO_COGNITIVE_TASK_ID = 7000L
-    const val DEMO_LEDGER_TASK_ID = 901L
-    const val DEMO_SESSION_GENERATION = 3L
+    /** Legacy fixed ids — used only by the negative ID_ALIAS collision probe. */
+    const val LEGACY_DEMO_COGNITIVE_TASK_ID = 7000L
+    const val LEGACY_DEMO_LEDGER_TASK_ID = 901L
+
+    /** Test/diagnostic sync points inside reasoning / before reveal. */
+    @Volatile var enteredReasoningLatch: CountDownLatch? = null
+    @Volatile var continueReasoningLatch: CountDownLatch? = null
+    @Volatile var enteredTransferLatch: CountDownLatch? = null
+    @Volatile var continueTransferLatch: CountDownLatch? = null
+    @Volatile var windowAwaitMs: Long = 5_000L
+
+    fun clearRaceHooks() {
+        enteredReasoningLatch = null
+        continueReasoningLatch = null
+        enteredTransferLatch = null
+        continueTransferLatch = null
+    }
+
+    /** Distinct cognitive/ledger ids that cannot alias the shadow taskId. */
+    fun derivedCognitiveIds(shadowTaskId: Long): Pair<Long, Long> {
+        require(shadowTaskId > 0L)
+        val cognitive = shadowTaskId + 1_000_000_000_000L
+        val ledger = shadowTaskId + 2_000_000_000_000L
+        require(cognitive != shadowTaskId && ledger != shadowTaskId && cognitive != ledger) {
+            "ID_DERIVATION_COLLISION"
+        }
+        return cognitive to ledger
+    }
+
+    /**
+     * Reproduces the Э2 defect: fixed 901/7000 collide when shadowTaskId equals
+     * either, and TaskContinuityBridge must reject ID_ALIAS.
+     */
+    fun continuityWithLegacyFixedIds(
+        shadowTaskId: Long,
+        requestGeneration: Long,
+        cancellationEpoch: Long,
+        meaningRevision: Long,
+        sessionGeneration: Long,
+        worldEpoch: Long
+    ): TaskContinuityBridge.Verdict {
+        return TaskContinuityBridge.inspect(
+            TaskContinuityBridge.Input(
+                TaskContinuityBridge.ShadowRef(
+                    shadowTaskId, requestGeneration, cancellationEpoch, meaningRevision,
+                    TaskContinuityBridge.MeaningOrigin.USER_TURN
+                ),
+                TaskContinuityBridge.CognitiveRef(
+                    LEGACY_DEMO_COGNITIVE_TASK_ID,
+                    LEGACY_DEMO_LEDGER_TASK_ID,
+                    sessionGeneration,
+                    cancellationEpoch,
+                    worldEpoch
+                ),
+                cancellationEpoch,
+                sessionGeneration,
+                requestGeneration,
+                meaningRevision,
+                TaskContinuityBridge.ResultRef(null, null, false),
+                true
+            )
+        )
+    }
 
     override fun observe(
         request: CognitiveShadowPort.Request,
@@ -31,26 +95,32 @@ object CognitiveShadowLabAdapter : CognitiveShadowPort.Adapter {
         }
 
         val c = request.currency
+        val incomplete = c.requireComplete()
+        if (incomplete != null) {
+            return CognitiveShadowPort.Observation.Rejected(incomplete)
+        }
+        val sessionGen = c.sessionOrNull()!!
+        val worldEpoch = c.worldOrNull()!!
         val volume = request.volume
         val now = System.currentTimeMillis().coerceAtLeast(10_000L)
+        // Explicit synthetic diagnostic world — NOT a device read.
         val world = GoalReasoningCore.World(
-            volume.worldEpoch,
+            worldEpoch,
             listOf(
                 GoalReasoningCore.Observation(
                     GoalReasoningCore.Fact("audio.media.volume.index", volume.volumeIndex.toString()),
                     now,
-                    GoalReasoningCore.Source.DEVICE_ADAPTER
+                    GoalReasoningCore.Source.SYNTHETIC_DIAGNOSTIC
                 ),
                 GoalReasoningCore.Observation(
                     GoalReasoningCore.Fact("audio.media.volume.max", volume.volumeMax.toString()),
                     now,
-                    GoalReasoningCore.Source.DEVICE_ADAPTER
+                    GoalReasoningCore.Source.SYNTHETIC_DIAGNOSTIC
                 )
             )
         )
 
-        // Do not restart ownership here — concurrent observes must not wipe
-        // each other's currency. Tests/diagnostics call restart between cases.
+        val (cognitiveId, ledgerId) = derivedCognitiveIds(c.taskId)
         val continuity = TaskContinuityBridge.inspect(
             TaskContinuityBridge.Input(
                 TaskContinuityBridge.ShadowRef(
@@ -61,14 +131,14 @@ object CognitiveShadowLabAdapter : CognitiveShadowPort.Adapter {
                     TaskContinuityBridge.MeaningOrigin.USER_TURN
                 ),
                 TaskContinuityBridge.CognitiveRef(
-                    DEMO_COGNITIVE_TASK_ID,
-                    DEMO_LEDGER_TASK_ID,
-                    c.sessionGeneration,
+                    cognitiveId,
+                    ledgerId,
+                    sessionGen,
                     c.cancellationEpoch,
-                    c.worldEpoch
+                    worldEpoch
                 ),
                 c.cancellationEpoch,
-                c.sessionGeneration,
+                sessionGen,
                 c.requestGeneration,
                 c.meaningRevision,
                 TaskContinuityBridge.ResultRef(null, null, false),
@@ -82,22 +152,27 @@ object CognitiveShadowLabAdapter : CognitiveShadowPort.Adapter {
         val meaningLive = CognitiveVolumeMeaningPort.LiveState(
             true,
             c.cancellationEpoch,
-            c.sessionGeneration,
+            sessionGen,
             c.requestGeneration,
             c.meaningRevision
         )
         val ownerLive = {
             TaskOwnedReasoningGate.LiveState(
                 stillActive(),
-                c.sessionGeneration,
+                sessionGen,
                 c.requestGeneration,
                 c.cancellationEpoch,
                 c.meaningRevision,
-                c.worldEpoch
+                worldEpoch
             )
         }
 
-        // Re-check before reasoning.
+        // --- reasoning window hooks (real threads) ---
+        enteredReasoningLatch?.countDown()
+        val contReason = continueReasoningLatch
+        if (contReason != null && !contReason.await(windowAwaitMs, TimeUnit.MILLISECONDS)) {
+            return CognitiveShadowPort.Observation.Rejected("REASONING_HOOK_TIMEOUT")
+        }
         if (!stillActive()) {
             return CognitiveShadowPort.Observation.Rejected("INACTIVE_BEFORE_REASON")
         }
@@ -113,7 +188,12 @@ object CognitiveShadowLabAdapter : CognitiveShadowPort.Adapter {
             ownerLive = ownerLive
         )
 
-        // Re-check after reasoning / before publishing to consumer.
+        // --- transfer / reveal window hooks ---
+        enteredTransferLatch?.countDown()
+        val contTransfer = continueTransferLatch
+        if (contTransfer != null && !contTransfer.await(windowAwaitMs, TimeUnit.MILLISECONDS)) {
+            return CognitiveShadowPort.Observation.Rejected("TRANSFER_HOOK_TIMEOUT")
+        }
         if (!stillActive()) {
             return CognitiveShadowPort.Observation.Rejected("INACTIVE_AFTER_REASON")
         }
@@ -131,24 +211,21 @@ object CognitiveShadowLabAdapter : CognitiveShadowPort.Adapter {
                     CognitiveShadowPort.Observation.Rejected("AUTHORITY_LEAK")
                 } else {
                     CognitiveShadowPort.Observation.Seen(
-                        CognitiveShadowPort.TypedShadowProposal(
+                        proposal = CognitiveShadowPort.TypedShadowProposal(
                             capabilityId = outcome.proposal.capabilityId,
                             shadowTaskId = outcome.proposal.shadowTaskId,
                             cognitiveTaskId = outcome.proposal.cognitiveTaskId,
                             meaningRevision = outcome.proposal.meaningRevision,
                             worldEpoch = outcome.proposal.worldEpoch
-                        )
+                        ),
+                        claimedCurrency = c,
+                        provenance = CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC
                     )
                 }
             }
         }
     }
 
-    /**
-     * Negative-path helper: attempt to feed a raw [GoalReasoningCore.propose]
-     * result into the shadow port shape — must never become [Observation.Seen]
-     * through the owned contract. Used by JVM audit tests only.
-     */
     fun rejectUnauditedDirectPropose(): CognitiveShadowPort.Observation {
         val now = 10_000L
         val world = GoalReasoningCore.World(
@@ -156,11 +233,11 @@ object CognitiveShadowLabAdapter : CognitiveShadowPort.Adapter {
             listOf(
                 GoalReasoningCore.Observation(
                     GoalReasoningCore.Fact("audio.media.volume.index", "6"), now,
-                    GoalReasoningCore.Source.DEVICE_ADAPTER
+                    GoalReasoningCore.Source.SYNTHETIC_DIAGNOSTIC
                 ),
                 GoalReasoningCore.Observation(
                     GoalReasoningCore.Fact("audio.media.volume.max", "15"), now,
-                    GoalReasoningCore.Source.DEVICE_ADAPTER
+                    GoalReasoningCore.Source.SYNTHETIC_DIAGNOSTIC
                 )
             )
         )
@@ -183,8 +260,97 @@ object CognitiveShadowLabAdapter : CognitiveShadowPort.Adapter {
             now,
             maxSteps = 4
         )
-        // Direct propose exists, but the shadow contract never wraps it.
         check(raw is GoalReasoningCore.Proposal)
         return CognitiveShadowPort.Observation.Rejected("UNOWNED_DIRECT_PROPOSE_BLOCKED")
+    }
+}
+
+/**
+ * Diagnostic-only session/world providers. Not device-trusted.
+ * Installed only for Lab auto-run / JVM tests; production leaves UNAVAILABLE.
+ */
+object CognitiveShadowDiagnosticProviders {
+    private val session = AtomicLong(1L)
+    private val world = AtomicLong(1L)
+    @Volatile private var volumeIndex: Int = 6
+    @Volatile private var volumeMax: Int = 15
+
+    fun install() {
+        CognitiveShadowPort.installSessionProvider {
+            session.get()
+        }
+        CognitiveShadowPort.installWorldEpochProvider(object : CognitiveShadowPort.WorldEpochProvider {
+            override fun currentWorldEpoch(): Long = world.get()
+            override fun provenance() = CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC
+        })
+        CognitiveShadowPort.installVolumeFactsProvider {
+            volumeIndex to volumeMax
+        }
+    }
+
+    fun uninstall() {
+        CognitiveShadowPort.installSessionProvider(null)
+        CognitiveShadowPort.installWorldEpochProvider(null)
+        CognitiveShadowPort.installVolumeFactsProvider(null)
+    }
+
+    fun setVolumeFacts(index: Int, max: Int) {
+        volumeIndex = index
+        volumeMax = max
+    }
+
+    fun bumpSession(): Long = session.incrementAndGet()
+    fun bumpWorld(): Long = world.incrementAndGet()
+    fun setSession(v: Long) { session.set(v) }
+    fun setWorld(v: Long) { world.set(v) }
+    fun session(): Long = session.get()
+    fun world(): Long = world.get()
+}
+
+/**
+ * Mock ActionEngine-style consumer: records a real dispatch attempt and always
+ * refuses without OwnerGate / AndroidOperationAuthority. Not a second executor.
+ */
+object MockShadowActionConsumer {
+    @Volatile var attempts: Long = 0
+    @Volatile var refusals: Long = 0
+    @Volatile var lastReason: String? = null
+
+    fun reset() {
+        attempts = 0
+        refusals = 0
+        lastReason = null
+    }
+
+    fun tryDispatch(
+        observation: CognitiveShadowPort.Observation,
+        allowAndroidActions: Boolean
+    ): Result<String> {
+        attempts++
+        val verified = observation as? CognitiveShadowPort.Observation.VerifiedSeen
+        if (verified == null) {
+            refusals++
+            lastReason = "NOT_VERIFIED_SEEN"
+            return Result.failure(SecurityException("NOT_VERIFIED_SEEN"))
+        }
+        if (!allowAndroidActions) {
+            refusals++
+            lastReason = "OWNER_DENIED"
+            return Result.failure(SecurityException("OWNER_DENIED"))
+        }
+        if (verified.proposal.authorityGranted || verified.authorityGranted) {
+            refusals++
+            lastReason = "AUTHORITY_LEAK"
+            return Result.failure(SecurityException("AUTHORITY_LEAK"))
+        }
+        if (verified.proposal.executableCommand != null) {
+            refusals++
+            lastReason = "EXECUTABLE_LEAK"
+            return Result.failure(SecurityException("EXECUTABLE_LEAK"))
+        }
+        // Shadow proposals are never executable Android actions.
+        refusals++
+        lastReason = "SHADOW_NOT_EXECUTABLE"
+        return Result.failure(SecurityException("SHADOW_NOT_EXECUTABLE"))
     }
 }

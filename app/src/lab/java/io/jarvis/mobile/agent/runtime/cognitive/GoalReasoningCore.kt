@@ -24,8 +24,12 @@ object GoalReasoningCore {
         }
     }
 
-    /** Caller-supplied source labels are NOT proof of actual Android state. */
-    enum class Source { DEVICE_ADAPTER, MEMORY_OR_MODEL }
+    /**
+     * Caller-supplied source labels are NOT proof of actual Android state.
+     * [SYNTHETIC_DIAGNOSTIC] is Lab/diagnostic-only and must never be treated
+     * as a trusted device observation outside an explicit diagnostic path.
+     */
+    enum class Source { DEVICE_ADAPTER, MEMORY_OR_MODEL, SYNTHETIC_DIAGNOSTIC }
     data class Observation(val fact: Fact, val timestampMs: Long, val source: Source)
     data class World(val epoch: Long, val observations: List<Observation>) {
         init {
@@ -105,7 +109,8 @@ object GoalReasoningCore {
         // unless the required fact is already freshly observed.
         val current = linkedMapOf<String, String>()
         val fresh = world.observations.filter {
-            it.source == Source.DEVICE_ADAPTER && it.timestampMs in 0..nowMs &&
+            (it.source == Source.DEVICE_ADAPTER || it.source == Source.SYNTHETIC_DIAGNOSTIC) &&
+                it.timestampMs in 0..nowMs &&
                 nowMs - it.timestampMs <= maxAgeMs
         }
         for (observation in fresh) {
