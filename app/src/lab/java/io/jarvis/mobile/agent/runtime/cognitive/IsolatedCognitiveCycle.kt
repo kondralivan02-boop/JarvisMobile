@@ -159,6 +159,12 @@ object IsolatedCognitiveCycle {
             return publish(input, Stage.REJECTED, "STALE_EPOCH")
         }
 
+        // A foreign task's ledger must be rejected before allocating replay scope,
+        // reasoning, or accepting a duplicate-sensitive event ID.
+        if (!CognitiveLedgerTaskGate.accepts(input.identity.ledgerTaskId, input.ledger?.id)) {
+            return publish(input, Stage.REJECTED, "FOREIGN_LEDGER_TASK")
+        }
+
         val scope = EventScope(
             input.identity.cognitiveTaskId,
             input.identity.sessionGeneration,

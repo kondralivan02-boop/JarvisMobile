@@ -154,6 +154,21 @@ fun main() {
         verify(stale.stage == Cycle.Stage.REJECTED && stale.reason == "STALE_EPOCH" &&
             !stale.reasoningInvoked, "foreign epoch does not propose")
     }
+    scenario("foreign ledger cannot consume the current task event") {
+        val foreign = Cycle.run(input(61, snapshot = ledger().copy(id = 902)))
+        closed(foreign)
+        verify(foreign.stage == Cycle.Stage.REJECTED && foreign.reason == "FOREIGN_LEDGER_TASK" &&
+            !foreign.reasoningInvoked && foreign.handoff == null && foreign.review == null &&
+            Cycle.reasoningInvocations() == 0, "foreign task evidence must not enter reasoning")
+        val valid = Cycle.run(input(61))
+        closed(valid)
+        verify(valid.stage == Cycle.Stage.FEEDBACK && Cycle.reasoningInvocations() == 1,
+            "foreign ledger must not poison the event replay history")
+        val duplicate = Cycle.run(input(61))
+        closed(duplicate)
+        verify(duplicate.stage == Cycle.Stage.DUPLICATE,
+            "valid event replay still blocked")
+    }
     scenario("changed world epoch") {
         val changed = Cycle.run(input(10, worldEpoch = { 6 }))
         closed(changed)
