@@ -163,7 +163,8 @@ if ($LASTEXITCODE -ne 0 -or $head -ne $ExpectedCommit.ToLowerInvariant()) {
 $branch = (& $git -C $repo branch --show-current | Out-String).Trim()
 if ($LASTEXITCODE -ne 0) { throw 'BRANCH_QUERY_FAILED' }
 $detached = [string]::IsNullOrWhiteSpace($branch)
-if (-not $detached -and $branch -ne 'experiment/lab-cognitive-e3-1b-android-sampler-20261019') {
+if (-not $detached -and $branch -notin @('experiment/lab-cognitive-e3-1b-android-sampler-20261019',
+                                      'codex/lab-workspace-ui-20261019')) {
     throw "WRONG_BRANCH: $branch"
 }
 $dirty = (& $git -C $repo status --porcelain)

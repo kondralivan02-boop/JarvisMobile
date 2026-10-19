@@ -58,6 +58,9 @@ import io.jarvis.mobile.vision.ScreenCaptureService
 
 class MainActivity : Activity() {
     private lateinit var orb: io.jarvis.mobile.ui.VoiceOrbView
+    private var labTraceView: TextView? = null
+    private var labTraceUpdatedAt = 0L
+    private var labTraceRendered = ""
     private lateinit var commandStatus: TextView
     private var microphoneButton: Button? = null
     private var closeSettings: (() -> Unit)? = null
@@ -95,6 +98,16 @@ class MainActivity : Activity() {
                     state.action.takeIf { it.isNotBlank() }?.let { "Действие: $it" },
                     state.result.takeIf { it.isNotBlank() }).filterNotNull().joinToString("\n")
                 commandStatus.visibility = if (commandStatus.text.isBlank()) View.GONE else View.VISIBLE
+            }
+            val traceView = labTraceView
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (traceView?.visibility == View.VISIBLE && now - labTraceUpdatedAt >= 1000L) {
+                labTraceUpdatedAt = now
+                val trace = io.jarvis.mobile.diagnostics.VoiceTaskTrace.detailedDiagnostic()
+                if (trace != labTraceRendered) {
+                    labTraceRendered = trace
+                    traceView.text = trace
+                }
             }
             presentationHandler.postDelayed(this, 200L)
         }
@@ -248,6 +261,37 @@ class MainActivity : Activity() {
         val settingsButton = button("Настройки") {}
         header.addView(settingsButton)
         root.addView(header)
+        if (BuildConfig.APPLICATION_ID == "io.jarvis.mobile.lab") {
+            root.addView(TextView(this).apply {
+                text = "JARVIS LAB · " + BuildConfig.BUILD_REF.take(8) +
+                    "\nГолос → маршрут → действие → проверка. Cognitive Android: HOLD"
+                textSize = 12f
+                setTextColor(Color.rgb(156, 173, 181))
+                setPadding(dp(8), dp(4), dp(8), dp(4))
+            })
+            val labTools = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            labTools.addView(button("Трасса голоса") {
+                labTraceView?.let { trace ->
+                    trace.visibility = if (trace.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+                    labTraceUpdatedAt = 0L
+                }
+            })
+            labTools.addView(button("Когнитивная диагностика") {
+                startActivity(Intent().setClassName(this, "io.jarvis.mobile.lab.LabCognitiveDiagnosticActivity"))
+            })
+            labTools.addView(button("Проба громкости") {
+                startActivity(Intent().setClassName(this, "io.jarvis.mobile.lab.LabVolumeProbeActivity"))
+            })
+            root.addView(HorizontalScrollView(this).apply { addView(labTools) })
+            labTraceView = TextView(this).apply {
+                text = "Событий голоса пока нет. Включи голосовой режим и произнеси команду."
+                textSize = 11f
+                maxLines = 5
+                setTextColor(Color.rgb(156, 173, 181))
+                setTextIsSelectable(true)
+                visibility = View.GONE
+            }.also { root.addView(it) }
+        }
 
         orb = io.jarvis.mobile.ui.VoiceOrbView(this)
         root.addView(orb, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(132)))

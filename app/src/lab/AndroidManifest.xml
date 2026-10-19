@@ -17,10 +17,6 @@
             android:label="Jarvis Lab Cognitive Diagnostics"
             android:taskAffinity="io.jarvis.mobile.lab.diagnostics">
             <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-            <intent-filter>
                 <action android:name="io.jarvis.mobile.lab.COGNITIVE_DIAGNOSTICS" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
@@ -31,10 +27,6 @@
             android:exported="true"
             android:label="Jarvis Lab — громкость"
             android:taskAffinity="io.jarvis.mobile.lab.volume">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
         </activity>
     </application>
 </manifest>
