@@ -71,10 +71,11 @@ PACKAGE_ID="$("$APK_ANALYZER" manifest application-id "$APK" | tr -d '\r\n')"
     exit 1
 }
 
-OUT="${JARVIS_LAB_ARTIFACT_DIR:-artifacts/lab}"
-mkdir -p "$OUT"
-cp "$APK" "$OUT/JarvisLab.apk"
-sha256sum "$OUT/JarvisLab.apk" | tee "$OUT/JarvisLab.sha256"
+# An immutable, versioned directory is reserved atomically for this result.
+# The publisher refuses collisions and never replaces a previous Lab APK.
+ARTIFACT_REPORT="$(bash scripts/publish_lab_apk.sh "$APK" "${JARVIS_LAB_ARTIFACT_DIR:-artifacts/lab}" "$JARVIS_BUILD_REF")"
+OUTPUT="$(printf '%s\n' "$ARTIFACT_REPORT" | sed -n 's/^ARTIFACT_PATH=//p')"
+printf '%s\n' "$ARTIFACT_REPORT"
 echo "LAB PACKAGE: $PACKAGE_ID"
-echo "LAB APK: $OUT/JarvisLab.apk"
+echo "LAB APK: $OUTPUT"
 echo "LAB MODE: enrollment-only unless BOTH JARVIS_LAB_OWNER_* SHA-256 hashes are supplied"

@@ -83,8 +83,10 @@ done
 
 echo "== Gradle: Lab only =="
 mkdir -p build-logs artifacts/performance-lab
+# A unique log preserves every preceding build attempt, including failures.
+BUILD_LOG="$(mktemp build-logs/performance-lab.XXXXXXXX.log)"
 ./gradlew --no-daemon --stacktrace :app:assembleLab \
-  2>&1 | tee build-logs/performance-lab-last.log
+  2>&1 | tee "$BUILD_LOG"
 
 APK="app/build/outputs/apk/lab/app-lab.apk"
 [[ -s "$APK" ]] || {
@@ -105,10 +107,11 @@ package="$("$aapt" dump badging "$APK" | sed -n "s/^package: name='\([^']*\)'.*/
 }
 "$apksigner" verify --verbose --print-certs "$APK"
 
-OUTPUT="artifacts/performance-lab/JarvisLab-${JARVIS_BUILD_REF:0:8}.apk"
-cp -- "$APK" "$OUTPUT"
-sha256sum "$OUTPUT" | tee "$OUTPUT.sha256"
+# Never overwrite a prior build from the same commit or earlier APK digest.
+ARTIFACT_REPORT="$(bash scripts/publish_lab_apk.sh "$APK" "artifacts/performance-lab" "$JARVIS_BUILD_REF")"
+OUTPUT="$(printf '%s\n' "$ARTIFACT_REPORT" | sed -n 's/^ARTIFACT_PATH=//p')"
+printf '%s\n' "$ARTIFACT_REPORT"
 echo "PASS: Lab-only APK assembled and signature verified."
 echo "APK: $OUTPUT"
-echo "LOG: build-logs/performance-lab-last.log"
+echo "LOG: $BUILD_LOG"
 echo "NOTE: not installed. Before updating, compare its signing certificate with the installed Lab APK."
