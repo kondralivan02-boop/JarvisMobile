@@ -888,9 +888,9 @@ object LabCognitiveShadowRunner {
                 "VerifiedSeen is port-sealed; public world-provider install is always synthetic (factEligible=false).",
                 "Production TaskStateSource is private/fixed; public install/replace/token mint refuse.",
                 "Isolated harness alone may replace its own source for TASK_SOURCE_REPLACED races.",
-                "Trusted Android path CLOSED (Э3.1b HOLD): private AndroidVolumeSampler may bind read-only volume without elevating factEligible.",
-                "Caller volume hints skip STALE_VOLUME/VOLUME_SOURCE_REPLACED; still SYNTHETIC_DIAGNOSTIC / factEligible=false.",
-                "Public trusted install FORBIDDEN; volumeSourceGeneration bumps on installVolumeFactsProvider / platform bind.",
+                "Trusted Android path CLOSED (Э3.1b-FIX HOLD): AndroidVolumeSampler.bind(Context) only; factEligible=false.",
+                "Caller volume hints never skip STALE_VOLUME/VOLUME_SOURCE_REPLACED; may only tighten (CALLER_HINT_FORBIDS_DEVICE_CLAIM).",
+                "VolumeSourceKind labels DIAGNOSTIC vs ANDROID_PLATFORM; public RuntimePlatformVolumeBind.attach refuses foreigners.",
                 "pass=$passCount fail=$failCount inconclusive=$incCount"
             ),
             deviceScopeNote =

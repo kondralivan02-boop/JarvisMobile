@@ -1,37 +1,33 @@
-# Э3 Handoff — after Э3.1b (private Android sampler; trusted path still CLOSED)
+# Э3 Handoff — after Э3.1b-FIX (G1–G5 closed; trusted path still HOLD)
 
 **From:** `experiment/lab-cognitive-e3-1b-android-sampler-20261019`  
-**Parent (Э3.1-FIX):** `9b0a2196489cd907d4149a277bcb7173a89134f5`  
-**Status:** **Э3.1 HOLD** — private read-only Android volume sampler exists; **factEligible stays false**.  
-**DEVICE VERIFIED:** NO · **BUILT:** NO · **Э3.2+:** HOLD · **PR:** none (owner: do not open)
+**Parent (Э3.1b PARTIAL):** `4d8ada8fff1f5c6c32ee46aa813ed3c01deba61b`  
+**Status:** **Э3.1 HOLD** — private Android sampler + FIX for review G1–G5; **factEligible=false**.  
+**DEVICE VERIFIED:** NO · **BUILT APK:** NO · **Э3.2+:** HOLD · **PR:** none
 
-## Owner decisions carried forward
+## Review defects closed
 
-| Item | State |
-|------|-------|
-| Э3.1-FIX (F1–F4) | Accepted — public trust elevation closed |
-| Э3.1 | HOLD |
-| Э3.2 | Do **not** start |
-| Trusted path open | Only by separate owner decision |
+| ID | Defect | Fix |
+|----|--------|-----|
+| G1 | `callerSuppliedVolumeHint` skipped STALE_VOLUME / VOLUME_SOURCE_REPLACED | Removed `ignoreVolume`; volume checks always apply; flag only tightens (`CALLER_HINT_FORBIDS_DEVICE_CLAIM`) |
+| G2 | Public `RuntimePlatformVolumeBind.attach(reader)` accepted any reader | `attach(Any?)` → `PLATFORM_VOLUME_ATTACH_FORBIDDEN`; Context-only `AndroidVolumeSampler.bind` |
+| G3 | No volume source provenance; platform silently overrode diagnostic | `VolumeSourceKind` in currency (`ANDROID_PLATFORM` / `DIAGNOSTIC` / `UNAVAILABLE`); kind change → `STALE_VOLUME_SOURCE_KIND` |
+| G4 | Test hooks released `providerGate` mid-sample | Hooks removed from src/main; atomicity probe uses blocking provider + concurrent install → null (no mix) |
+| G5 | AudioManager read under `providerGate` | Volume read outside gate; generation/identity re-checked after read |
 
-## Э3.1b contract
+## Contract (unchanged HOLD)
 
-1. `AndroidVolumeSampler` (lab) reads STREAM_MUSIC via `AudioManager` + `Context`; no new permissions.
-2. Bind only through `CognitiveShadowPort.RuntimePlatformVolumeBind` → `PLATFORM_VOLUME_BOUND_TRUST_CLOSED`. No public volume setters; caller data never becomes trusted facts.
-3. `TrustedCurrency` includes `volumeIndex` / `volumeMax` / `volumeSourceGeneration`. `installVolumeFactsProvider` and platform attach/detach bump generation.
-4. Post-verify rejects `STALE_VOLUME` / `VOLUME_SOURCE_REPLACED` unless `callerSuppliedVolumeHint=true` (flag is non-tautological).
-5. `ownerActive` comes from the same `CurrencySample` as post-currency (one `providerGate` sample).
-6. Without a real Android observation (JVM), provenance is always `SYNTHETIC_DIAGNOSTIC`, `factEligible=false`. JVM provider stubs are not Android reads.
-7. Cancel / stale / provider-replacement checks preserved; OFF by default; `androidDispatchCount=0`.
+1. `factEligible` always false; JVM → `SYNTHETIC_DIAGNOSTIC`.
+2. OFF by default; `androidDispatchCount=0`.
+3. Cancel / stale / provider-replacement checks preserved.
+4. Public foreign volume-reader attach closed; diagnostic `installVolumeFactsProvider` still labels `DIAGNOSTIC`.
 
-## What next (do not start here)
+## JVM limitation (G2)
 
-1. Owner decision to reopen trusted path (`factEligible`) after reviewing sampler ownership.
-2. Owner decision on live execution from factEligible VerifiedSeen (Э3.2).
-3. diagnosticsLab APK / DEVICE VERIFIED only on owner request.
+Same-module `registerRuntimeOwnedAndroidVolumeRead(lambda)` remains callable from JVM tests (no Android `Context` type in `src/main`). Public attach surface refuses. Exclusive Context-only construction lives in `AndroidVolumeSampler` (lab; not on JVM classpath for shadow suite).
 
-## Residual risks
+## What next (do not start)
 
-- Binding a fake `PlatformVolumeReader` on JVM can supply numbers into currency but **cannot** set `factEligible=true`.
-- Mid-sample race hooks exist only on `Isolated` (production sample stays one locked critical section).
-- JVM PASS ≠ Android/device verification.
+1. Owner decision to reopen trusted path.
+2. Э3.2 / live execution — only on owner request.
+3. DEVICE VERIFIED / APK — only on owner request.

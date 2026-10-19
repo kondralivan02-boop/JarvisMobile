@@ -118,10 +118,10 @@ object AgentRuntime {
      * [TaskContext.begin] or [TaskContext.cancel]. Without a live structured
      * volume meaning (downSteps), returns [CognitiveShadowPort.Observation.Skipped].
      * Optional [volumeIndex]/[volumeMax] are **caller-supplied volume hints**:
-     * [callerSuppliedVolumeHint]=true → volume currency checks skipped; always
-     * SYNTHETIC_DIAGNOSTIC / factEligible=false (trusted path HOLD). Without hints,
-     * volume comes from the same trusted-currency sample (platform reader or
-     * diagnostic provider) and mid-flight volume/source changes reject.
+     * [callerSuppliedVolumeHint]=true → always SYNTHETIC_DIAGNOSTIC / factEligible=false
+     * and may only tighten verify (e.g. forbid DEVICE_ADAPTER_CLAIM). Volume
+     * STALE_VOLUME / VOLUME_SOURCE_REPLACED still apply. Without hints, volume
+     * comes from the trusted-currency sample (Android read or diagnostic provider).
      */
     fun observeExistingStructuredVolumeMeaning(
         volumeIndex: Int?,

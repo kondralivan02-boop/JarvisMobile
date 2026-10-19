@@ -922,10 +922,36 @@ fun main() {
     }
 
     probe("caller_volume_hints_always_synthetic_not_fact") {
-        // Non-tautology: callerSuppliedVolumeHint=true skips STALE_VOLUME so a mid-flight
-        // volume flip still yields VerifiedSeen (synthetic). Without the flag the same
-        // flip rejects STALE_VOLUME (covered by volume_flip_during_reasoning_STALE_VOLUME).
+        // Stable path: caller hint → SYNTHETIC / factEligible=false / dispatch=0.
+        // Mid-flight volume bypass removed (G1); see caller_hint_volume_flip_STALE_VOLUME.
         CognitiveShadowDiagnosticProviders.install()
+        CognitiveShadowPort.install(CognitiveShadowLabAdapter)
+        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        try {
+            val obs = AgentRuntime.observeCognitiveVolumeShadow(
+                CognitiveShadowPort.VolumeHint(2, 9, 20)
+            )
+            check(obs is CognitiveShadowPort.Observation.VerifiedSeen) { "got $obs" }
+            val v = obs as CognitiveShadowPort.Observation.VerifiedSeen
+            check(v.provenance == CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC)
+            check(!v.factEligible && v.diagnosticOnly)
+            check(v.androidDispatchCount == 0L)
+            check(
+                v.currency.volumeSourceKind ==
+                    CognitiveShadowPort.VolumeSourceKind.DIAGNOSTIC
+            )
+            MockShadowActionConsumer.reset()
+            check(MockShadowActionConsumer.tryDispatch(v, allowAndroidActions = true).isFailure)
+            check(MockShadowActionConsumer.lastReason == "SYNTHETIC_NOT_FACT")
+        } finally {
+            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+        }
+    }
+
+    probe("caller_hint_volume_flip_STALE_VOLUME") {
+        // G1: callerSuppliedVolumeHint must NOT skip STALE_VOLUME.
+        CognitiveShadowDiagnosticProviders.install()
+        CognitiveShadowDiagnosticProviders.setVolumeFacts(6, 15)
         CognitiveShadowPort.install(CognitiveShadowLabAdapter)
         val entered = CountDownLatch(1)
         val cont = CountDownLatch(1)
@@ -936,7 +962,6 @@ fun main() {
         val box = AtomicReference<CognitiveShadowPort.Observation?>(null)
         try {
             pool.execute {
-                // Explicit caller volumeIndex/volumeMax → callerSuppliedVolumeHint=true.
                 box.set(
                     AgentRuntime.observeCognitiveVolumeShadow(
                         CognitiveShadowPort.VolumeHint(2, 9, 20)
@@ -949,16 +974,46 @@ fun main() {
             pool.shutdown()
             check(pool.awaitTermination(5, TimeUnit.SECONDS))
             val obs = box.get()
-            check(obs is CognitiveShadowPort.Observation.VerifiedSeen) {
-                "caller hint must ignore STALE_VOLUME, got $obs"
+            check(obs is CognitiveShadowPort.Observation.Rejected) { "got $obs" }
+            check((obs as CognitiveShadowPort.Observation.Rejected).reason == "STALE_VOLUME") {
+                "reason=${obs.reason}"
             }
-            val v = obs as CognitiveShadowPort.Observation.VerifiedSeen
-            check(v.provenance == CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC)
-            check(!v.factEligible && v.diagnosticOnly)
-            check(v.androidDispatchCount == 0L)
-            MockShadowActionConsumer.reset()
-            check(MockShadowActionConsumer.tryDispatch(v, allowAndroidActions = true).isFailure)
-            check(MockShadowActionConsumer.lastReason == "SYNTHETIC_NOT_FACT")
+        } finally {
+            cont.countDown()
+            pool.shutdownNow()
+            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+        }
+    }
+
+    probe("caller_hint_volume_source_replace_VOLUME_SOURCE_REPLACED") {
+        // G1: caller hint must NOT skip VOLUME_SOURCE_REPLACED.
+        CognitiveShadowDiagnosticProviders.install()
+        CognitiveShadowPort.install(CognitiveShadowLabAdapter)
+        val entered = CountDownLatch(1)
+        val cont = CountDownLatch(1)
+        CognitiveShadowLabAdapter.enteredReasoningLatch = entered
+        CognitiveShadowLabAdapter.continueReasoningLatch = cont
+        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        val pool = Executors.newSingleThreadExecutor()
+        val box = AtomicReference<CognitiveShadowPort.Observation?>(null)
+        try {
+            pool.execute {
+                box.set(
+                    AgentRuntime.observeCognitiveVolumeShadow(
+                        CognitiveShadowPort.VolumeHint(2, 9, 20)
+                    ) { true }
+                )
+            }
+            requireRaceWindow(entered.await(3, TimeUnit.SECONDS), "reasoning window not entered")
+            CognitiveShadowPort.installVolumeFactsProvider { 6 to 15 }
+            cont.countDown()
+            pool.shutdown()
+            check(pool.awaitTermination(5, TimeUnit.SECONDS))
+            val obs = box.get()
+            check(obs is CognitiveShadowPort.Observation.Rejected) { "got $obs" }
+            check(
+                (obs as CognitiveShadowPort.Observation.Rejected).reason == "VOLUME_SOURCE_REPLACED"
+            ) { "reason=${obs.reason}" }
         } finally {
             cont.countDown()
             pool.shutdownNow()
@@ -967,7 +1022,6 @@ fun main() {
     }
 
     probe("volume_flip_during_reasoning_STALE_VOLUME") {
-        // callerSuppliedVolumeHint=false: provider volume is part of currency.
         CognitiveShadowDiagnosticProviders.install()
         CognitiveShadowDiagnosticProviders.setVolumeFacts(6, 15)
         CognitiveShadowPort.install(CognitiveShadowLabAdapter)
@@ -1021,7 +1075,6 @@ fun main() {
                 )
             }
             requireRaceWindow(entered.await(3, TimeUnit.SECONDS), "reasoning window not entered")
-            // Replacing the volume provider bumps volumeSourceGeneration.
             CognitiveShadowPort.installVolumeFactsProvider { 6 to 15 }
             cont.countDown()
             pool.shutdown()
@@ -1038,146 +1091,166 @@ fun main() {
         }
     }
 
-    probe("platform_reader_replace_during_reasoning_VOLUME_SOURCE_REPLACED") {
-        val iso = CognitiveShadowPort.isolatedForTests()
-        iso.installSessionProvider { 1L }
-        iso.installWorldEpochProvider(object : CognitiveShadowPort.WorldEpochProvider {
-            override fun currentWorldEpoch() = 1L
-            override fun provenance() = CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC
-        })
-        iso.installVolumeFactsProvider { 6 to 15 }
-        iso.install(CognitiveShadowLabAdapter)
-        val entered = CountDownLatch(1)
-        val cont = CountDownLatch(1)
-        CognitiveShadowLabAdapter.enteredReasoningLatch = entered
-        CognitiveShadowLabAdapter.continueReasoningLatch = cont
-        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
-        val pool = Executors.newSingleThreadExecutor()
-        val box = AtomicReference<CognitiveShadowPort.Observation?>(null)
-        try {
-            val pre = iso.sampleTrustedCurrency()
-            check(pre != null)
-            pool.execute {
-                box.set(
-                    iso.observe(
-                        CognitiveShadowPort.Request(
-                            pre!!, volume, originUserTurn = true, callerSuppliedVolumeHint = false
-                        )
-                    ) { true }
-                )
-            }
-            requireRaceWindow(entered.await(3, TimeUnit.SECONDS), "reasoning window not entered")
-            // JVM fake "platform" reader attach bumps volumeSourceGeneration.
-            iso.attachPlatformVolumeReader { 4 to 15 }
-            cont.countDown()
-            pool.shutdown()
-            check(pool.awaitTermination(5, TimeUnit.SECONDS))
-            val obs = box.get()
-            check(obs is CognitiveShadowPort.Observation.Rejected) { "got $obs" }
-            check(
-                (obs as CognitiveShadowPort.Observation.Rejected).reason == "VOLUME_SOURCE_REPLACED"
-            ) { "reason=${obs.reason}" }
-            // Trust stays closed.
-            check(iso.activateRuntimeOwnedTrustedWorld() == "TRUSTED_DEVICE_PATH_CLOSED")
-            check(!iso.isTrustedDeviceFactSource())
-        } finally {
-            cont.countDown()
-            pool.shutdownNow()
-            iso.resetProvidersForTests()
-            LabCognitiveShadowRunner.cleanupPreparedTask(task)
-            CognitiveShadowLabAdapter.clearRaceHooks()
+    probe("public_platform_reader_attach_forbidden") {
+        // G2: public attach must refuse and must not bump volumeSourceGeneration.
+        val genBefore = CognitiveShadowPort.volumeSourceGeneration()
+        check(
+            CognitiveShadowPort.RuntimePlatformVolumeBind.attach({ 9 to 15 }) ==
+                "PLATFORM_VOLUME_ATTACH_FORBIDDEN"
+        )
+        check(
+            CognitiveShadowPort.RuntimePlatformVolumeBind.attach(Any()) ==
+                "PLATFORM_VOLUME_ATTACH_FORBIDDEN"
+        )
+        check(CognitiveShadowPort.volumeSourceGeneration() == genBefore) {
+            "foreign attach must not mutate volume source generation"
+        }
+        // No public PlatformVolumeReader type to construct/inject.
+        val attachMethods = CognitiveShadowPort.RuntimePlatformVolumeBind::class.java.methods
+            .filter { it.name == "attach" }
+        check(attachMethods.isNotEmpty())
+        for (m in attachMethods) {
+            check(m.parameterTypes.size == 1)
+            check(m.parameterTypes[0] == Any::class.java || m.parameterTypes[0].name == "java.lang.Object")
         }
     }
 
-    probe("volume_source_mutate_during_sampleTrustedCurrency") {
-        val iso = CognitiveShadowPort.isolatedForTests()
-        iso.installSessionProvider { 1L }
-        iso.installWorldEpochProvider(object : CognitiveShadowPort.WorldEpochProvider {
+    probe("diagnostic_volume_source_kind_not_android_platform") {
+        // G3: diagnostic provider must label DIAGNOSTIC, never ANDROID_PLATFORM.
+        CognitiveShadowDiagnosticProviders.install()
+        CognitiveShadowPort.install(CognitiveShadowLabAdapter)
+        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        try {
+            val currency = CognitiveShadowPort.sampleTrustedCurrency()
+            check(currency != null)
+            check(
+                currency!!.volumeSourceKind == CognitiveShadowPort.VolumeSourceKind.DIAGNOSTIC
+            ) { "kind=${currency.volumeSourceKind}" }
+            check(currency.volumeIndex == 6 && currency.volumeMax == 15)
+            val obs = AgentRuntime.observeExistingStructuredVolumeMeaning(null, null)
+            check(obs is CognitiveShadowPort.Observation.VerifiedSeen) { "got $obs" }
+            val v = obs as CognitiveShadowPort.Observation.VerifiedSeen
+            check(v.currency.volumeSourceKind == CognitiveShadowPort.VolumeSourceKind.DIAGNOSTIC)
+            check(v.provenance == CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC)
+            check(!v.factEligible)
+        } finally {
+            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+        }
+    }
+
+    probe("production_sample_atomic_blocking_volume_provider") {
+        // G4: blocking diagnostic read outside gate + concurrent install.
+        // Snapshot must be entirely pre or rejected (null) — never mixed gen/value.
+        CognitiveShadowDiagnosticProviders.install()
+        val enteredRead = CountDownLatch(1)
+        val contRead = CountDownLatch(1)
+        val blocking = CognitiveShadowPort.VolumeFactsProvider {
+            enteredRead.countDown()
+            check(contRead.await(3, TimeUnit.SECONDS)) { "continue not signaled" }
+            6 to 15
+        }
+        CognitiveShadowPort.installVolumeFactsProvider(blocking)
+        CognitiveShadowPort.installSessionProvider { 1L }
+        CognitiveShadowPort.installWorldEpochProvider(object : CognitiveShadowPort.WorldEpochProvider {
             override fun currentWorldEpoch() = 1L
             override fun provenance() = CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC
         })
-        iso.installVolumeFactsProvider { 6 to 15 }
-        // RuntimeTaskStateSource needs a live TaskContext; Isolated replaces with a fixed snap.
-        check(
-            iso.replaceTaskStateSourceForTests(
-                CognitiveShadowPort.TaskStateSource {
-                    CognitiveShadowPort.TaskStateSource.Snapshot(
-                        taskId = 42L,
-                        requestGeneration = 1L,
-                        cancellationEpoch = 0L,
-                        meaningRevision = 1L,
-                        ownerActive = true
-                    )
-                }
-            ) == "OK"
-        )
-        val entered = CountDownLatch(1)
-        val cont = CountDownLatch(1)
-        iso.setSampleRaceHooksForTests(entered, cont)
+        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
         val pool = Executors.newFixedThreadPool(2)
-        val preGen = AtomicReference<Long?>(null)
-        val postSample = AtomicReference<CognitiveShadowPort.CurrencySample?>(null)
+        val sampleBox = AtomicReference<CognitiveShadowPort.CurrencySample?>(null)
+        val sampleDone = AtomicBoolean(false)
         val mutGen = AtomicReference<Long?>(null)
+        val preGen = AtomicReference<Long?>(null)
         val windowHit = AtomicBoolean(false)
         try {
+            val genAtStart = CognitiveShadowPort.volumeSourceGeneration()
+            preGen.set(genAtStart)
             pool.execute {
-                val sample = iso.sampleTrustedCurrencySample()
-                postSample.set(sample)
+                sampleBox.set(CognitiveShadowPort.sampleTrustedCurrencySample())
+                sampleDone.set(true)
             }
             pool.execute {
-                windowHit.set(entered.await(3, TimeUnit.SECONDS))
+                windowHit.set(enteredRead.await(3, TimeUnit.SECONDS))
                 if (windowHit.get()) {
-                    preGen.set(iso.volumeSourceGeneration())
-                    iso.installVolumeFactsProvider { 2 to 15 }
-                    mutGen.set(iso.volumeSourceGeneration())
+                    CognitiveShadowPort.installVolumeFactsProvider { 2 to 15 }
+                    mutGen.set(CognitiveShadowPort.volumeSourceGeneration())
                 }
-                cont.countDown()
+                contRead.countDown()
             }
             pool.shutdown()
             check(pool.awaitTermination(5, TimeUnit.SECONDS))
-            requireRaceWindow(windowHit.get(), "sampleTrustedCurrency race window not entered")
-            val sample = postSample.get()
-            check(sample != null) { "sample null" }
-            check(mutGen.get() != null && preGen.get() != null)
-            check(mutGen.get()!! > preGen.get()!!) { "install must bump volumeSourceGeneration" }
-            check(sample!!.currency.volumeSourceGeneration == mutGen.get()) {
-                "post sample must observe replaced generation"
+            requireRaceWindow(windowHit.get(), "blocking volume read window not entered")
+            check(sampleDone.get())
+            val sample = sampleBox.get()
+            // After concurrent replace during out-of-gate read, post-check must refuse mix.
+            check(sample == null) {
+                "expected null (source replaced mid-read), got $sample"
             }
-            check(sample.ownerActive) { "ownerActive must come from the same CurrencySample" }
+            check(mutGen.get() != null && mutGen.get()!! > preGen.get()!!)
         } finally {
-            cont.countDown()
+            contRead.countDown()
             pool.shutdownNow()
-            iso.setSampleRaceHooksForTests(null, null)
-            iso.restoreRuntimeTaskStateSourceForTests()
-            iso.resetProvidersForTests()
+            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+            CognitiveShadowPort.resetProvidersForTests()
+            CognitiveShadowDiagnosticProviders.install()
         }
     }
 
-    probe("isolated_caller_hint_flag_changes_currency_decision") {
-        // Direct proof: same pre/post volume delta → null vs STALE_VOLUME depending on flag.
-        val iso = CognitiveShadowPort.isolatedForTests()
+    probe("caller_hint_forbids_device_adapter_claim") {
+        // G1 tighten-only: flag rejects DEVICE_ADAPTER_CLAIM Seen (does not weaken volume checks).
+        CognitiveShadowDiagnosticProviders.install()
+        CognitiveShadowPort.install { req, _ ->
+            CognitiveShadowPort.Observation.Seen(
+                CognitiveShadowPort.TypedShadowProposal(
+                    "audio.media.set_volume",
+                    req.currency.taskId,
+                    req.currency.taskId + 1,
+                    req.currency.meaningRevision,
+                    req.currency.worldOrNull()!!
+                ),
+                req.currency,
+                CognitiveShadowPort.Provenance.DEVICE_ADAPTER_CLAIM
+            )
+        }
+        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        try {
+            val withHint = AgentRuntime.observeCognitiveVolumeShadow(
+                CognitiveShadowPort.VolumeHint(2, 9, 20)
+            )
+            check(withHint is CognitiveShadowPort.Observation.Rejected) { "got $withHint" }
+            check(
+                (withHint as CognitiveShadowPort.Observation.Rejected).reason ==
+                    "CALLER_HINT_FORBIDS_DEVICE_CLAIM"
+            ) { "reason=${withHint.reason}" }
+        } finally {
+            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+        }
+    }
+
+    probe("currencyChangeReason_always_checks_volume") {
         val pre = CognitiveShadowPort.TrustedCurrency(
             1, 1, 0, 1,
             CognitiveShadowPort.Gen.Available(1), CognitiveShadowPort.Gen.Available(1),
             sessionProviderGeneration = 0, worldProviderGeneration = 0,
             taskSourceGeneration = 1,
-            volumeIndex = 6, volumeMax = 15, volumeSourceGeneration = 1
-        )
-        val post = pre.copy(volumeIndex = 1)
-        check(
-            iso.currencyChangeReason(pre, post, ignoreVolume = false) == "STALE_VOLUME"
+            volumeIndex = 6, volumeMax = 15, volumeSourceGeneration = 1,
+            volumeSourceKind = CognitiveShadowPort.VolumeSourceKind.DIAGNOSTIC
         )
         check(
-            iso.currencyChangeReason(pre, post, ignoreVolume = true) == null
-        ) {
-            "callerSuppliedVolumeHint path must ignore volume delta"
-        }
-        val postSrc = pre.copy(volumeSourceGeneration = 2)
-        check(
-            iso.currencyChangeReason(pre, postSrc, ignoreVolume = false) ==
-                "VOLUME_SOURCE_REPLACED"
+            CognitiveShadowPort.currencyChangeReason(pre, pre.copy(volumeIndex = 1)) ==
+                "STALE_VOLUME"
         )
-        check(iso.currencyChangeReason(pre, postSrc, ignoreVolume = true) == null)
+        check(
+            CognitiveShadowPort.currencyChangeReason(
+                pre, pre.copy(volumeSourceGeneration = 2)
+            ) == "VOLUME_SOURCE_REPLACED"
+        )
+        check(
+            CognitiveShadowPort.currencyChangeReason(
+                pre,
+                pre.copy(volumeSourceKind = CognitiveShadowPort.VolumeSourceKind.ANDROID_PLATFORM)
+            ) == "STALE_VOLUME_SOURCE_KIND"
+        )
     }
 
     probe("without_android_source_factEligible_always_false") {

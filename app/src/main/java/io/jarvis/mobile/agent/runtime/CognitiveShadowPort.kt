@@ -4,15 +4,16 @@ import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Neutral read-only Cognitive Core ↔ AgentRuntime boundary (Э3.1b).
+ * Neutral read-only Cognitive Core ↔ AgentRuntime boundary (Э3.1b-FIX).
  *
  * Lives in src/main so AgentRuntime can call it without depending on src/lab.
  * Production task currency is read from a **private fixed** [RuntimeTaskStateSource].
  * Trusted Android path remains **CLOSED (HOLD)**: [factEligible] stays false even when
- * a private read-only [PlatformVolumeReader] is bound. Public installs cannot mint
- * [DeviceTrustToken] or elevate trust. Volume index/max + volumeSourceGeneration enter
- * the currency snapshot; provider/sampler replace bumps that generation.
- * Provider mutation + currency sample (including ownerActive) share one lock.
+ * a runtime-owned Android volume read is registered. Public installs cannot mint
+ * [DeviceTrustToken], inject a foreign volume reader, or elevate trust.
+ * Volume index/max / source generation / [VolumeSourceKind] enter the currency snapshot.
+ * Audio/Binder volume reads run **outside** [providerGate]; generation is checked
+ * before and after so a mixed snapshot is rejected.
  */
 object CognitiveShadowPort {
     data class VolumeHint(
@@ -33,6 +34,17 @@ object CognitiveShadowPort {
         data object Unavailable : Gen
     }
 
+    /**
+     * Provenance of the volume numbers in [TrustedCurrency].
+     * Diagnostic / caller never masquerade as [ANDROID_PLATFORM].
+     */
+    enum class VolumeSourceKind {
+        ANDROID_PLATFORM,
+        DIAGNOSTIC,
+        CALLER_HINT,
+        UNAVAILABLE
+    }
+
     data class TrustedCurrency(
         val taskId: Long,
         val requestGeneration: Long,
@@ -45,7 +57,8 @@ object CognitiveShadowPort {
         val taskSourceGeneration: Long,
         val volumeIndex: Int? = null,
         val volumeMax: Int? = null,
-        val volumeSourceGeneration: Long = 0L
+        val volumeSourceGeneration: Long = 0L,
+        val volumeSourceKind: VolumeSourceKind = VolumeSourceKind.UNAVAILABLE
     ) {
         init {
             require(taskId > 0L && requestGeneration > 0L && meaningRevision > 0L)
@@ -91,7 +104,11 @@ object CognitiveShadowPort {
         val currency: TrustedCurrency,
         val volume: VolumeHint,
         val originUserTurn: Boolean = true,
-        /** Caller-supplied volume numbers are always synthetic — never factEligible. */
+        /**
+         * Caller-supplied volume numbers are always synthetic — never factEligible.
+         * The flag may only **tighten** verify (e.g. forbid DEVICE_ADAPTER_CLAIM);
+         * it must never skip STALE_VOLUME / VOLUME_SOURCE_REPLACED.
+         */
         val callerSuppliedVolumeHint: Boolean = false
     )
 
@@ -169,15 +186,6 @@ object CognitiveShadowPort {
         fun currentVolumeFacts(): Pair<Int, Int>?
     }
 
-    /**
-     * Read-only platform volume (e.g. AudioManager STREAM_MUSIC). Binding via
-     * [RuntimePlatformVolumeBind] does **not** open factEligible (HOLD).
-     * Prefer over [VolumeFactsProvider] when present. No Android imports here.
-     */
-    fun interface PlatformVolumeReader {
-        fun readMusicVolume(): Pair<Int, Int>?
-    }
-
     fun interface TaskStateSource {
         data class Snapshot(
             val taskId: Long,
@@ -251,14 +259,15 @@ object CognitiveShadowPort {
         @Volatile private var sessionProvider: SessionGenerationProvider? = null
         @Volatile private var worldProvider: WorldEpochProvider? = null
         @Volatile private var volumeFactsProvider: VolumeFactsProvider? = null
-        /** Private platform reader — not a public install façade; never elevates trust. */
-        @Volatile private var platformVolumeReader: PlatformVolumeReader? = null
+        /**
+         * Runtime-owned Android volume read thunk (AudioManager). Not a public
+         * injection point — only [registerRuntimeOwnedAndroidVolumeRead] sets it.
+         * Never elevates factEligible.
+         */
+        @Volatile private var ownedAndroidVolumeRead: (() -> Pair<Int, Int>?)? = null
         @Volatile private var taskStateSource: TaskStateSource = fixedIdentitySource
         /** Trusted device world remains unset (HOLD). */
         @Volatile private var trustedDeviceWorld: WorldEpochProvider? = null
-        /** Isolated-only mid-sample race hooks (null on production). */
-        @Volatile private var sampleRaceEntered: java.util.concurrent.CountDownLatch? = null
-        @Volatile private var sampleRaceContinue: java.util.concurrent.CountDownLatch? = null
 
         private val sessionInstallGeneration = AtomicLong(0L)
         private val worldInstallGeneration = AtomicLong(0L)
@@ -311,26 +320,17 @@ object CognitiveShadowPort {
         }
 
         /**
-         * Attach/detach private platform volume reader. Does not open factEligible.
-         * Not exposed on the production install façade used by diagnostics.
+         * Install/clear the runtime-owned Android volume read thunk.
+         * Does not open factEligible. Not reachable via public foreign-reader attach.
          */
-        fun attachPlatformVolumeReader(reader: PlatformVolumeReader?) {
+        fun installOwnedAndroidVolumeRead(read: (() -> Pair<Int, Int>?)?) {
             synchronized(providerGate) {
-                platformVolumeReader = reader
+                ownedAndroidVolumeRead = read
                 volumeSourceInstallGeneration.incrementAndGet()
             }
         }
 
-        fun setSampleRaceHooksForTests(
-            entered: java.util.concurrent.CountDownLatch?,
-            cont: java.util.concurrent.CountDownLatch?
-        ) {
-            if (!allowSourceMutation) return
-            sampleRaceEntered = entered
-            sampleRaceContinue = cont
-        }
-
-        /** Always false — trusted Android path CLOSED (HOLD) even with platform reader. */
+        /** Always false — trusted Android path CLOSED (HOLD) even with Android volume read. */
         fun isRuntimeTrustedDeviceWorldActive(): Boolean = false
 
         fun activateRuntimeOwnedTrustedWorld(): String = "TRUSTED_DEVICE_PATH_CLOSED"
@@ -358,9 +358,8 @@ object CognitiveShadowPort {
             return Gen.Available(v)
         }
 
-        /** Prefer platform reader; JVM diagnostic provider is fallback only. */
         fun sampleVolumeFacts(): Pair<Int, Int>? {
-            platformVolumeReader?.readMusicVolume()?.let { return it }
+            ownedAndroidVolumeRead?.invoke()?.let { return it }
             return volumeFactsProvider?.currentVolumeFacts()
         }
 
@@ -369,53 +368,100 @@ object CognitiveShadowPort {
 
         fun isTrustedDeviceFactSource(): Boolean = false
 
-        private fun sampleVolumeFactsLocked(): Pair<Int, Int>? {
-            platformVolumeReader?.readMusicVolume()?.let { return it }
-            return volumeFactsProvider?.currentVolumeFacts()
-        }
+        private data class VolumeSourceCapture(
+            val androidRead: (() -> Pair<Int, Int>?)?,
+            val diagnostic: VolumeFactsProvider?,
+            val volumeSourceGeneration: Long
+        )
 
-        private fun buildCurrencyFromSnap(snap: TaskStateSource.Snapshot): TrustedCurrency {
-            val vol = sampleVolumeFactsLocked()
-            return TrustedCurrency(
-                taskId = snap.taskId,
-                requestGeneration = snap.requestGeneration,
-                cancellationEpoch = snap.cancellationEpoch,
-                meaningRevision = snap.meaningRevision,
-                sessionGeneration = sampleSessionGeneration(),
-                worldEpoch = sampleWorldEpoch(),
-                sessionProviderGeneration = sessionInstallGeneration.get(),
-                worldProviderGeneration = worldInstallGeneration.get(),
-                taskSourceGeneration = taskSourceInstallGeneration.get(),
-                volumeIndex = vol?.first,
-                volumeMax = vol?.second,
-                volumeSourceGeneration = volumeSourceInstallGeneration.get()
-            )
-        }
+        private data class GateCapture(
+            val snap: TaskStateSource.Snapshot,
+            val sessionGeneration: Gen,
+            val worldEpoch: Gen,
+            val sessionProviderGeneration: Long,
+            val worldProviderGeneration: Long,
+            val taskSourceGeneration: Long,
+            val volume: VolumeSourceCapture
+        )
 
         /**
-         * Atomically samples task + session/world/volume + install generations +
-         * ownerActive under [providerGate]. Isolated may insert a mid-sample race
-         * window (release gate between snap and final build) when hooks are set.
+         * Capture identity + generations under the gate, then read volume **outside**
+         * the gate (Binder/AudioManager must not run while holding [providerGate]).
+         * Re-check volume source generation after the read; mismatch → null (no mix).
          */
         fun sampleTrustedCurrencySample(): CurrencySample? {
-            val entered = if (allowSourceMutation) sampleRaceEntered else null
-            val cont = if (allowSourceMutation) sampleRaceContinue else null
-            if (entered != null && cont != null) {
-                synchronized(providerGate) {
-                    // Prove the sample path was entered; then release the gate so a
-                    // concurrent volume-source mutate can win the race window.
-                    if (taskStateSource.sample() == null) return null
-                    entered.countDown()
+            val gateCapture = synchronized(providerGate) {
+                val snap = taskStateSource.sample() ?: return null
+                GateCapture(
+                    snap = snap,
+                    sessionGeneration = sampleSessionGeneration(),
+                    worldEpoch = sampleWorldEpoch(),
+                    sessionProviderGeneration = sessionInstallGeneration.get(),
+                    worldProviderGeneration = worldInstallGeneration.get(),
+                    taskSourceGeneration = taskSourceInstallGeneration.get(),
+                    volume = VolumeSourceCapture(
+                        androidRead = ownedAndroidVolumeRead,
+                        diagnostic = volumeFactsProvider,
+                        volumeSourceGeneration = volumeSourceInstallGeneration.get()
+                    )
+                )
+            }
+            // Volume / Binder read OUTSIDE providerGate (G5).
+            val volumeIndex: Int?
+            val volumeMax: Int?
+            val volumeKind: VolumeSourceKind
+            val volCap = gateCapture.volume
+            when {
+                volCap.androidRead != null -> {
+                    val pair = volCap.androidRead.invoke()
+                    volumeIndex = pair?.first
+                    volumeMax = pair?.second
+                    volumeKind = VolumeSourceKind.ANDROID_PLATFORM
                 }
-                cont.await(3, java.util.concurrent.TimeUnit.SECONDS)
-                return synchronized(providerGate) {
-                    val fresh = taskStateSource.sample() ?: return null
-                    CurrencySample(buildCurrencyFromSnap(fresh), fresh.ownerActive)
+                volCap.diagnostic != null -> {
+                    val pair = volCap.diagnostic.currentVolumeFacts()
+                    volumeIndex = pair?.first
+                    volumeMax = pair?.second
+                    volumeKind = VolumeSourceKind.DIAGNOSTIC
+                }
+                else -> {
+                    volumeIndex = null
+                    volumeMax = null
+                    volumeKind = VolumeSourceKind.UNAVAILABLE
                 }
             }
-            return synchronized(providerGate) {
-                val snap = taskStateSource.sample() ?: return null
-                CurrencySample(buildCurrencyFromSnap(snap), snap.ownerActive)
+            // Post-check: source must be unchanged; otherwise refuse mixed snapshot.
+            synchronized(providerGate) {
+                if (volumeSourceInstallGeneration.get() != volCap.volumeSourceGeneration) {
+                    return null
+                }
+                if (ownedAndroidVolumeRead !== volCap.androidRead) return null
+                if (volumeFactsProvider !== volCap.diagnostic) return null
+                if (taskSourceInstallGeneration.get() != gateCapture.taskSourceGeneration) {
+                    return null
+                }
+                if (sessionInstallGeneration.get() != gateCapture.sessionProviderGeneration) {
+                    return null
+                }
+                if (worldInstallGeneration.get() != gateCapture.worldProviderGeneration) {
+                    return null
+                }
+                val currency = TrustedCurrency(
+                    taskId = gateCapture.snap.taskId,
+                    requestGeneration = gateCapture.snap.requestGeneration,
+                    cancellationEpoch = gateCapture.snap.cancellationEpoch,
+                    meaningRevision = gateCapture.snap.meaningRevision,
+                    sessionGeneration = gateCapture.sessionGeneration,
+                    worldEpoch = gateCapture.worldEpoch,
+                    sessionProviderGeneration = gateCapture.sessionProviderGeneration,
+                    worldProviderGeneration = gateCapture.worldProviderGeneration,
+                    taskSourceGeneration = gateCapture.taskSourceGeneration,
+                    volumeIndex = volumeIndex,
+                    volumeMax = volumeMax,
+                    volumeSourceGeneration = volCap.volumeSourceGeneration,
+                    volumeSourceKind = volumeKind
+                )
+                return CurrencySample(currency, gateCapture.snap.ownerActive)
             }
         }
 
@@ -423,51 +469,27 @@ object CognitiveShadowPort {
 
         fun lastObservation(): Observation? = last.get()
 
-        /**
-         * Equality for verify: when [ignoreVolume], volume fields are excluded so a
-         * caller-supplied hint cannot be rejected solely because device volume moved.
-         */
-        fun currencyMatches(
-            a: TrustedCurrency,
-            b: TrustedCurrency,
-            ignoreVolume: Boolean
-        ): Boolean {
-            if (!ignoreVolume) return a == b
-            return a.copy(
-                volumeIndex = b.volumeIndex,
-                volumeMax = b.volumeMax,
-                volumeSourceGeneration = b.volumeSourceGeneration
-            ) == b
-        }
-
-        /**
-         * @param ignoreVolume when true ([Request.callerSuppliedVolumeHint]), volume
-         * index/max/source-generation are not part of the currency decision — caller
-         * numbers never claim device volume currency.
-         */
         fun currencyChangeReason(
             pre: TrustedCurrency,
-            post: TrustedCurrency,
-            ignoreVolume: Boolean = false
+            post: TrustedCurrency
         ): String? {
             if (pre.taskSourceGeneration != post.taskSourceGeneration) return "TASK_SOURCE_REPLACED"
             if (pre.worldProviderGeneration != post.worldProviderGeneration) return "PROVIDER_REPLACED"
             if (pre.sessionProviderGeneration != post.sessionProviderGeneration) {
                 return "SESSION_PROVIDER_REPLACED"
             }
-            if (!ignoreVolume) {
-                if (pre.volumeSourceGeneration != post.volumeSourceGeneration) {
-                    return "VOLUME_SOURCE_REPLACED"
-                }
+            if (pre.volumeSourceGeneration != post.volumeSourceGeneration) {
+                return "VOLUME_SOURCE_REPLACED"
+            }
+            if (pre.volumeSourceKind != post.volumeSourceKind) {
+                return "STALE_VOLUME_SOURCE_KIND"
             }
             if (post.sessionGeneration is Gen.Unavailable) return "UNAVAILABLE_SESSION_GENERATION"
             if (post.worldEpoch is Gen.Unavailable) return "UNAVAILABLE_WORLD_EPOCH"
             if (pre.sessionOrNull() != post.sessionOrNull()) return "STALE_SESSION_GENERATION"
             if (pre.worldOrNull() != post.worldOrNull()) return "STALE_WORLD_EPOCH"
-            if (!ignoreVolume) {
-                if (pre.volumeIndex != post.volumeIndex || pre.volumeMax != post.volumeMax) {
-                    return "STALE_VOLUME"
-                }
+            if (pre.volumeIndex != post.volumeIndex || pre.volumeMax != post.volumeMax) {
+                return "STALE_VOLUME"
             }
             if (pre.taskId != post.taskId) return "STALE_TASK_ID"
             if (pre.requestGeneration != post.requestGeneration) return "STALE_REQUEST_GENERATION"
@@ -544,24 +566,20 @@ object CognitiveShadowPort {
             if (!allowSourceMutation && !isRuntimeTaskSourceBound()) {
                 return reject("TASK_SOURCE_NOT_RUNTIME_BOUND")
             }
-            // One atomic sample: post-currency + ownerActive (no second sample()).
+            // Post-currency + ownerActive from one sampleTrustedCurrencySample().
             val postSample = sampleTrustedCurrencySample()
                 ?: return reject("UNAVAILABLE_TASK_STATE")
             val post = postSample.currency
             if (!postSample.ownerActive || !stillActive()) {
                 return reject("UNTRUSTED_OWNER_INACTIVE")
             }
-            val ignoreVolume = request.callerSuppliedVolumeHint
-            currencyChangeReason(preCurrency, post, ignoreVolume = ignoreVolume)?.let {
-                return reject(it)
-            }
-            if (!currencyMatches(observation.claimedCurrency, post, ignoreVolume)) {
-                currencyChangeReason(
-                    observation.claimedCurrency, post, ignoreVolume = ignoreVolume
-                )?.let { return reject(it) }
+            // Volume currency checks always apply — callerSuppliedVolumeHint must not skip.
+            currencyChangeReason(preCurrency, post)?.let { return reject(it) }
+            if (observation.claimedCurrency != post) {
+                currencyChangeReason(observation.claimedCurrency, post)?.let { return reject(it) }
                 return reject("UNTRUSTED_CURRENCY_MISMATCH")
             }
-            if (!currencyMatches(observation.claimedCurrency, preCurrency, ignoreVolume)) {
+            if (observation.claimedCurrency != preCurrency) {
                 return reject("UNTRUSTED_CLAIMED_NE_PRE")
             }
             if (observation.proposal.shadowTaskId != post.taskId) {
@@ -579,9 +597,13 @@ object CognitiveShadowPort {
             ) {
                 return reject("UNTRUSTED_AUTHORITY_LEAK")
             }
-            // Trusted Android path CLOSED (HOLD). JVM / caller / diagnostic volume
-            // never becomes factEligible. callerSuppliedVolumeHint already drove
-            // ignoreVolume above (non-tautological branch).
+            // Tighten-only: caller hint forbids DEVICE_ADAPTER_CLAIM on the Seen.
+            if (request.callerSuppliedVolumeHint &&
+                observation.provenance == Provenance.DEVICE_ADAPTER_CLAIM
+            ) {
+                return reject("CALLER_HINT_FORBIDS_DEVICE_CLAIM")
+            }
+            // Trusted Android path CLOSED (HOLD). Never factEligible on JVM/diagnostic/caller.
             val factEligible = false
             val resolvedProvenance = Provenance.SYNTHETIC_DIAGNOSTIC
             val verified = Observation.VerifiedSeen(
@@ -613,10 +635,8 @@ object CognitiveShadowPort {
                 sessionProvider = null
                 worldProvider = null
                 volumeFactsProvider = null
-                platformVolumeReader = null
+                ownedAndroidVolumeRead = null
                 trustedDeviceWorld = null
-                sampleRaceEntered = null
-                sampleRaceContinue = null
                 sessionInstallGeneration.incrementAndGet()
                 worldInstallGeneration.incrementAndGet()
                 volumeSourceInstallGeneration.incrementAndGet()
@@ -663,12 +683,6 @@ object CognitiveShadowPort {
             engine.installWorldEpochProvider(provider)
         fun installVolumeFactsProvider(provider: VolumeFactsProvider?) =
             engine.installVolumeFactsProvider(provider)
-        fun attachPlatformVolumeReader(reader: PlatformVolumeReader?) =
-            engine.attachPlatformVolumeReader(reader)
-        fun setSampleRaceHooksForTests(
-            entered: java.util.concurrent.CountDownLatch?,
-            cont: java.util.concurrent.CountDownLatch?
-        ) = engine.setSampleRaceHooksForTests(entered, cont)
         fun sampleTrustedCurrency(): TrustedCurrency? = engine.sampleTrustedCurrency()
         fun sampleTrustedCurrencySample(): CurrencySample? = engine.sampleTrustedCurrencySample()
         fun sampleVolumeFacts(): Pair<Int, Int>? = engine.sampleVolumeFacts()
@@ -695,9 +709,8 @@ object CognitiveShadowPort {
         fun worldProviderGeneration(): Long = engine.worldProviderGeneration()
         fun currencyChangeReason(
             pre: TrustedCurrency,
-            post: TrustedCurrency,
-            ignoreVolume: Boolean = false
-        ): String? = engine.currencyChangeReason(pre, post, ignoreVolume)
+            post: TrustedCurrency
+        ): String? = engine.currencyChangeReason(pre, post)
 
         companion object {
             fun forTests(): Isolated = Isolated(
@@ -726,20 +739,35 @@ object CognitiveShadowPort {
     }
 
     /**
-     * Sole attach point for a private [PlatformVolumeReader] (Android sampler).
-     * Not a diagnostic volume-facts install and not a trust elevation:
-     * always returns a CLOSED-trust acknowledgement. No public volume setters.
+     * Public foreign-reader attach is **closed** (G2). Arbitrary [Any] / fake readers
+     * cannot be installed here. The only supported entry is
+     * [AndroidVolumeSampler.bind] (Context) → [registerRuntimeOwnedAndroidVolumeRead].
+     * Detach clears the runtime-owned read without elevating trust.
      */
     object RuntimePlatformVolumeBind {
-        fun attach(reader: PlatformVolumeReader?): String {
-            production.attachPlatformVolumeReader(reader)
-            return "PLATFORM_VOLUME_BOUND_TRUST_CLOSED"
-        }
+        @Suppress("UNUSED_PARAMETER")
+        fun attach(foreign: Any?): String = "PLATFORM_VOLUME_ATTACH_FORBIDDEN"
 
         fun detach(): String {
-            production.attachPlatformVolumeReader(null)
+            production.installOwnedAndroidVolumeRead(null)
             return "PLATFORM_VOLUME_DETACHED_TRUST_CLOSED"
         }
+    }
+
+    /**
+     * Registers a runtime-owned Android volume read thunk created around a Context
+     * inside AndroidVolumeSampler (lab). Not a public foreign-reader injection:
+     * the sampler builds the thunk privately after Context validation.
+     * Does not open factEligible.
+     *
+     * JVM limitation: same-module code could call this with a synthetic lambda;
+     * [RuntimePlatformVolumeBind.attach] is the public surface and always refuses.
+     * Exclusive Context-only ownership is enforced by keeping AudioManager/Context
+     * out of this file and only constructing the thunk in the Android sampler.
+     */
+    fun registerRuntimeOwnedAndroidVolumeRead(read: () -> Pair<Int, Int>?): String {
+        production.installOwnedAndroidVolumeRead(read)
+        return "PLATFORM_VOLUME_BOUND_TRUST_CLOSED"
     }
 
     // --- Production façade (AgentRuntime uses only these) ---
@@ -771,9 +799,8 @@ object CognitiveShadowPort {
     fun lastObservation(): Observation? = production.lastObservation()
     fun currencyChangeReason(
         pre: TrustedCurrency,
-        post: TrustedCurrency,
-        ignoreVolume: Boolean = false
-    ): String? = production.currencyChangeReason(pre, post, ignoreVolume)
+        post: TrustedCurrency
+    ): String? = production.currencyChangeReason(pre, post)
     fun stats(): Stats = production.stats()
     fun observe(request: Request, stillActive: () -> Boolean): Observation =
         production.observe(request, stillActive)
