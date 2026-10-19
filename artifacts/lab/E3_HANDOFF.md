@@ -49,6 +49,23 @@ The host suite compiles both files with test-only Android fixtures. Negative com
 - The earlier plugin-resolution BLOCKED entry above describes a *different environment/attempt*, not the final compile status.
 - Evidence location from the Codex session: `/tmp/jarvis-sampler-a3d5382-compile.log` (environment-local, not a repository artifact). This handoff records the operator-provided result; it does not independently rerun Gradle.
 
+## Lab volume-probe wiring checkpoint — 2026-10-19
+
+**New commits on the E3.1b experiment branch:**
+- `7bc6a1c0168d0a44631b1b6f6498e517316080e4`: add `app/src/lab/java/io/jarvis/mobile/lab/LabVolumeProbeActivity.kt`.
+- `558d3f35f170bb56d0f90f71288c3bc3fb7269b9`: expose that Activity as a **separate launcher** in `app/src/lab/AndroidManifest.xml`.
+
+**What the new code does:** explicit-button, read-only physical volume probe; binds `AndroidVolumeSampler` only during a one-shot worker-thread sample, reads `CognitiveShadowPort.sampleVolumeFacts()`, independently reads system `AudioManager` for a numerical comparison, and detaches in `finally` and `onStop`. The UI explicitly says that numerical equality **does not prove** provenance or fact eligibility. No ActionEngine, OwnerGate, trusted-path enablement, background agent, or device permission was added. Main voice UI remains `MainActivity`; its `VoiceController`/`VoiceForegroundService` already reference Android SpeechRecognizer and TextToSpeech. Voice **not device-verified for this SHA**.
+
+**Validation actually performed in ChatGPT:**
+- GitHub compared the previous HEAD `69b9ccee` with `558d3f35`: only two `app/src/lab/` files changed.
+- 11 source-level assertions PASSED against the fetched GitHub files (manual button, worker, bind, detach in finally/onStop, isolation, manifest declaration, no action authority, no claimed trusted provenance).
+- **NOT COMPILED**: no Android SDK or reachable private Git checkout in the current ChatGPT command environment (GitHub connector can read/write; `git ls-remote` DNS lookup failed). Do not interpret those static assertions as JVM/Android BUILD PASS. The latest **successful** `:app:compileLabKotlin` result belongs to `a3d5382`, before these two Lab UI commits.
+
+**Next available build path:** in an **existing** authorized Android/Codex checkout (only on owner's explicit request), fetch latest E3.1b HEAD including this handoff, verify clean tree and owner-secret isolation, run static/JVM contracts and `bash scripts/build_lab.sh`. Require actual APK, `apksigner` PASS, package `io.jarvis.mobile.lab`, SHA-256, and installer signing continuity before asking the owner to install. No Actions, no new Work/Codex chat, no owner-bound build without separate owner authorization. This checkpoint is **SOURCE-ONLY**, not a delivered APK.
+
+**Device sequence after a real build:** use the normal Lab launcher to test mic, STT and TTS; use the *separate* "Jarvis Lab — громкость" launcher, tap "Прочитать текущую громкость", change hardware volume, repeat, and capture the exact bind/read/detach report. Observe foreground/background, STOP/cancellation and resource state. Re-enable `JarvisAccessibilityService` after install if later checking observed-screen actions. E3.2/trusted path/CELL remain HOLD/OFF.
+
 ## Next milestone: Jarvis Lab APK + Samsung device gate (owner requested 2026-10-19)
 
 **Goal:** produce a real, independently installable **Jarvis Lab** integration APK (`io.jarvis.mobile.lab`) and test actual Android volume sampling and voice input/output on Samsung Galaxy A52 / Android 14. This is NOT permission to activate E3.2, CELL memory, or trusted actions.
