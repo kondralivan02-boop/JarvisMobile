@@ -180,7 +180,10 @@ android {
 // Local speech runtime and licensed model assets belong exclusively to Lab.
 val prepareHearingModels by tasks.registering(Exec::class) {
     workingDir(rootProject.projectDir)
-    commandLine("python3", "scripts/prepare_hearing_models.py")
+    // The portable Windows builder passes its verified interpreter explicitly.
+    // Regular Unix/CI builds retain the python3 fallback.
+    val pythonCommand = providers.environmentVariable("JARVIS_BUILD_PYTHON").orElse("python3")
+    commandLine(pythonCommand.get(), "scripts/prepare_hearing_models.py")
 }
 android.sourceSets.getByName("lab").assets.srcDir(rootProject.file(".local/hearing/assets"))
 
