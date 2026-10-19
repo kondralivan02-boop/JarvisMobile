@@ -66,6 +66,17 @@ The host suite compiles both files with test-only Android fixtures. Negative com
 
 **Device sequence after a real build:** use the normal Lab launcher to test mic, STT and TTS; use the *separate* "Jarvis Lab — громкость" launcher, tap "Прочитать текущую громкость", change hardware volume, repeat, and capture the exact bind/read/detach report. Observe foreground/background, STOP/cancellation and resource state. Re-enable `JarvisAccessibilityService` after install if later checking observed-screen actions. E3.2/trusted path/CELL remain HOLD/OFF.
 
+## Portable D-drive SDK installer — 2026-10-19 (source implemented; runtime unverified)
+
+Owner requested a practical **Windows portable Android build kit** with download locations and commands. Implemented on the existing E3.1b experiment branch, **no new Work/Codex session**:
+
+- `scripts/portable_lab_windows.ps1`: `Check`, `InstallSdk`, `Build`. Windows PowerShell 5.1; explicit D: root/workspace; SDK, Gradle cache, temp and user-home redirected to D:, without GitHub Actions. `InstallSdk` checks Google's Windows command-line-tools `15859902` ZIP against official SHA-256 before extraction, then prompts for Android license acceptance and installs required Android 37.0 / Build Tools 36.0.0 / platform-tools. JDK 17 must be unpacked separately.
+- `docs/PORTABLE_LAB_BUILD_RU.md`: exact Russian end-user steps, official download sources and D: paths, prerequisites, commands and error interpretation.
+- `Build` requires an exact HEAD and unchanged experiment branch/clean Git status; refuses Gradle owner hashes in environment/properties; runs existing Lab validators, voice cancellation and available host JVM suites; calls only `gradlew.bat :app:assembleLab`, checks `apksigner` and `io.jarvis.mobile.lab`, hashes versioned APK in `D:\JarvisBuild\artifacts`, refuses to overwrite differing prior artifacts or allow a mismatched old Lab signer.
+- **CHECKED:** repo source changes exist as GitHub commits; source-level static audit performed. **NOT VERIFIED:** no Windows PowerShell 5.1 environment was available here, so the script has **not been executed on Windows**; no SDK download, Gradle build, APK or device install has run. Portable kit is not a verified APK distribution and not a fully offline Android SDK cache.
+- The source-based Kotlin compile PASS remains on prior G2 SHA `a3d5382`; it does not transfer to the latest script/UI HEAD. E3.2 trusted path remains HOLD, factEligible=false, dispatch=0; CELL OFF.
+- **NEXT ACTION:** owner downloads official ZIP and JDK 17 to D:, uses the one-page guide and runs `-Mode InstallSdk` / `-Mode Check`; then the exact latest HEAD `-Mode Build`. On failure, obtain raw PowerShell error/output without secrets and fix source script in the same experiment branch. Do not ask the owner to upload secrets or use a system drive. The owner has a limited weekly model budget, so avoid duplicated agent sessions.
+
 ## Next milestone: Jarvis Lab APK + Samsung device gate (owner requested 2026-10-19)
 
 **Goal:** produce a real, independently installable **Jarvis Lab** integration APK (`io.jarvis.mobile.lab`) and test actual Android volume sampling and voice input/output on Samsung Galaxy A52 / Android 14. This is NOT permission to activate E3.2, CELL memory, or trusted actions.
