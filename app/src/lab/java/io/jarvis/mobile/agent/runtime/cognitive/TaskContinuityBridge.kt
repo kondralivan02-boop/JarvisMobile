@@ -1,0 +1,173 @@
+package io.jarvis.mobile.agent.runtime.cognitive
+
+import io.jarvis.mobile.agent.runtime.TaskEvidenceLedger
+import io.jarvis.mobile.diagnostics.VoiceTaskTrace
+
+/**
+ * Stage C read-only continuity record.
+ *
+ * Passes an already-issued shadow identity, the existing CG-06 cognitive
+ * identity, a cancellation comparison, and an existing ledger snapshot.
+ * It does not allocate a task, plan a goal, or dispatch. The field mapping
+ * against the shadow meaning slot and the read-only model adapter is recorded
+ * in the stage-C handoff. Those types are not referenced or copied here.
+ */
+object TaskContinuityBridge {
+    const val LIVE_INTEGRATION_ENABLED: Boolean = false
+
+    /** Meaning provenance from the shadow contract. Not authentication. */
+    enum class MeaningOrigin { USER_TURN, MODEL, CELL }
+
+    data class ShadowRef(
+        val taskId: Long,
+        val requestGeneration: Long,
+        val cancellationEpoch: Long,
+        val meaningRevision: Long,
+        val meaningOrigin: MeaningOrigin
+    ) {
+        init {
+            require(taskId > 0L) { "INVALID_SHADOW_TASK" }
+            require(requestGeneration > 0L) { "INVALID_REQUEST_GENERATION" }
+            require(cancellationEpoch >= 0L) { "INVALID_CANCELLATION_EPOCH" }
+            require(meaningRevision > 0L) { "INVALID_MEANING_REVISION" }
+        }
+    }
+
+    data class CognitiveRef(
+        val cognitiveTaskId: Long,
+        val ledgerTaskId: Long,
+        val sessionGeneration: Long,
+        val cancellationEpoch: Long,
+        val worldEpoch: Long
+    ) {
+        init {
+            require(cognitiveTaskId > 0L && ledgerTaskId > 0L && cognitiveTaskId != ledgerTaskId) {
+                "DISTINCT_TASK_IDS"
+            }
+            require(sessionGeneration >= 0L && cancellationEpoch >= 0L && worldEpoch > 0L) {
+                "INVALID_COGNITIVE_IDENTITY"
+            }
+        }
+    }
+
+    data class ResultRef(
+        val ledger: TaskEvidenceLedger.Snapshot?,
+        val typedEvidence: VoiceTaskTrace.Evidence?,
+        /** Caller claim. This bridge never accepts it. */
+        val claimedConfirmed: Boolean
+    )
+
+    data class Input(
+        val shadow: ShadowRef,
+        val cognitive: CognitiveRef,
+        val currentCancellationEpoch: Long,
+        val currentSessionGeneration: Long,
+        val currentRequestGeneration: Long,
+        val result: ResultRef,
+        val active: Boolean
+    )
+
+    enum class Rejection {
+        INACTIVE, CANCELLED, STALE_SESSION, STALE_REQUEST, EPOCH_MISMATCH,
+        ID_ALIAS, CONTRADICTED_RESULT, FALSE_CONFIRMATION
+    }
+
+    sealed interface Verdict {
+        data object Disabled : Verdict
+        data class Rejected(val reason: Rejection) : Verdict
+        data class Continuity(
+            val shadow: ShadowRef,
+            val cognitive: CognitiveRef,
+            val ledger: TaskEvidenceLedger.Snapshot?,
+            val typedEvidence: VoiceTaskTrace.Evidence?,
+            val meaningOrigin: MeaningOrigin
+        ) : Verdict {
+            val authorityGranted: Boolean = false
+            val deviceEffectVerified: Boolean = false
+            val androidDispatched: Boolean = false
+            val taskCompleted: Boolean = false
+            /** A passed snapshot is not a device confirmation. */
+            val resultConfirmed: Boolean = false
+
+            fun cycleIdentity(): IsolatedCognitiveCycle.Identity = IsolatedCognitiveCycle.Identity(
+                cognitive.cognitiveTaskId,
+                cognitive.ledgerTaskId,
+                cognitive.sessionGeneration,
+                cognitive.cancellationEpoch,
+                cognitive.worldEpoch
+            )
+
+            fun evidenceTaskRef(): CognitiveEvidenceReview.TaskRef = CognitiveEvidenceReview.TaskRef(
+                cognitive.cognitiveTaskId,
+                cognitive.ledgerTaskId,
+                cognitive.cancellationEpoch
+            )
+
+            /** The step contract receives the cognitive id, never the shadow or ledger id. */
+            val handoffTaskId: Long get() = cognitive.cognitiveTaskId
+            val handoffExpectedCancellationEpoch: Long get() = cognitive.cancellationEpoch
+            val handoffObservedCancellationEpoch: Long get() = cognitive.cancellationEpoch
+        }
+    }
+
+    fun runtimeEntry(): Verdict = Verdict.Disabled
+
+    fun inspect(input: Input): Verdict {
+        if (LIVE_INTEGRATION_ENABLED) return Verdict.Disabled
+        val shadow = input.shadow
+        val cognitive = input.cognitive
+        if (shadow.taskId == cognitive.cognitiveTaskId || shadow.taskId == cognitive.ledgerTaskId) {
+            return Verdict.Rejected(Rejection.ID_ALIAS)
+        }
+        if (!input.active) return Verdict.Rejected(Rejection.INACTIVE)
+        if (shadow.cancellationEpoch != cognitive.cancellationEpoch) {
+            return Verdict.Rejected(Rejection.EPOCH_MISMATCH)
+        }
+        if (input.currentCancellationEpoch != shadow.cancellationEpoch) {
+            return Verdict.Rejected(Rejection.CANCELLED)
+        }
+        if (input.currentSessionGeneration != cognitive.sessionGeneration) {
+            return Verdict.Rejected(Rejection.STALE_SESSION)
+        }
+        if (input.currentRequestGeneration != shadow.requestGeneration) {
+            return Verdict.Rejected(Rejection.STALE_REQUEST)
+        }
+        val ledger = input.result.ledger
+        if (ledger != null && ledger.id != cognitive.ledgerTaskId) {
+            return Verdict.Rejected(Rejection.ID_ALIAS)
+        }
+        val typed = input.result.typedEvidence
+        if (ledger != null && typed != null && ledger.evidence != typed) {
+            return Verdict.Rejected(Rejection.CONTRADICTED_RESULT)
+        }
+        if (input.result.claimedConfirmed || falseConfirmation(shadow, ledger, typed)) {
+            return Verdict.Rejected(Rejection.FALSE_CONFIRMATION)
+        }
+        return Verdict.Continuity(shadow, cognitive, ledger, typed, shadow.meaningOrigin)
+    }
+
+    private fun falseConfirmation(
+        shadow: ShadowRef,
+        ledger: TaskEvidenceLedger.Snapshot?,
+        typed: VoiceTaskTrace.Evidence?
+    ): Boolean {
+        val ledgerClaims = ledger != null && (
+            ledger.evidence == VoiceTaskTrace.Evidence.STATE_CONFIRMED ||
+                ledger.status == TaskEvidenceLedger.Status.STATE_CONFIRMED
+            )
+        val typedClaims = typed == VoiceTaskTrace.Evidence.STATE_CONFIRMED
+        if (!ledgerClaims && !typedClaims) return false
+        if (shadow.meaningOrigin != MeaningOrigin.USER_TURN) return true
+        if (ledger == null || typed != VoiceTaskTrace.Evidence.STATE_CONFIRMED) return true
+        val receipts = ledger.actionReceipts
+        return ledger.route != TaskEvidenceLedger.Route.LOCAL ||
+            ledger.status != TaskEvidenceLedger.Status.STATE_CONFIRMED ||
+            ledger.evidence != VoiceTaskTrace.Evidence.STATE_CONFIRMED ||
+            receipts.total <= 0 ||
+            receipts.stateConfirmed != receipts.total ||
+            receipts.returnedUnverified != 0 ||
+            receipts.blocked != 0 ||
+            receipts.failed != 0 ||
+            receipts.cancelled != 0
+    }
+}

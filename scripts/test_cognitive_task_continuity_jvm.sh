@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -euo pipefail
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+command -v kotlinc >/dev/null || { echo 'BLOCKED: missing kotlinc' >&2; exit 2; }
+command -v java >/dev/null || { echo 'BLOCKED: missing java' >&2; exit 2; }
+bridge="$repo_root/app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/TaskContinuityBridge.kt"
+if grep -E -n 'ActionEngine|OwnerGate|AgentRuntime|TaskContext|LocalBrain|TaskFlowCoordinator|CellStore|JarvisCell' "$bridge"; then
+  echo 'BLOCKED: continuity bridge references a protected owner or executor' >&2
+  exit 1
+fi
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+kotlinc \
+  "$repo_root/app/src/main/java/io/jarvis/mobile/agent/Action.kt" \
+  "$repo_root/app/src/main/java/io/jarvis/mobile/diagnostics/VoiceTaskTrace.kt" \
+  "$repo_root/app/src/main/java/io/jarvis/mobile/diagnostics/LocalActionEvidence.kt" \
+  "$repo_root/app/src/main/java/io/jarvis/mobile/agent/runtime/CompletionVerifier.kt" \
+  "$repo_root/app/src/main/java/io/jarvis/mobile/agent/runtime/TaskEvidenceLedger.kt" \
+  "$repo_root/app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/GoalReasoningCore.kt" \
+  "$repo_root/app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/CognitiveAttentionGate.kt" \
+  "$repo_root/app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/CognitiveStepHandoff.kt" \
+  "$repo_root/app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/CognitiveEvidenceReview.kt" \
+  "$repo_root/app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/IsolatedCognitiveCycle.kt" \
+  "$bridge" \
+  "$repo_root/tests/kotlin/TaskContinuityBridgeTest.kt" \
+  -include-runtime -d "$tmp/cognitive-task-continuity.jar"
+java -jar "$tmp/cognitive-task-continuity.jar"
