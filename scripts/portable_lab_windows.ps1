@@ -142,6 +142,17 @@ $dirty = (& $git -C $repo status --porcelain)
 if ($LASTEXITCODE -ne 0 -or $dirty) {
     throw 'DIRTY_WORKTREE: do not build with uncommitted changes'
 }
+# Gradle project/user properties have precedence over our empty enrollment env.
+# Refuse unknown owner-bound configuration without printing its values.
+foreach ($propertiesFile in @((Join-Path $repo 'gradle.properties'),
+                            (Join-Path $gradleHome 'gradle.properties'))) {
+    if (Test-Path $propertiesFile -PathType Leaf) {
+        $propertiesText = Get-Content -LiteralPath $propertiesFile -Raw
+        if ($propertiesText -match '(?m)^\s*JARVIS_(?:LAB_)?OWNER_(?:DEVICE|ACCOUNT)_SHA256\s*[=:]') {
+            throw 'OWNER_PROPERTY_PRESENT: enrollment-only builder refuses owner fingerprints in Gradle properties'
+        }
+    }
+}
 Write-Host "SOURCE VERIFIED: $branch @ $head; working tree clean"
 
 $python = $PythonExe
