@@ -22,6 +22,8 @@ if [[ "$actual_blob" != "$shadow_blob" ]]; then
 fi
 bridge="$repo_root/app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/TaskContinuityBridge.kt"
 owner="$repo_root/app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/TaskOwnershipContract.kt"
+gate="$repo_root/app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/TaskOwnedReasoningGate.kt"
+meaning="$repo_root/app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/CognitiveVolumeMeaningPort.kt"
 # Separate, pinned shadow source is compiled into a disposable JVM test JAR only.
 kotlinc \
   "$repo_root/app/src/main/java/io/jarvis/mobile/agent/Action.kt" \
@@ -39,13 +41,20 @@ kotlinc \
   "$repo_root/app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/IsolatedCognitiveCycle.kt" \
   "$bridge" \
   "$owner" \
+  "$meaning" \
+  "$gate" \
   "$repo_root/tests/kotlin/TaskContinuityRealTaskContextTest.kt" \
   "$repo_root/tests/kotlin/StageCVerticalSignalFlowTest.kt" \
-  "$repo_root/app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/CognitiveVolumeMeaningPort.kt" \
   "$repo_root/tests/kotlin/CognitiveVolumeMeaningPortTest.kt" \
+  "$repo_root/tests/kotlin/TaskOwnedReasoningGateTest.kt" \
   -include-runtime -d "$tmp/task-continuity-real-shadow.jar"
 java -cp "$tmp/task-continuity-real-shadow.jar" io.jarvis.mobile.agent.runtime.cognitive.TaskContinuityRealTaskContextTestKt
 java -cp "$tmp/task-continuity-real-shadow.jar" io.jarvis.mobile.agent.runtime.cognitive.StageCVerticalSignalFlowTestKt
 java -cp "$tmp/task-continuity-real-shadow.jar" io.jarvis.mobile.agent.runtime.cognitive.CognitiveVolumeMeaningPortTestKt
-kotlinc "$owner" "$repo_root/tests/kotlin/TaskOwnershipContractTest.kt" -include-runtime -d "$tmp/task-ownership-contract.jar"
+java -cp "$tmp/task-continuity-real-shadow.jar" io.jarvis.mobile.agent.runtime.cognitive.TaskOwnedReasoningGateTestKt
+kotlinc "$owner" \
+  "$repo_root/tests/kotlin/TaskOwnershipContractTest.kt" \
+  "$repo_root/tests/kotlin/TaskOwnershipContractAuditTest.kt" \
+  -include-runtime -d "$tmp/task-ownership-contract.jar"
 java -cp "$tmp/task-ownership-contract.jar" io.jarvis.mobile.agent.runtime.cognitive.TaskOwnershipContractTestKt
+java -cp "$tmp/task-ownership-contract.jar" io.jarvis.mobile.agent.runtime.cognitive.TaskOwnershipContractAuditTestKt

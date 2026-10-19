@@ -3,6 +3,10 @@ package io.jarvis.mobile.agent.runtime.cognitive
 /**
  * Lab-only owner binding for one user task. It is a consistency envelope, not
  * authentication, permission, a planner, or an Android execution gate.
+ *
+ * At most one binding is live in-process. Re-issue supersedes the previous
+ * owner. STOP/cancel drops the live slot. Model, CELL and reasoning results
+ * still grant no Android authority.
  */
 object TaskOwnershipContract {
     const val LIVE_INTEGRATION_ENABLED: Boolean = false
@@ -12,6 +16,8 @@ object TaskOwnershipContract {
         val cognitiveTaskId: Long,
         val ledgerTaskId: Long,
         val sessionGeneration: Long,
+        /** TaskContext freshness token. Distinct from sessionGeneration. */
+        val requestGeneration: Long,
         val cancellationEpoch: Long,
         val meaningRevision: Long,
         val worldEpoch: Long,
@@ -19,8 +25,10 @@ object TaskOwnershipContract {
     ) {
         init {
             require(shadowTaskId > 0 && cognitiveTaskId > 0 && ledgerTaskId > 0)
-            require(shadowTaskId != cognitiveTaskId && shadowTaskId != ledgerTaskId && cognitiveTaskId != ledgerTaskId)
-            require(sessionGeneration >= 0 && cancellationEpoch >= 0 && meaningRevision > 0 && worldEpoch > 0)
+            require(shadowTaskId != cognitiveTaskId && shadowTaskId != ledgerTaskId &&
+                cognitiveTaskId != ledgerTaskId)
+            require(sessionGeneration >= 0 && requestGeneration > 0 &&
+                cancellationEpoch >= 0 && meaningRevision > 0 && worldEpoch > 0)
             require(ownerGeneration > 0)
         }
     }
@@ -29,21 +37,36 @@ object TaskOwnershipContract {
         val authorityGranted: Boolean get() = false
         val deviceEffectVerified: Boolean get() = false
         val taskCompleted: Boolean get() = false
+        val androidDispatched: Boolean get() = false
 
+        /**
+         * True only while this binding is the single live owner and the
+         * caller-supplied live fields still match the frozen identity.
+         */
         fun current(
             active: Boolean,
             sessionGeneration: Long,
+            requestGeneration: Long,
             cancellationEpoch: Long,
             meaningRevision: Long,
             worldEpoch: Long
-        ): Boolean = active &&
-            sessionGeneration == identity.sessionGeneration &&
-            cancellationEpoch == identity.cancellationEpoch &&
-            meaningRevision == identity.meaningRevision &&
-            worldEpoch == identity.worldEpoch
+        ): Boolean {
+            val live = liveOwner() ?: return false
+            return live.identity.ownerGeneration == identity.ownerGeneration &&
+                active &&
+                sessionGeneration == identity.sessionGeneration &&
+                requestGeneration == identity.requestGeneration &&
+                cancellationEpoch == identity.cancellationEpoch &&
+                meaningRevision == identity.meaningRevision &&
+                worldEpoch == identity.worldEpoch
+        }
     }
 
     private var nextOwnerGeneration = 0L
+    private var live: Binding? = null
+
+    @Synchronized
+    fun liveOwner(): Binding? = live
 
     @Synchronized
     fun issue(
@@ -51,13 +74,35 @@ object TaskOwnershipContract {
         cognitiveTaskId: Long,
         ledgerTaskId: Long,
         sessionGeneration: Long,
+        requestGeneration: Long,
         cancellationEpoch: Long,
         meaningRevision: Long,
         worldEpoch: Long
     ): Binding {
         check(!LIVE_INTEGRATION_ENABLED) { "LIVE_INTEGRATION_DISABLED" }
         val generation = ++nextOwnerGeneration
-        return Binding(Identity(shadowTaskId, cognitiveTaskId, ledgerTaskId,
-            sessionGeneration, cancellationEpoch, meaningRevision, worldEpoch, generation))
+        val binding = Binding(Identity(
+            shadowTaskId, cognitiveTaskId, ledgerTaskId,
+            sessionGeneration, requestGeneration, cancellationEpoch,
+            meaningRevision, worldEpoch, generation
+        ))
+        // Supersede any previous live owner. Two concurrent owners are not allowed.
+        live = binding
+        return binding
+    }
+
+    /** STOP / caller cancellation of the live owner. Grants no permission. */
+    @Synchronized
+    fun cancel(binding: Binding) {
+        if (live?.identity?.ownerGeneration == binding.identity.ownerGeneration) {
+            live = null
+        }
+    }
+
+    /** Process/test reset. Restores no authority. */
+    @Synchronized
+    fun restart() {
+        live = null
+        nextOwnerGeneration = 0L
     }
 }
