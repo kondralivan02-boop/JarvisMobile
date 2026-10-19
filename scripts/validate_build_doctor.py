@@ -302,7 +302,8 @@ for shell_script in (android_setup, local_bootstrap, verify_bootstrap):
     require(shell_script.exists(), "Missing shell build helper: " + str(shell_script.relative_to(ROOT)))
     if shell_script.exists():
         check = subprocess.run(
-            ["bash", "-n", str(shell_script)],
+            ["bash", "-n", shell_script.relative_to(ROOT).as_posix()],
+            cwd=ROOT,
             capture_output=True,
             text=True,
             check=False,
