@@ -10,11 +10,13 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import io.jarvis.mobile.BuildConfig
 import io.jarvis.mobile.agent.runtime.cognitive.LabCognitiveDiagnostics
 
 /**
- * Lab-only cognitive diagnostic screen. Not part of the stable app source set.
- * Typed scenarios only; no ActionEngine, network, or new permissions.
+ * Lab cognitive diagnostic screen (src/lab). Typed scenarios only; no
+ * ActionEngine, network, or new permissions. When built as the standalone
+ * diagnosticsLab variant, APPLICATION_ID must be io.jarvis.mobile.diagnostics.lab.
  */
 class LabCognitiveDiagnosticActivity : Activity() {
     private lateinit var report: TextView
@@ -22,6 +24,11 @@ class LabCognitiveDiagnosticActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (BuildConfig.COGNITIVE_DIAGNOSTICS_STANDALONE) {
+            check(BuildConfig.APPLICATION_ID == "io.jarvis.mobile.diagnostics.lab") {
+                "STANDALONE_DIAGNOSTICS_WRONG_APPLICATION_ID=${BuildConfig.APPLICATION_ID}"
+            }
+        }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.rgb(18, 22, 26))

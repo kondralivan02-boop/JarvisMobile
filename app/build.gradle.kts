@@ -52,6 +52,8 @@ android {
         // Experimental coordination never affects ordinary stable variants.
         buildConfigField("boolean", "TASK_FLOW_ENABLED", "false")
         buildConfigField("boolean", "LOCAL_BRAIN_SHADOW_ENABLED", "false")
+        // Standalone cognitive diagnostic APK only. Lab/stable stay false.
+        buildConfigField("boolean", "COGNITIVE_DIAGNOSTICS_STANDALONE", "false")
 
         buildConfigField(
             "String",
@@ -100,6 +102,22 @@ android {
             )
         }
 
+        // Side-by-side cognitive diagnostic APK. Separate applicationId so it
+        // installs next to io.jarvis.mobile.lab without updating or wiping Lab.
+        // Does not alter the lab/debug/release buildType blocks above.
+        create("diagnosticsLab") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".diagnostics.lab"
+            versionNameSuffix = "-diagnostics-lab"
+            matchingFallbacks += listOf("debug")
+            ndk { abiFilters += "arm64-v8a" }
+            buildConfigField("boolean", "TASK_FLOW_ENABLED", "false")
+            buildConfigField("boolean", "LOCAL_BRAIN_SHADOW_ENABLED", "false")
+            buildConfigField("boolean", "COGNITIVE_DIAGNOSTICS_STANDALONE", "true")
+            buildConfigField("String", "OWNER_DEVICE_SHA256", "\"\"")
+            buildConfigField("String", "OWNER_ACCOUNT_SHA256", "\"\"")
+        }
+
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -117,8 +135,46 @@ val prepareHearingModels by tasks.registering(Exec::class) {
     commandLine("python3", "scripts/prepare_hearing_models.py")
 }
 android.sourceSets.getByName("lab").assets.srcDir(rootProject.file(".local/hearing/assets"))
+
+// Reuse Lab cognitive Kotlin sources without pulling hearing/CELL/LocalBrain
+// (those need Lab-only native/assets deps). Manifest/res stay diagnostics-only.
+android.sourceSets.getByName("diagnosticsLab").apply {
+    java.srcDir("src/lab/java")
+    java.exclude("**/hearing/**")
+    java.exclude("**/localbrain/**")
+    java.exclude("**/cell/**")
+}
+
+val diagnosticsLabApplicationId = "io.jarvis.mobile.diagnostics.lab"
+
 dependencies {
     add("labImplementation", project(":cell-contract"))
     add("labImplementation", files(rootProject.file(".local/hearing/sherpa.aar")).builtBy(prepareHearingModels))
 }
 tasks.matching { it.name == "preLabBuild" }.configureEach { dependsOn(prepareHearingModels) }
+
+// Fail closed: diagnostic assemble must never ship as io.jarvis.mobile.lab.
+tasks.register("assertDiagnosticsLabApplicationId") {
+    group = "verification"
+    description = "Require diagnosticsLab APK applicationId == $diagnosticsLabApplicationId"
+    doLast {
+        val apk = layout.projectDirectory.file("build/outputs/apk/diagnosticsLab/app-diagnosticsLab.apk").asFile
+        require(apk.isFile) { "Missing diagnosticsLab APK at ${apk.path}" }
+        val analyzer = fileTree(System.getenv("ANDROID_SDK_ROOT") ?: System.getenv("ANDROID_HOME") ?: "/opt/android-sdk") {
+            include("**/apkanalyzer")
+        }.files.minByOrNull { it.path } ?: error("apkanalyzer not found")
+        val proc = ProcessBuilder(analyzer.absolutePath, "manifest", "application-id", apk.absolutePath)
+            .redirectErrorStream(true)
+            .start()
+        val out = proc.inputStream.bufferedReader().readText().trim()
+        val code = proc.waitFor()
+        require(code == 0) { "apkanalyzer failed ($code): $out" }
+        require(out == diagnosticsLabApplicationId) {
+            "DIAGNOSTICS_APPLICATION_ID_GUARD: expected $diagnosticsLabApplicationId but got $out"
+        }
+        logger.lifecycle("DIAGNOSTICS_APPLICATION_ID_GUARD_PASS id=$out")
+    }
+}
+tasks.matching { it.name == "assembleDiagnosticsLab" }.configureEach {
+    finalizedBy("assertDiagnosticsLabApplicationId")
+}
