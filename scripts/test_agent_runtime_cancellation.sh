@@ -73,6 +73,7 @@ kotlinc \
   "$src/agent/AgentCommandCancellation.kt" \
   "$src/agent/ConfirmationTicketGate.kt" \
   "$src/agent/LocalCommandRouter.kt" \
+  "$src/agent/runtime/CognitiveShadowPort.kt" \
   "$src/agent/runtime/AgentRuntime.kt" \
   "$src/agent/runtime/TaskContext.kt" \
   "$src/agent/runtime/LocalBrainShadowObserver.kt" \

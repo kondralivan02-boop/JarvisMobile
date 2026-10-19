@@ -17,6 +17,7 @@ kotlinc \
 java -jar "$tmp/clarification.jar"
 kotlinc \
   "$repo_root/app/src/main/java/io/jarvis/mobile/agent/Action.kt" \
+  "$repo_root/app/src/main/java/io/jarvis/mobile/agent/runtime/CognitiveShadowPort.kt" \
   "$repo_root/app/src/main/java/io/jarvis/mobile/agent/runtime/AgentRuntime.kt" \
   "$repo_root/app/src/main/java/io/jarvis/mobile/agent/runtime/TaskContext.kt" \
   "$repo_root/app/src/main/java/io/jarvis/mobile/agent/runtime/LocalBrainShadowObserver.kt" \
