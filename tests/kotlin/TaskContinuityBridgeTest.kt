@@ -136,8 +136,23 @@ fun main() {
         ),
         VoiceTaskTrace.Evidence.STATE_CONFIRMED, false
     )))
-    verify(cloud == Bridge.Verdict.Rejected(Bridge.Rejection.FALSE_CONFIRMATION),
-        "a cloud route cannot confirm the device")
+    verify(cloud == Bridge.Verdict.Rejected(Bridge.Rejection.CLOUD_ROUTE),
+        "a confirmed cloud snapshot is not local task evidence")
+    val cloudUnverified = Bridge.inspect(input(result = Bridge.ResultRef(
+        ledger(TaskEvidenceLedger.Status.RETURNED_UNVERIFIED,
+            VoiceTaskTrace.Evidence.RETURNED_UNVERIFIED,
+            route = TaskEvidenceLedger.Route.CLOUD, unverified = 1),
+        VoiceTaskTrace.Evidence.RETURNED_UNVERIFIED, false
+    )))
+    verify(cloudUnverified == Bridge.Verdict.Rejected(Bridge.Rejection.CLOUD_ROUTE),
+        "a cloud unverified response must not enter local continuity")
+    val cloudRunning = Bridge.inspect(input(result = Bridge.ResultRef(
+        ledger(TaskEvidenceLedger.Status.RUNNING, VoiceTaskTrace.Evidence.NONE,
+            route = TaskEvidenceLedger.Route.CLOUD),
+        VoiceTaskTrace.Evidence.NONE, false
+    )))
+    verify(cloudRunning == Bridge.Verdict.Rejected(Bridge.Rejection.CLOUD_ROUTE),
+        "even a running cloud snapshot remains out of local continuity")
     val model = Bridge.inspect(input(
         who = shadow.copy(meaningOrigin = Bridge.MeaningOrigin.MODEL),
         result = Bridge.ResultRef(confirmedShape, VoiceTaskTrace.Evidence.STATE_CONFIRMED, false)

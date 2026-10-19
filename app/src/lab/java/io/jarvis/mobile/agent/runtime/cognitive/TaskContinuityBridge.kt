@@ -69,7 +69,7 @@ object TaskContinuityBridge {
 
     enum class Rejection {
         INACTIVE, CANCELLED, STALE_SESSION, STALE_REQUEST, EPOCH_MISMATCH,
-        ID_ALIAS, CONTRADICTED_RESULT, FALSE_CONFIRMATION
+        ID_ALIAS, CONTRADICTED_RESULT, FALSE_CONFIRMATION, CLOUD_ROUTE
     }
 
     sealed interface Verdict {
@@ -135,6 +135,11 @@ object TaskContinuityBridge {
         val ledger = input.result.ledger
         if (ledger != null && ledger.id != cognitive.ledgerTaskId) {
             return Verdict.Rejected(Rejection.ID_ALIAS)
+        }
+        // A cloud snapshot is never eligible for this local continuity handoff,
+        // including FAILED/RETURNED_UNVERIFIED. Review it in the existing ledger path.
+        if (ledger?.route == TaskEvidenceLedger.Route.CLOUD) {
+            return Verdict.Rejected(Rejection.CLOUD_ROUTE)
         }
         val typed = input.result.typedEvidence
         if (ledger != null && typed != null && ledger.evidence != typed) {

@@ -18,7 +18,7 @@ Compatible to pass through: a shared cancellation epoch, and a `TaskEvidenceLedg
 
 ## Contract
 
-`TaskContinuityBridge.inspect` is a pure function. `LIVE_INTEGRATION_ENABLED` is false and `runtimeEntry()` is `Disabled`. A `Continuity` value can build the existing `IsolatedCognitiveCycle.Identity` and `CognitiveEvidenceReview.TaskRef`. `resultConfirmed`, `taskCompleted`, `deviceEffectVerified`, `androidDispatched`, and `authorityGranted` are false. A confirmation claim, a model or CELL origin attached to `STATE_CONFIRMED`, a cloud route, or typed evidence that disagrees with the ledger is rejected.
+`TaskContinuityBridge.inspect` is a pure function. `LIVE_INTEGRATION_ENABLED` is false and `runtimeEntry()` is `Disabled`. A `Continuity` value can build the existing `IsolatedCognitiveCycle.Identity` and `CognitiveEvidenceReview.TaskRef`. `resultConfirmed`, `taskCompleted`, `deviceEffectVerified`, `androidDispatched`, and `authorityGranted` are false. A confirmation claim, a model or CELL origin attached to `STATE_CONFIRMED`, or typed evidence that disagrees with the ledger is rejected. Cloud ledger snapshots are rejected for **every** status (`CLOUD_ROUTE`), including `RUNNING` and `RETURNED_UNVERIFIED`. The existing runtime ledger remains responsible for any cloud diagnostic status; this read-only bridge must not treat it as local continuity.
 
 ## Reproduce
 
