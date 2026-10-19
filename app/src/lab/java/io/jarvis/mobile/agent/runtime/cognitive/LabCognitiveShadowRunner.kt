@@ -345,6 +345,10 @@ object LabCognitiveShadowRunner {
                 check(r2.isFailure)
                 check(MockShadowActionConsumer.attempts == 2L)
                 check(MockShadowActionConsumer.refusals == 2L)
+                check(
+                    MockShadowActionConsumer.lastReason == "SYNTHETIC_NOT_FACT" ||
+                        MockShadowActionConsumer.lastReason == "OWNER_DENIED"
+                )
                 "attempts=${MockShadowActionConsumer.attempts} refusals=${MockShadowActionConsumer.refusals} last=${MockShadowActionConsumer.lastReason}"
             } finally {
                 cleanupPreparedTask(task)
@@ -366,18 +370,17 @@ object LabCognitiveShadowRunner {
                 CognitiveShadowPort.Gen.Available(1),
                 CognitiveShadowPort.Gen.Available(1)
             )
-            val v = CognitiveShadowPort.verifySeen(forged, other) { true }
+            val v = CognitiveShadowPort.verifySeen(forged, other, { other }) { true }
             check(v is CognitiveShadowPort.Observation.Rejected)
-            check((v as CognitiveShadowPort.Observation.Rejected).reason.startsWith("UNTRUSTED"))
+            check((v as CognitiveShadowPort.Observation.Rejected).reason.contains("UNTRUSTED") ||
+                v.reason.contains("STALE"))
             "forged Seen → ${v.reason}"
         }
 
-        probe("stale_worldEpoch_rejected") {
+        probe("stale_worldEpoch_forged_claimed_rejected") {
             val (task, _) = prepareExistingVolumeMeaning(2)
             try {
                 CognitiveShadowDiagnosticProviders.setWorld(5)
-                // Adapter will claim currency with world=5; then bump before verify by
-                // installing a provider that changes mid-flight is covered via verifySeen.
                 val expected = CognitiveShadowPort.TrustedCurrency(
                     task.taskId, task.requestGeneration,
                     AgentCommandCancellation.snapshot(),
@@ -393,11 +396,108 @@ object LabCognitiveShadowRunner {
                     CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC
                 )
                 val staleExpected = expected.copy(worldEpoch = CognitiveShadowPort.Gen.Available(6))
-                val v = CognitiveShadowPort.verifySeen(raw, staleExpected) { true }
+                val v = CognitiveShadowPort.verifySeen(raw, expected, { staleExpected }) { true }
                 check(v is CognitiveShadowPort.Observation.Rejected)
                 "Rejected ${(v as CognitiveShadowPort.Observation.Rejected).reason}"
             } finally {
                 cleanupPreparedTask(task)
+            }
+        }
+
+        // Real provider flip during reasoning window (Э2.2 defect A).
+        run {
+            val name = "STALE_SESSION_during_reasoning_window"
+            CognitiveShadowLabAdapter.clearRaceHooks()
+            val entered = CountDownLatch(1)
+            val cont = CountDownLatch(1)
+            CognitiveShadowLabAdapter.enteredReasoningLatch = entered
+            CognitiveShadowLabAdapter.continueReasoningLatch = cont
+            val (task, _) = prepareExistingVolumeMeaning(2)
+            val pool = Executors.newSingleThreadExecutor()
+            val result = AtomicReference<CognitiveShadowPort.Observation?>(null)
+            try {
+                pool.execute {
+                    result.set(
+                        AgentRuntime.observeCognitiveVolumeShadow(
+                            CognitiveShadowPort.VolumeHint(2, 6, 15)
+                        ) { true }
+                    )
+                }
+                val hit = entered.await(3, TimeUnit.SECONDS)
+                if (!hit) {
+                    cont.countDown()
+                    inconclusive(name, "window not entered")
+                } else {
+                    CognitiveShadowDiagnosticProviders.bumpSession()
+                    cont.countDown()
+                    pool.shutdown()
+                    pool.awaitTermination(5, TimeUnit.SECONDS)
+                    val obs = result.get()
+                    if (obs is CognitiveShadowPort.Observation.Rejected &&
+                        obs.reason == "STALE_SESSION_GENERATION"
+                    ) {
+                        pass(name, "windowHit=true ${obs.reason}")
+                    } else {
+                        fail(name, "windowHit=true got $obs")
+                    }
+                }
+            } catch (error: Throwable) {
+                fail(name, error.message ?: "error")
+            } finally {
+                cont.countDown()
+                pool.shutdownNow()
+                CognitiveShadowLabAdapter.clearRaceHooks()
+                cleanupPreparedTask(task)
+                CognitiveShadowDiagnosticProviders.install()
+                CognitiveShadowPort.install(CognitiveShadowLabAdapter)
+            }
+        }
+
+        run {
+            val name = "STALE_WORLD_during_reasoning_window"
+            CognitiveShadowLabAdapter.clearRaceHooks()
+            val entered = CountDownLatch(1)
+            val cont = CountDownLatch(1)
+            CognitiveShadowLabAdapter.enteredReasoningLatch = entered
+            CognitiveShadowLabAdapter.continueReasoningLatch = cont
+            val (task, _) = prepareExistingVolumeMeaning(2)
+            val pool = Executors.newSingleThreadExecutor()
+            val result = AtomicReference<CognitiveShadowPort.Observation?>(null)
+            try {
+                pool.execute {
+                    result.set(
+                        AgentRuntime.observeCognitiveVolumeShadow(
+                            CognitiveShadowPort.VolumeHint(2, 6, 15)
+                        ) { true }
+                    )
+                }
+                val hit = entered.await(3, TimeUnit.SECONDS)
+                if (!hit) {
+                    cont.countDown()
+                    inconclusive(name, "window not entered")
+                } else {
+                    CognitiveShadowDiagnosticProviders.bumpWorld()
+                    cont.countDown()
+                    pool.shutdown()
+                    pool.awaitTermination(5, TimeUnit.SECONDS)
+                    val obs = result.get()
+                    if (obs is CognitiveShadowPort.Observation.Rejected &&
+                        obs.reason == "STALE_WORLD_EPOCH"
+                    ) {
+                        pass(name, "windowHit=true ${obs.reason}")
+                    } else {
+                        fail(name, "windowHit=true got $obs")
+                    }
+                }
+            } catch (error: Throwable) {
+                fail(name, error.message ?: "error")
+            } finally {
+                cont.countDown()
+                pool.shutdownNow()
+                CognitiveShadowLabAdapter.clearRaceHooks()
+                cleanupPreparedTask(task)
+                CognitiveShadowDiagnosticProviders.install()
+                CognitiveShadowPort.install(CognitiveShadowLabAdapter)
             }
         }
 

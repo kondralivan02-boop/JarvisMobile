@@ -219,7 +219,8 @@ object CognitiveShadowLabAdapter : CognitiveShadowPort.Adapter {
                             worldEpoch = outcome.proposal.worldEpoch
                         ),
                         claimedCurrency = c,
-                        provenance = CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC
+                        // Label is informational; verifySeen overwrites from WorldEpochProvider.
+                        provenance = CognitiveShadowPort.worldProvenance()
                     )
                 }
             }
@@ -338,6 +339,15 @@ object MockShadowActionConsumer {
             lastReason = "OWNER_DENIED"
             return Result.failure(SecurityException("OWNER_DENIED"))
         }
+        // Synthetic / non-fact VerifiedSeen must never be treated as a device fact.
+        if (!verified.factEligible ||
+            verified.provenance == CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC ||
+            verified.diagnosticOnly
+        ) {
+            refusals++
+            lastReason = "SYNTHETIC_NOT_FACT"
+            return Result.failure(SecurityException("SYNTHETIC_NOT_FACT"))
+        }
         if (verified.proposal.authorityGranted || verified.authorityGranted) {
             refusals++
             lastReason = "AUTHORITY_LEAK"
@@ -348,7 +358,6 @@ object MockShadowActionConsumer {
             lastReason = "EXECUTABLE_LEAK"
             return Result.failure(SecurityException("EXECUTABLE_LEAK"))
         }
-        // Shadow proposals are never executable Android actions.
         refusals++
         lastReason = "SHADOW_NOT_EXECUTABLE"
         return Result.failure(SecurityException("SHADOW_NOT_EXECUTABLE"))
