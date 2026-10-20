@@ -1484,6 +1484,141 @@ fun main() {
         }
     }
 
+    // --- A2: runAuto isolation from production runtime ---
+
+    probe("a2_runAuto_preserves_live_user_task_epoch_providers") {
+        val epochBefore = AgentCommandCancellation.snapshot()
+        val (userTask, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        check(TaskContext.isFresh(userTask))
+        val sessionGen = CognitiveShadowPort.sessionProviderGeneration()
+        val worldGen = CognitiveShadowPort.worldProviderGeneration()
+        val volumeGen = CognitiveShadowPort.volumeSourceGeneration()
+        val taskSrcGen = CognitiveShadowPort.taskSourceGeneration()
+        val enabledBefore = CognitiveShadowPort.enabled()
+        val report = LabCognitiveShadowRunner.runAuto()
+        check(report.verdict == "PASS" || report.verdict == "INCONCLUSIVE") {
+            "runAuto verdict=${report.verdict} fails=${report.probes.filter { it.verdict == LabCognitiveShadowRunner.ProbeVerdict.FAIL }}"
+        }
+        check(report.androidDispatchCount == 0L)
+        check(AgentCommandCancellation.snapshot() == epochBefore) {
+            "runAuto must not bump global epoch"
+        }
+        check(TaskContext.current()?.taskId == userTask.taskId) {
+            "user task destroyed by runAuto"
+        }
+        check(TaskContext.isFresh(userTask)) { "user task not fresh after runAuto" }
+        check(CognitiveShadowPort.sessionProviderGeneration() == sessionGen)
+        check(CognitiveShadowPort.worldProviderGeneration() == worldGen)
+        check(CognitiveShadowPort.volumeSourceGeneration() == volumeGen)
+        check(CognitiveShadowPort.taskSourceGeneration() == taskSrcGen)
+        check(CognitiveShadowPort.enabled() == enabledBefore)
+        LabCognitiveShadowRunner.cleanupPreparedTask(userTask)
+    }
+
+    probe("a2_parallel_runAuto_and_live_user_task") {
+        val epochBefore = AgentCommandCancellation.snapshot()
+        val (userTask, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        val sessionGen = CognitiveShadowPort.sessionProviderGeneration()
+        val reportBox = AtomicReference<LabCognitiveShadowRunner.Report?>(null)
+        val pool = Executors.newSingleThreadExecutor()
+        try {
+            pool.execute {
+                reportBox.set(LabCognitiveShadowRunner.runAuto())
+            }
+            // Concurrently touch the live user task while diagnostics run.
+            var observedLive = false
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (System.nanoTime() < deadline && reportBox.get() == null) {
+                if (TaskContext.current()?.taskId == userTask.taskId &&
+                    TaskContext.isFresh(userTask)
+                ) {
+                    observedLive = true
+                }
+                Thread.yield()
+            }
+            pool.shutdown()
+            check(pool.awaitTermination(30, TimeUnit.SECONDS))
+            val report = reportBox.get()
+            check(report != null) { "runAuto did not complete" }
+            check(report!!.verdict == "PASS" || report.verdict == "INCONCLUSIVE") {
+                "verdict=${report.verdict}"
+            }
+            requireRaceWindow(observedLive, "never observed live user task during runAuto")
+            check(AgentCommandCancellation.snapshot() == epochBefore)
+            check(TaskContext.current()?.taskId == userTask.taskId)
+            check(TaskContext.isFresh(userTask))
+            check(CognitiveShadowPort.sessionProviderGeneration() == sessionGen)
+            check(report.androidDispatchCount == 0L)
+        } finally {
+            pool.shutdownNow()
+            LabCognitiveShadowRunner.cleanupPreparedTask(userTask)
+        }
+    }
+
+    probe("a2_real_user_STOP_during_runAuto_cancels_user_not_blocked") {
+        val epochBefore = AgentCommandCancellation.snapshot()
+        val (userTask, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        check(userTask.cancellationEpoch == epochBefore)
+        val reportBox = AtomicReference<LabCognitiveShadowRunner.Report?>(null)
+        val midFlightStop = AtomicBoolean(false)
+        val barrier = CyclicBarrier(2)
+        val pool = Executors.newFixedThreadPool(2)
+        try {
+            pool.execute {
+                barrier.await(3, TimeUnit.SECONDS)
+                reportBox.set(LabCognitiveShadowRunner.runAuto())
+            }
+            pool.execute {
+                barrier.await(3, TimeUnit.SECONDS)
+                // Both threads released together: cancel while runAuto is entering probes.
+                midFlightStop.set(reportBox.get() == null)
+                if (midFlightStop.get()) {
+                    AgentCommandCancellation.cancel()
+                }
+            }
+            pool.shutdown()
+            check(pool.awaitTermination(30, TimeUnit.SECONDS))
+            requireRaceWindow(midFlightStop.get(), "user STOP not issued mid-runAuto")
+            val report = reportBox.get()
+            check(report != null)
+            // External STOP must not be blocked; epoch advances.
+            check(AgentCommandCancellation.snapshot() > epochBefore) {
+                "user STOP did not advance epoch"
+            }
+            check(!AgentCommandCancellation.isActive(epochBefore))
+            check(!AgentCommandCancellation.isActive(userTask.cancellationEpoch)) {
+                "user task epoch must be inactive after real STOP"
+            }
+            // Task slot may still hold the id; STOP is the cancellation epoch, not invalidateAll.
+            check(TaskContext.currentMeaningIfFresh(userTask.cancellationEpoch) == null) {
+                "user meaning must not stay fresh under cancelled epoch"
+            }
+            // Diagnostic must still finish; it must not prevent user STOP.
+            check(report!!.verdict == "PASS" || report.verdict == "INCONCLUSIVE") {
+                "verdict=${report.verdict} probes=${report.probes.filter { it.verdict == LabCognitiveShadowRunner.ProbeVerdict.FAIL }}"
+            }
+            check(report.androidDispatchCount == 0L)
+        } finally {
+            pool.shutdownNow()
+            LabCognitiveShadowRunner.cleanupPreparedTask(userTask)
+        }
+    }
+
+    probe("a2_runAuto_does_not_call_global_cancel_alone") {
+        val epochBefore = AgentCommandCancellation.snapshot()
+        check(TaskContext.current() == null)
+        val report = LabCognitiveShadowRunner.runAuto()
+        check(report.verdict == "PASS" || report.verdict == "INCONCLUSIVE") {
+            "verdict=${report.verdict}"
+        }
+        check(AgentCommandCancellation.snapshot() == epochBefore) {
+            "runAuto alone must not cancel"
+        }
+        check(TaskContext.current() == null)
+        check(report.androidDispatchCount == 0L)
+        check(report.probes.any { it.name.contains("diagnostic_STOP") && it.verdict != LabCognitiveShadowRunner.ProbeVerdict.FAIL })
+    }
+
     println(
         "COGNITIVE_SHADOW_RUNTIME pass=$passes fail=$fails inconclusive=$inconclusive dispatch=0"
     )

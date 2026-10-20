@@ -1,0 +1,217 @@
+app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/CognitiveShadowLabAdapter.kt:264:15: warning: check for instance is always 'true'.
+        check(raw is GoalReasoningCore.Proposal)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/CognitiveShadowLabAdapter.kt:359:13: warning: condition is always 'false'.
+        if (verified.proposal.executableCommand != null) {
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/LabCognitiveShadowRunner.kt:275:32: warning: no cast needed.
+                val seen = obs as CognitiveShadowPort.Observation.VerifiedSeen
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/LabCognitiveShadowRunner.kt:289:28: warning: no cast needed.
+                check((obs as CognitiveShadowPort.Observation.Rejected).reason == "NON_USER_ORIGIN")
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/LabCognitiveShadowRunner.kt:301:34: warning: no cast needed.
+                "Rejected ${(obs as CognitiveShadowPort.Observation.Rejected).reason}; global epoch untouched"
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/LabCognitiveShadowRunner.kt:402:26: warning: no cast needed.
+                    (obs as CognitiveShadowPort.Observation.Rejected).reason ==
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/LabCognitiveShadowRunner.kt:416:24: warning: no cast needed.
+                    (v as TaskContinuityBridge.Verdict.Rejected).reason ==
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/LabCognitiveShadowRunner.kt:472:37: warning: no cast needed.
+                "forged Seen → ${(v as CognitiveShadowPort.Observation.Rejected).reason}"
+                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/LabCognitiveShadowRunner.kt:609:26: warning: no cast needed.
+                    (obs as CognitiveShadowPort.Observation.Rejected).reason ==
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/LabCognitiveShadowRunner.kt:666:64: warning: unnecessary non-null assertion (!!) on a non-null receiver of type 'CognitiveShadowPort.TrustedCurrency'.
+                                CognitiveShadowPort.Request(pre!!, diag.volume, originUserTurn = true)
+                                                               ^^
+app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/LabCognitiveShadowRunner.kt:770:29: warning: no cast needed.
+                val v = obs as CognitiveShadowPort.Observation.VerifiedSeen
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+app/src/main/java/io/jarvis/mobile/agent/ConfirmationTicketGate.kt:22:23: warning: non-public primary constructor is exposed via the generated 'copy()' method of the 'data' class.
+
+The generated 'copy()' will change its visibility in future releases.
+
+To suppress the warning do one of the following:
+- Annotate the data class with the '@ConsistentCopyVisibility' annotation.
+- Use the '-Xconsistent-data-class-copy-visibility' compiler flag.
+- Annotate the data class with the '@ExposedCopyVisibility' annotation 
+  (Discouraged, but can be used to keep binary compatibility).
+
+To learn more, see the documentation of the '@ConsistentCopyVisibility' and '@ExposedCopyVisibility' annotations.
+
+This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KT-11914.
+    data class Ticket internal constructor(
+                      ^^^^^^^^
+app/src/main/java/io/jarvis/mobile/agent/runtime/CognitiveShadowPort.kt:599:17: warning: condition is always 'false'.
+                observation.proposal.executableCommand != null
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:92:25: warning: no cast needed.
+            val v = obs as CognitiveShadowPort.Observation.VerifiedSeen
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:113:24: warning: no cast needed.
+            check((obs as CognitiveShadowPort.Observation.Rejected).reason == "NON_USER_ORIGIN")
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:224:24: warning: no cast needed.
+            check((obs as CognitiveShadowPort.Observation.Rejected).reason.contains("UNTRUSTED") ||
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:264:31: warning: no cast needed.
+            val reason = (obs as CognitiveShadowPort.Observation.Rejected).reason
+                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:317:18: warning: no cast needed.
+        check((v as TaskContinuityBridge.Verdict.Rejected).reason == TaskContinuityBridge.Rejection.ID_ALIAS)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:323:19: warning: no cast needed.
+        check((v2 as TaskContinuityBridge.Verdict.Rejected).reason == TaskContinuityBridge.Rejection.ID_ALIAS)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:389:24: warning: no cast needed.
+            check((obs as CognitiveShadowPort.Observation.Rejected).reason == "UNAVAILABLE_SESSION_GENERATION")
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:400:22: warning: no cast needed.
+                (obs as CognitiveShadowPort.Observation.VerifiedSeen).provenance ==
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:501:24: warning: no cast needed.
+            check((obs as CognitiveShadowPort.Observation.Rejected).reason == "STALE_SESSION_GENERATION") {
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:532:24: warning: no cast needed.
+            check((obs as CognitiveShadowPort.Observation.Rejected).reason == "STALE_WORLD_EPOCH") {
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:571:22: warning: no cast needed.
+                (obs as CognitiveShadowPort.Observation.Rejected).reason == "UNAVAILABLE_SESSION_GENERATION"
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:601:25: warning: no cast needed.
+            val v = obs as CognitiveShadowPort.Observation.VerifiedSeen
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:625:30: warning: no cast needed.
+            val verified = v as CognitiveShadowPort.Observation.VerifiedSeen
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:685:24: warning: no cast needed.
+            check((obs as CognitiveShadowPort.Observation.Rejected).reason == "PROVIDER_REPLACED") {
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:718:25: warning: no cast needed.
+            val v = obs as CognitiveShadowPort.Observation.VerifiedSeen
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:741:24: warning: no cast needed.
+            check((obs as CognitiveShadowPort.Observation.VerifiedSeen).currency.taskId == task.taskId)
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:767:24: warning: no cast needed.
+            check((obs as CognitiveShadowPort.Observation.VerifiedSeen).currency.taskId == task.taskId)
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:795:56: warning: unnecessary non-null assertion (!!) on a non-null receiver of type 'CognitiveShadowPort.TrustedCurrency'.
+                        CognitiveShadowPort.Request(pre!!, volume, originUserTurn = true)
+                                                       ^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:832:24: warning: no cast needed.
+            check((obs as CognitiveShadowPort.Observation.Rejected).reason == "TASK_SOURCE_REPLACED") {
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:877:22: warning: no cast needed.
+            check((b as CognitiveShadowPort.Observation.VerifiedSeen).androidDispatchCount == 0L)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:935:25: warning: no cast needed.
+            val v = obs as CognitiveShadowPort.Observation.VerifiedSeen
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:978:24: warning: no cast needed.
+            check((obs as CognitiveShadowPort.Observation.Rejected).reason == "STALE_VOLUME") {
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:1015:22: warning: no cast needed.
+                (obs as CognitiveShadowPort.Observation.Rejected).reason == "VOLUME_SOURCE_REPLACED"
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:1051:24: warning: no cast needed.
+            check((obs as CognitiveShadowPort.Observation.Rejected).reason == "STALE_VOLUME") {
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:1085:22: warning: no cast needed.
+                (obs as CognitiveShadowPort.Observation.Rejected).reason == "VOLUME_SOURCE_REPLACED"
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:1241:25: warning: unnecessary non-null assertion (!!) on a non-null receiver of type 'CognitiveShadowPort.TrustedCurrency'.
+                currency!!.volumeSourceKind == CognitiveShadowPort.VolumeSourceKind.DIAGNOSTIC
+                        ^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:1246:25: warning: no cast needed.
+            val v = obs as CognitiveShadowPort.Observation.VerifiedSeen
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:1336:27: warning: no cast needed.
+                (withHint as CognitiveShadowPort.Observation.Rejected).reason ==
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:1382:25: warning: no cast needed.
+            val v = obs as CognitiveShadowPort.Observation.VerifiedSeen
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:1404:25: warning: no cast needed.
+            val v = obs as CognitiveShadowPort.Observation.VerifiedSeen
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:1443:24: warning: no cast needed.
+            check((obs as CognitiveShadowPort.Observation.Rejected).reason == "PROVIDER_REPLACED") {
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:1478:22: warning: no cast needed.
+                (obs as CognitiveShadowPort.Observation.Rejected).reason == "SESSION_PROVIDER_REPLACED"
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:1543:25: warning: unnecessary non-null assertion (!!) on a non-null receiver of type 'LabCognitiveShadowRunner.Report'.
+            check(report!!.verdict == "PASS" || report.verdict == "INCONCLUSIVE") {
+                        ^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:1597:25: warning: unnecessary non-null assertion (!!) on a non-null receiver of type 'LabCognitiveShadowRunner.Report'.
+            check(report!!.verdict == "PASS" || report.verdict == "INCONCLUSIVE") {
+                        ^^
+SHADOW_PASS OFF_by_default_no_adapter_work
+SHADOW_PASS OFF_matchLocal_route_equivalent_no_extra_task
+SHADOW_PASS ON_existing_task_VerifiedSeen_dispatch0
+SHADOW_PASS observe_does_not_begin_or_cancel_owner
+SHADOW_PASS NON_USER_ORIGIN_rejected
+SHADOW_PASS STOP_before_reasoning
+SHADOW_PASS STOP_during_reasoning_window_real_threads
+SHADOW_PASS cancel_during_transfer_window_real_threads
+SHADOW_PASS stale_meaningRevision_untrusted
+SHADOW_PASS stale_requestGeneration_untrusted
+SHADOW_PASS stale_worldEpoch_untrusted
+SHADOW_PASS retry_after_reject_can_succeed
+NOTE: event replay after LRU eviction is IsolatedCognitiveCycle boundary; CognitiveShadowPort uses TaskContext currency, not event LRU.
+SHADOW_PASS lru_replay_boundary_documented_inconclusive_note
+SHADOW_PASS process_recreation_sim_old_taskId_dead
+SHADOW_PASS legacy_fixed_ids_ID_ALIAS_reproduced
+SHADOW_PASS derived_ids_avoid_alias
+SHADOW_PASS mock_ActionEngine_refuse_without_authority_real_attempt
+SHADOW_PASS untrusted_seen_without_currency_match
+SHADOW_PASS unavailable_session_generation_rejected
+SHADOW_PASS synthetic_not_device_adapter_label
+SHADOW_PASS rebind_mid_reasoning_multithread
+SHADOW_PASS diagnostic_auto_runner_no_fail
+SHADOW_PASS OFF_vs_ON_resource_compare
+SHADOW_PASS provider_session_flip_during_reasoning_rejected
+SHADOW_PASS provider_world_flip_during_reasoning_rejected
+SHADOW_PASS provider_unavailable_during_reasoning_rejected
+SHADOW_PASS provider_stable_during_reasoning_VerifiedSeen
+SHADOW_PASS caller_DEVICE_ADAPTER_label_not_fact_with_synthetic_provider
+SHADOW_PASS bypass_verify_with_forged_VerifiedSeen_seal_rejected
+SHADOW_PASS provider_replaced_same_worldEpoch_rejected
+SHADOW_PASS foreign_register_before_observe_rejected
+SHADOW_PASS production_test_api_replace_forbidden
+SHADOW_PASS reset_cannot_recapture_task_source_binding
+SHADOW_PASS isolated_task_source_replaced_during_reasoning_rejected
+SHADOW_PASS parallel_observe_shouldContinue_isolated
+SHADOW_PASS trusted_public_enable_set_bump_closed
+SHADOW_PASS trusted_install_with_caller_provider_forbidden
+SHADOW_PASS caller_volume_hints_always_synthetic_not_fact
+SHADOW_PASS caller_hint_volume_flip_STALE_VOLUME
+SHADOW_PASS caller_hint_volume_source_replace_VOLUME_SOURCE_REPLACED
+SHADOW_PASS volume_flip_during_reasoning_STALE_VOLUME
+SHADOW_PASS volume_provider_install_during_reasoning_VOLUME_SOURCE_REPLACED
+SHADOW_PASS no_callable_runtime_owned_lambda_registration
+SHADOW_PASS context_bind_reads_fixed_platform_source_and_rejects_missing_audio
+SHADOW_PASS invalid_platform_reads_cannot_claim_android_provenance
+SHADOW_PASS platform_read_outside_gate_rebind_rejects_mixed_snapshot
+SHADOW_PASS public_platform_reader_attach_forbidden
+SHADOW_PASS diagnostic_volume_source_kind_not_android_platform
+SHADOW_PASS production_sample_atomic_blocking_volume_provider
+SHADOW_PASS caller_hint_forbids_device_adapter_claim
+SHADOW_PASS currencyChangeReason_always_checks_volume
+SHADOW_PASS without_android_source_factEligible_always_false
+SHADOW_PASS self_declared_trusted_provider_stays_synthetic
+SHADOW_PASS provider_install_during_reasoning_PROVIDER_REPLACED
+SHADOW_PASS session_install_during_reasoning_SESSION_PROVIDER_REPLACED
+SHADOW_PASS a2_runAuto_preserves_live_user_task_epoch_providers
+SHADOW_PASS a2_parallel_runAuto_and_live_user_task
+SHADOW_PASS a2_real_user_STOP_during_runAuto_cancels_user_not_blocked
+SHADOW_PASS a2_runAuto_does_not_call_global_cancel_alone
+COGNITIVE_SHADOW_RUNTIME pass=59 fail=0 inconclusive=0 dispatch=0
+G2_NEGATIVE_PASS RegisterLambda rejected by compiler
+G2_NEGATIVE_PASS BindLambda rejected by compiler
+G2_NEGATIVE_PASS ConstructReader rejected by compiler

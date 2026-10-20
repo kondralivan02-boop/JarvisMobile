@@ -709,6 +709,7 @@ object CognitiveShadowPort {
         fun clearStatsForTests() = engine.clearStatsForTests()
         fun resetProvidersForTests() = engine.resetProvidersForTests()
         fun stats(): Stats = engine.stats()
+        fun sessionProviderGeneration(): Long = engine.sessionProviderGeneration()
         fun worldProviderGeneration(): Long = engine.worldProviderGeneration()
         fun currencyChangeReason(
             pre: TrustedCurrency,
