@@ -345,7 +345,8 @@ object TaskOwnedReasoningGate {
         binding: TaskOwnershipContract.Binding,
         live: LiveState
     ): Verdict.Rejected? {
-        if (TaskOwnershipContract.liveOwner() !== binding) {
+        // Compare against the binding's own store (A2.2) — not a foreign realm.
+        if (binding.store.liveOwner() !== binding) {
             return Verdict.Rejected(Rejection.NO_OWNER)
         }
         if (!binding.current(

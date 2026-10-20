@@ -1,0 +1,24 @@
+=== A2.2 pre-work verification ===
+Tue Oct 20 03:29:54 AM UTC 2026
+worktree=/home/ubuntu/worktrees/a2-2-ownership
+HEAD=9ebeac0f4527119995c9a95e9ff371ca079bb059
+branch=fix/lab-cognitive-shadow-a2-2-ownership-isolation-20261020
+## fix/lab-cognitive-shadow-a2-2-ownership-isolation-20261020
+9ebeac0f docs(lab): A2.1 handoff + regression and Android compile logs
+5c4fdfe9 fix(lab): A2.1 harden Cognitive Shadow runAuto isolation (R1–R4)
+86bd2dcf docs(lab): A2 handoff + JVM regress and Android compile logs
+/workspace                             60ab273e [experiment/lab-cognitive-stress-20261019]
+/home/ubuntu/worktrees/a2-2-ownership  9ebeac0f [fix/lab-cognitive-shadow-a2-2-ownership-isolation-20261020]
+/home/ubuntu/worktrees/a2-hardening    9ebeac0f [fix/lab-cognitive-shadow-a2-hardening-20261020]
+/home/ubuntu/worktrees/a2-shadow-iso   86bd2dcf [fix/lab-cognitive-shadow-a2-20261020]
+/home/ubuntu/worktrees/e1-hardening    2ae7d23b [experiment/lab-cognitive-e1-hardening-20261019]
+/home/ubuntu/worktrees/e2-1-fix        9ca415d3 [experiment/lab-cognitive-e2-1-runtime-shadow-fix-20261019]
+/home/ubuntu/worktrees/e2-2-currency   2da71ad5 [experiment/lab-cognitive-e2-2-currency-recheck-20261019]
+/home/ubuntu/worktrees/e2-3-port       9469bb20 [experiment/lab-cognitive-e2-3-port-owned-verify-20261019]
+/home/ubuntu/worktrees/e2-4-task       9dd98154 [experiment/lab-cognitive-e2-4-task-source-pin-20261019]
+/home/ubuntu/worktrees/e2-5-binding    71b01edf [experiment/lab-cognitive-e2-5-runtime-binding-20261019]
+/home/ubuntu/worktrees/e2-runtime      ab9829c7 [experiment/lab-cognitive-e2-runtime-shadow-20261019]
+/home/ubuntu/worktrees/e3-1-trust      9b0a2196 [experiment/lab-cognitive-e3-1-trusted-device-state-20261019]
+/home/ubuntu/worktrees/e3-1b-sampler   1a5cdeab [experiment/lab-cognitive-e3-1b-android-sampler-20261019]
+/home/ubuntu/worktrees/memory-v3       e70e804c [experiment/lab-cognitive-memory-v3-20261019]
+HEAD_OK

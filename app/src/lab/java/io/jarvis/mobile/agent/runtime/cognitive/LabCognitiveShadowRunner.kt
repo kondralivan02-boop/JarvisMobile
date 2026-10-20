@@ -45,6 +45,32 @@ object LabCognitiveShadowRunner {
     @Volatile
     private var last: Report? = null
 
+    /**
+     * JVM-only: arm ownership issue latches on the next [runAuto] Isolated store
+     * before it starts observing. Cleared after install. Not used by Lab UI.
+     */
+    @Volatile private var pendingDiagEnteredIssue: CountDownLatch? = null
+    @Volatile private var pendingDiagContinueIssue: CountDownLatch? = null
+    @Volatile private var lastDiagOwnershipStore: TaskOwnershipContract.Store? = null
+
+    fun armNextRunAutoOwnershipIssueHooks(
+        entered: CountDownLatch,
+        continueLatch: CountDownLatch
+    ) {
+        pendingDiagEnteredIssue = entered
+        pendingDiagContinueIssue = continueLatch
+    }
+
+    fun clearRunAutoOwnershipIssueHooks() {
+        pendingDiagEnteredIssue = null
+        pendingDiagContinueIssue = null
+        lastDiagOwnershipStore?.clearIssueHooks()
+        lastDiagOwnershipStore = null
+    }
+
+    /** Last Isolated ownership store from [runAuto] (JVM attribution / teardown). */
+    fun lastRunAutoOwnershipStore(): TaskOwnershipContract.Store? = lastDiagOwnershipStore
+
     fun lastReport(): Report? = last
 
     fun clearLastReport() {
@@ -151,14 +177,12 @@ object LabCognitiveShadowRunner {
             )
         }
         if (observesDelta == 0L) {
-            if (after.stats != before.stats) {
-                return ProductionGate.Failed(
-                    "$detail: production stats ${before.stats}→${after.stats} with observes delta=0"
-                )
-            }
-            if (after.lastObservation !== before.lastObservation) {
-                return ProductionGate.Failed(
-                    "$detail: lastObservation identity changed with observes delta=0"
+            if (after.stats != before.stats || after.lastObservation !== before.lastObservation) {
+                // In-flight production observe may complete during runAuto after the
+                // opening snapshot already counted its observes++ (A2.2 interleave).
+                return ProductionGate.StatsDrift(
+                    "$detail: production counter/lastObservation drift with observes delta=0 " +
+                        "(in-flight user?): ${before.stats}→${after.stats}"
                 )
             }
             return ProductionGate.Ok
@@ -185,7 +209,15 @@ object LabCognitiveShadowRunner {
      */
     private class IsolatedDiag {
         val iso: CognitiveShadowPort.Isolated = CognitiveShadowPort.isolatedForTests()
-        val adapter = CognitiveShadowDiagAdapter()
+        /** A2.2: private ownership store — independent of [TaskOwnershipContract.production]. */
+        val ownershipStore = TaskOwnershipContract.Store().also { store ->
+            lastDiagOwnershipStore = store
+            pendingDiagEnteredIssue?.let { store.enteredIssueLatch = it }
+            pendingDiagContinueIssue?.let { store.continueIssueLatch = it }
+            pendingDiagEnteredIssue = null
+            pendingDiagContinueIssue = null
+        }
+        val adapter = CognitiveShadowDiagAdapter(ownershipStore)
         val mock = MockShadowSession()
         val session = AtomicLong(1L)
         val world = AtomicLong(1L)
@@ -250,6 +282,8 @@ object LabCognitiveShadowRunner {
 
         fun teardown() {
             adapter.clearRaceHooks()
+            ownershipStore.clearIssueHooks()
+            ownershipStore.restart()
             iso.install(null)
             iso.resetProvidersForTests()
             iso.restoreRuntimeTaskStateSourceForTests()

@@ -17,9 +17,14 @@ import java.util.concurrent.atomic.AtomicLong
  * [CognitiveShadowDiagAdapter] on Isolated and must never mutate the singleton
  * [CognitiveShadowLabAdapter] hooks used by a production install.
  *
+ * A2.2: [ownershipStore] isolates TaskOwnershipContract state. Diagnostic adapters
+ * receive a private store; the production LabAdapter uses [TaskOwnershipContract.production].
+ *
  * Cognitive/ledger ids are derived from the live shadow taskId (no fixed 7000/901).
  */
-class CognitiveShadowDiagAdapter : CognitiveShadowPort.Adapter {
+class CognitiveShadowDiagAdapter(
+    val ownershipStore: TaskOwnershipContract.Store = TaskOwnershipContract.production
+) : CognitiveShadowPort.Adapter {
     /** Test/diagnostic sync points inside reasoning / before reveal. */
     @Volatile var enteredReasoningLatch: CountDownLatch? = null
     @Volatile var continueReasoningLatch: CountDownLatch? = null
@@ -32,9 +37,20 @@ class CognitiveShadowDiagAdapter : CognitiveShadowPort.Adapter {
         continueReasoningLatch = null
         enteredTransferLatch = null
         continueTransferLatch = null
+        ownershipStore.clearIssueHooks()
     }
 
     override fun observe(
+        request: CognitiveShadowPort.Request,
+        stillActive: () -> Boolean
+    ): CognitiveShadowPort.Observation {
+        // Bind ownership realm for this thread for the whole observe (A2.2).
+        return TaskOwnershipContract.withStore(ownershipStore) {
+            observeUnderOwnership(request, stillActive)
+        }
+    }
+
+    private fun observeUnderOwnership(
         request: CognitiveShadowPort.Request,
         stillActive: () -> Boolean
     ): CognitiveShadowPort.Observation {
@@ -230,7 +246,8 @@ object CognitiveShadowLabAdapter : CognitiveShadowPort.Adapter {
     const val LEGACY_DEMO_COGNITIVE_TASK_ID = 7000L
     const val LEGACY_DEMO_LEDGER_TASK_ID = 901L
 
-    private val shared = CognitiveShadowDiagAdapter()
+    /** Production realm — shares [TaskOwnershipContract.production] with JVM harnesses. */
+    private val shared = CognitiveShadowDiagAdapter(TaskOwnershipContract.production)
 
     var enteredReasoningLatch: CountDownLatch?
         get() = shared.enteredReasoningLatch
