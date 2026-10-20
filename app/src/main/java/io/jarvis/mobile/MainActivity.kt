@@ -120,7 +120,6 @@ class MainActivity : Activity() {
     private lateinit var auth: OpenAiAuthManager
     private lateinit var orchestrator: AgentOrchestrator
     private lateinit var voice: VoiceController
-    private var suppressHandsFreeAfterSpeechDiagnostic = false
     private lateinit var ownerGate: OwnerGate
     private lateinit var modelPreference: ModelPreference
     private lateinit var conversationStore: ConversationStore
@@ -1987,6 +1986,9 @@ class MainActivity : Activity() {
     }
 
     companion object {
+        // Process-local only: recreating MainActivity must not resurrect hands-free
+        // capture after a diagnostic handoff. A new explicit voice start clears it.
+        private var suppressHandsFreeAfterSpeechDiagnostic = false
         private const val MAX_VISIBLE_MESSAGES = 80
         private const val REQUEST_SCREEN_VISION = 42
         private const val REQUEST_ATTACHMENT = 43

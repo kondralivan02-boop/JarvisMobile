@@ -23,6 +23,7 @@ checks = {
     "permissions and app/platform mute checked": "checkSelfPermission(Manifest.permission.RECORD_AUDIO)" in activity and "isMicrophoneMute" in activity and "LabMicrophonePrivacyGate.MUTED_KEY" in activity,
     "foreground check is bounded and removed on teardown": "main.removeCallbacks(environmentWatch)" in activity and "value.enabled && resumed && !destroyed" in activity and "main.removeCallbacksAndMessages(null)" in activity,
     "legacy idle handoff and auto-start suppression": "voice.retireForLabSpeechDiagnostic()" in main and "if (suppressHandsFreeAfterSpeechDiagnostic) return" in main and "process.experimentHeld()" in main,
+    "Activity recreation cannot reset hands-free suppression": "private var suppressHandsFreeAfterSpeechDiagnostic = false" in main[main.index("companion object {"):] and main.count("private var suppressHandsFreeAfterSpeechDiagnostic") == 1,
     "both legacy owners register": "LabAudioOwnership.process.enterLegacy()" in controller and "LabAudioOwnership.process.enterLegacy()" in service,
     "service rejected before initialization and before foreground admission": "if (labAudio == null) { labAudioRejected = true; stopSelf(); return }" in service and "if (labAudioRejected) { stopSelfResult(startId); return START_NOT_STICKY }" in service,
     "legacy native release witness": "whenCurrentTurnWorkerReleased { labAudio?.nativeReleased() }" in service,

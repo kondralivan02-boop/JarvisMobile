@@ -29,6 +29,11 @@ forcibly cancels an active legacy owner to obtain a lease. Return to the old UI
 does not automatically restart capture; normal explicit legacy use can reacquire
 ownership after experimental CLOSED.
 
+Hands-free auto-start suppression lives only in the process, not a MainActivity
+instance: recreating that Activity cannot undo the diagnostic handoff. A later
+explicit legacy voice start clears it. Process restart preserves the original
+legacy opt-in policy but never enables the experimental session.
+
 Registry limits: 64 clients, 16 utterance IDs/client. Overflow or ambiguous
 overlapping system recognizer requests disables experimental admission for the
 process, without disabling legacy operation. Missing platform terminal callbacks
