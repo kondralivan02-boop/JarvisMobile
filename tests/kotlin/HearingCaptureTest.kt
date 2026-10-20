@@ -35,15 +35,21 @@ fun main(){
  capture.cancel() // same close-before-TTS barrier used by service
  check(captureEnded.await(2,TimeUnit.SECONDS));checks++
  capture.close();competing.close()
- val blocked=CountDownLatch(1);val released=CountDownLatch(1);var staleCallback=false
+ val blocked=CountDownLatch(1);val released=CountDownLatch(1);val closeReturned=CountDownLatch(1);var staleCallback=false
  val dying=PcmCapture {object:PcmSource {
   override fun start(){}
   override fun read(b:ShortArray):Int{blocked.await();return -1}
   override fun stop(){blocked.countDown()}
-  override fun close(){released.countDown()}
+  // This case tests callbacks after close returns, not concurrent completion.
+  override fun close(){check(closeReturned.await(2,TimeUnit.SECONDS));released.countDown()}
  }}
- dying.start{staleCallback=true};dying.close()
+ dying.start{staleCallback=true};dying.close();closeReturned.countDown()
  check(released.await(2,TimeUnit.SECONDS));checks++
+ // Source.close() is earlier than PcmCapture's global lease release in finally.
+ // Wait for the real lease state before admitting the next independent capture.
+ val releaseDeadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(2)
+ while(PcmCapture.anyBusy() && System.nanoTime()<releaseDeadline) Thread.sleep(1)
+ check(!PcmCapture.anyBusy() && !dying.isBusy());checks++
  check(!staleCallback);checks++
  val failed=PcmCapture {throw IllegalStateException("missing source")};val done=CountDownLatch(1)
  failed.start {check(it.error);done.countDown()};check(done.await(2,TimeUnit.SECONDS));checks++;failed.close()
