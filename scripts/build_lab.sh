@@ -10,6 +10,7 @@ export JARVIS_BUILD_REF="$(git rev-parse HEAD)"
 
 echo "== Lab static contracts =="
 python3 scripts/validate_lab_variant.py
+python3 scripts/validate_lab_local_authority.py
 python3 scripts/validate_shared_agent_runtime.py
 python3 scripts/validate_confirmation_lifecycle.py
 python3 scripts/validate_lab_integration.py
@@ -35,6 +36,9 @@ python3 scripts/test_voice_cancellation.py
 echo "== Lab host Kotlin/JVM regression suites =="
 if command -v kotlinc >/dev/null 2>&1 && command -v java >/dev/null 2>&1; then
     bash scripts/test_intent_layer_jvm.sh
+    bash scripts/test_lab_local_authority_host.sh
+    bash scripts/test_android_operation_authority_host.sh
+    bash scripts/test_voice_local_only.sh
     python3 scripts/test_lab_privacy_accessibility.py
     python3 scripts/test_lab_outside_action_overlay.py
     bash scripts/test_runtime_presentation.sh
@@ -86,4 +90,4 @@ cp "$APK" "$OUT/JarvisLab.apk"
 sha256sum "$OUT/JarvisLab.apk" | tee "$OUT/JarvisLab.sha256"
 echo "LAB PACKAGE: $PACKAGE_ID"
 echo "LAB APK: $OUT/JarvisLab.apk"
-echo "LAB MODE: enrollment-only unless BOTH JARVIS_LAB_OWNER_* SHA-256 hashes are supplied"
+echo "LAB MODE: LOCAL_APP; no device fingerprint or OpenAI account binding"
