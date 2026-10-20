@@ -115,3 +115,28 @@ TEST or E3 DONE. In the initial authoring environment the probe was smoke-run
 against a manually transcribed copy of HearingEngine with a PCM-lease stub;
 the checked-in script must be run against original repository sources before
 claiming verified compatibility.
+
+## E3.1: native ASR turn release witness (isolated branch)
+
+`HearingEngine.whenCurrentTurnWorkerReleased(callback)` is an additive, opt-in,
+turn-specific completion witness: unlike an early cancelled recognition Result,
+it fires after the active worker has completed backend load, capture release,
+decode and reset (including abandoned native acquisition). Multiple callbacks
+are associated with the accepted turn generation, including reentrant starts.
+Production callers do not register it. No Lab or stable voice service has been
+rewired. The witness does **not** mean the recognizer backend is disposed or that
+an Android utterance/TTS player has released playback: those are separate gates.
+
+The actual `HearingReleaseProbe` now asserts the ordering for early cancellation,
+normal recognition and close-during-load against repository HearingEngine source.
+The next gate is an utterance-specific Android TTS release witness and a Lab-only
+adapter joining both interfaces to SpeechCoordinator. A device build and A52
+STOP/restart test are required before enabling the experiment.
+
+**Model/speed decision:** continue to use the already installed Sherpa ONNX
+1.12.14 and RU Zipformer INT8 as a control. Benchmark streaming T-one RU as a
+challenger with the same PCM, not as a forced upgrade. Keep system Android TTS as
+fallback. Piper Ruslan is preview-only with non-commercial dataset terms; Irina
+has unverified voice-data licensing. Neither can be bundled as an approved
+commercial voice. Latency, memory, battery and voice quality on A52 remain **NOT
+MEASURED**. No new weights, dependencies or Android services are introduced.

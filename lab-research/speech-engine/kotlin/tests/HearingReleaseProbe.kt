@@ -37,6 +37,7 @@ fun main(args: Array<String>) {
         val finishLoad = CountDownLatch(1)
         val nativeReleased = CountDownLatch(1)
         val resultReceived = CountDownLatch(1)
+        val workerReleased = CountDownLatch(1)
         val engine = HearingEngine(
             { error("microphone must never be opened after cancellation") },
             {
@@ -53,6 +54,10 @@ fun main(args: Array<String>) {
             await(entered, "native acquisition entered")
             engine.cancel()
             await(resultReceived, "cancel callback")
+            engine.whenCurrentTurnWorkerReleased { workerReleased.countDown() }
+            check(workerReleased.count == 1L) {
+                "Early cancellation callback must NOT acknowledge worker release"
+            }
             check(nativeReleased.count == 1L) {
                 "Expected loader still blocked when early cancelled result is delivered"
             }
@@ -61,6 +66,7 @@ fun main(args: Array<String>) {
             engine.close()
             finishLoad.countDown()
             await(nativeReleased, "native model finally closed")
+            await(workerReleased, "late worker-release acknowledgement")
         }
     }
 
@@ -68,6 +74,7 @@ fun main(args: Array<String>) {
         val nativeReleased = CountDownLatch(1)
         val sourceReleased = CountDownLatch(1)
         val resultReceived = CountDownLatch(1)
+        val workerReleased = CountDownLatch(1)
         val engine = HearingEngine(
             { object : PcmSource {
                 override fun start() = Unit
@@ -84,9 +91,12 @@ fun main(args: Array<String>) {
             check(engine.start { result ->
                 check(!result.error && !result.cancelled && result.text == "тестовый результат")
                 check(sourceReleased.count == 0L && !PcmCapture.anyBusy())
+                engine.whenCurrentTurnWorkerReleased { workerReleased.countDown() }
+                check(workerReleased.count == 1L) { "Worker release cannot precede completion callback exit" }
                 resultReceived.countDown()
             })
             await(resultReceived, "normal ASR result")
+            await(workerReleased, "normal worker-release acknowledgement")
             check(nativeReleased.count == 1L) {
                 "ASR completion is not a native model close acknowledgement"
             }

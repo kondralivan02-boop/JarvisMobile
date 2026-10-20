@@ -40,6 +40,13 @@ class HearingEngine(private val sourceFactory: () -> PcmSource, private val back
     private var acquiring=false
     private var completion: ((Result)->Unit)?=null
     private var acquisitionTimer: java.util.concurrent.ScheduledFuture<*>?=null
+    private val releaseFence = HearingTurnReleaseFence()
+
+    /** Acknowledges that the currently observed ASR turn has left its native worker.
+     * This does not dispose the cached recognition model or grant any Android authority.
+     * Subscribe before treating an early cancellation Result as actual resource release.
+     */
+    fun whenCurrentTurnWorkerReleased(callback: () -> Unit) = releaseFence.whenCurrentReleased(callback)
     @Synchronized private fun complete(result: Result) {
         val callback=completion
         completion=null;busy=false
@@ -63,6 +70,7 @@ class HearingEngine(private val sourceFactory: () -> PcmSource, private val back
         if(ownsAcquisition && !backendAcquisition.compareAndSet(false,true)) return false
         busy=true;workerActive=true;acquiring=true;completion=callback
         val epoch=generation.incrementAndGet()
+        val releaseTurn = releaseFence.begin()
         acquisitionTimer=stopper.schedule({ abandonAcquisition(epoch) },backendTimeoutMs,TimeUnit.MILLISECONDS)
         worker.execute {
             var samples=0;var failed=false;var loadMs=0L;var decodeMs=0L;var text=""
@@ -146,10 +154,16 @@ class HearingEngine(private val sourceFactory: () -> PcmSource, private val back
                 runCatching { backend?.reset() }
                 val cancelled=generation.get()!=epoch
                 if(cancelled || failed) text=""
-                synchronized(this) {
-                    acquisitionTimer?.cancel(false);acquiring=false;workerActive=false
-                    if(ownsAcquisition) backendAcquisition.set(false)
-                    complete(Result(text,failed,cancelled,samples,loadMs,decodeMs))
+                try {
+                    synchronized(this) {
+                        acquisitionTimer?.cancel(false);acquiring=false;workerActive=false
+                        if(ownsAcquisition) backendAcquisition.set(false)
+                        complete(Result(text,failed,cancelled,samples,loadMs,decodeMs))
+                    }
+                } finally {
+                    // A cancellation Result can precede native acquisition cleanup.
+                    // The release fence is fired only when this worker turn is finished.
+                    releaseFence.finish(releaseTurn)
                 }
             }
         }
@@ -166,5 +180,41 @@ class HearingEngine(private val sourceFactory: () -> PcmSource, private val back
         closed=true;cancel();completion=null;busy=false
         worker.execute { runCatching { backend?.close() };backend=null }
         worker.shutdown();stopper.shutdown()
+    }
+}
+
+/**
+ * A generation-specific native-worker quiescence witness. It deliberately does
+ * not assert that a cached backend is disposed or that Android TTS has stopped.
+ * Waiters are bound to the latest accepted turn at registration time. The same
+ * worker processes turns serially, so completion must be reported in order.
+ */
+internal class HearingTurnReleaseFence {
+    private var started = 0L
+    private var released = 0L
+    private val waiting = ArrayList<Pair<Long, () -> Unit>>()
+
+    @Synchronized fun begin(): Long {
+        check(started != Long.MAX_VALUE)
+        return ++started
+    }
+
+    fun whenCurrentReleased(callback: () -> Unit) {
+        val now = synchronized(this) {
+            if (released >= started) true
+            else { waiting.add(started to callback); false }
+        }
+        if (now) runCatching { callback() }
+    }
+
+    fun finish(turn: Long) {
+        val callbacks = synchronized(this) {
+            check(turn == released + 1 && turn <= started) { "out-of-order worker release" }
+            released = turn
+            val ready = waiting.filter { it.first <= released }.map { it.second }
+            waiting.removeAll { it.first <= released }
+            ready
+        }
+        callbacks.forEach { runCatching { it() } }
     }
 }
