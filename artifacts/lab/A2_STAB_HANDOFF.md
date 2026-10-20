@@ -1,7 +1,9 @@
 # A2 Stabilization Handoff — Lab APK readiness
 
 **Branch:** `fix/lab-a2-stabilization-apk-20261020`  
-**HEAD:** `e289c77e941caaa990d0bddad715dc4728ad3358`  
+**Tip at docs close:** see latest commit on branch (do not self-refer in this file).  
+**SHA-record commit:** `ba137092e17c3c436b0e6556cc1961906b3e1c09`  
+**Docs+logs commit:** `e289c77e941caaa990d0bddad715dc4728ad3358`  
 **Fix commit:** `a2af4c68925208392f21fd963a446455d5da0d50`  
 **Base (A2.2 tip / parent of fix):** `459f5c9f3ecdb82399569c9fc558503f1e465963`  
 **PR:** none (owner: do not open)
