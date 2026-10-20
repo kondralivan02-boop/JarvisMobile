@@ -33,3 +33,9 @@ Install as an update to the existing Lab, without uninstalling or clearing data.
 4. Start a second explicit cycle to check failed-initialization recovery and reuse. Check button STOP during loading/listening/playback, background/rotation, mute, permission revocation, and return to legacy voice after OFF/CLOSED. No automatic restart or overlapping capture should occur.
 
 Samsung TTS engine/voice availability, real audio focus, audible playback, repeated-cycle recovery, native callback timing, STOP/lifecycle behavior and memory/CPU/battery remain device gates.
+
+## Publication
+
+GitHub: VERIFIED — a fresh independent clone returned the actual APK with matching size and SHA-256. All 27 previous artifact branch refs and main remained unchanged.
+
+Google Drive: BLOCKED — automatic approval review rejected exporting the private APK to a separate Drive destination without explicit user authorization. No Drive upload occurred. Overall storage policy status: PARTIAL, with the GitHub APK available and verified.

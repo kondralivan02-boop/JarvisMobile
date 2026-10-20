@@ -23,11 +23,16 @@
   "device_verified": false,
   "destinations": {
     "github": {
-      "status": "PENDING"
+      "status": "VERIFIED",
+      "branch": "artifact/lab-tts-hotfix-f85a3e1-v9-20261021",
+      "binary_commit": "69eedfda691e782e94a1f38d38864491b887ac5f",
+      "url": "https://github.com/kondralivan02-boop/JarvisMobile/blob/69eedfda691e782e94a1f38d38864491b887ac5f/downloads/JarvisLab-tts-hotfix-f85a3e1-v9.apk?raw=true",
+      "verification": "fresh independent GitHub clone; full binary SHA-256 and byte count match"
     },
     "google_drive": {
-      "status": "PENDING",
-      "folder_id": "1OBJN3j0mPmJtghawMQ1efDGf5a5S5hKt"
+      "status": "BLOCKED",
+      "folder_id": "1OBJN3j0mPmJtghawMQ1efDGf5a5S5hKt",
+      "reason": "Automatic approval review rejected exporting the private signed APK to this separate Drive destination because the user explicitly authorized GitHub publication only. No upload occurred; explicit user approval required."
     }
   },
   "android_build": {
@@ -86,5 +91,11 @@
     "GitHub_Actions_triggered": false,
     "stable_versionCode": 7,
     "diagnosticsLab_versionCode": 12
+  },
+  "publication_status": "PARTIAL",
+  "publication_note": "GitHub binary is VERIFIED. Mandatory additional Drive copy is BLOCKED by automatic approval review.",
+  "preservation": {
+    "previous_artifact_branches_unchanged": 27,
+    "main_ref_unchanged": true
   }
 }
