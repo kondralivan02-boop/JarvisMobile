@@ -58,5 +58,13 @@ fun main() {
         n.setVoice(network); n.voices = setOf(network); n.init(0); h.drain()
         check(e == PlaybackEnd.REJECTED && n.speaks == 0); p.close()
     }
+    test("old audio-focus callback cannot stop a new utterance") {
+        val h = Handler(Looper.getMainLooper()); val c = Context(); val p = AndroidSpeechPlayback(c, h) { true }
+        p.play("first", "тест"); val n = TextToSpeech.latest; n.init(0); h.drain()
+        n.listener.onDone("first"); h.drain(); p.play("second", "тест")
+        c.audio.requests[0].listener(-1); h.drain(); check(n.stops == 0) { "Stale focus event stopped the second utterance" }
+        c.audio.requests[1].listener(-1); h.drain(); check(n.stops == 1)
+        n.listener.onStop("second", true); h.drain(); p.close()
+    }
     println("ANDROID PLAYBACK HOST: $passed/$passed PASS; DEVICE NOT RUN")
 }

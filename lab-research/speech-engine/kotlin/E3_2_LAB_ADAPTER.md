@@ -25,6 +25,8 @@ action authority, CELL or production voice behavior is changed.
   release witnesses. ERROR reports failure but retains the audio lease until a
   matching onStop/onDone. An engine omitting those callbacks intentionally blocks
   another cycle. No fake acknowledgement or automatic retry loop exists.
+  AudioFocus-loss callbacks are also bound to their original utterance ID, so a
+  delayed loss from a completed turn cannot stop playback of the next turn.
 - Requests cancelled before submission, failed initialization/focus, unsupported
   input length and rejected speak calls can release without onStop because no
   playback was submitted. The 10-second timer bounds initialization, not audible

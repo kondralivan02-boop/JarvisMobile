@@ -43,6 +43,40 @@ fun main() {
         asr.close()
         val closed = CountDownLatch(1); q.post { closed.countDown() }
         check(closed.await(5, TimeUnit.SECONDS))
-        println("HEARING SPEECH ADAPTER: 2/2 PASS")
+        val normalDisposed = CountDownLatch(1)
+        val normalReleased = CountDownLatch(1)
+        val reset = java.util.concurrent.atomic.AtomicBoolean()
+        val normal = HearingSpeechAsr(q) { HearingEngine(
+            { object : io.jarvis.mobile.hearing.PcmSource {
+                override fun start() = Unit
+                override fun read(buffer: ShortArray): Int { buffer.fill(1); return buffer.size }
+                override fun stop() = Unit
+                override fun close() = Unit
+            } },
+            { object : HearingBackend {
+                override fun begin() = Unit
+                override fun accept(frame: ShortArray) = frame.copyOf()
+                override fun decode(segment: ShortArray) = "тест"
+                override fun reset() { reset.set(true) }
+                override fun close() { normalDisposed.countDown() }
+            } }) }
+        val normalTask = normal.create()
+        normalTask.start { result ->
+            check(result.getOrThrow() == "тест")
+            normalTask.cancel { check(reset.get()); normalReleased.countDown() }
+        }
+        check(normalReleased.await(5, TimeUnit.SECONDS))
+        normal.close(); check(normalDisposed.await(5, TimeUnit.SECONDS))
+        println("PASS normal ASR bridge forwards one result and waits for reset before release")
+        val jobs = java.util.ArrayDeque<() -> Unit>()
+        val neverStarted = HearingSpeechAsr(SpeechDispatch { jobs.add(it) }) { error("Must not create engine after cancellation") }
+        val cancelled = neverStarted.create(); var acknowledged = false
+        cancelled.start { error("Must not complete after cancellation") }
+        cancelled.cancel { acknowledged = true }
+        while (jobs.isNotEmpty()) jobs.removeFirst().invoke()
+        check(acknowledged); neverStarted.close()
+        while (jobs.isNotEmpty()) jobs.removeFirst().invoke()
+        println("PASS cancel before queued ASR start prevents engine construction")
+        println("HEARING SPEECH ADAPTER: 4/4 PASS")
     } finally { unblock.countDown(); asr.close(); control.shutdown() }
 }

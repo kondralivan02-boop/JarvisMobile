@@ -78,9 +78,10 @@ internal class AndroidSpeechPlayback(
     private fun submitReady(request: Pair<String, String>) {
         val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+        val focusUtteranceId = request.first // do not retain the speech text in a focus listener
         val audioFocus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
             .setAudioAttributes(attributes).setOnAudioFocusChangeListener({ change ->
-                if (change < 0) submitted?.let { stop(it) }
+                if (change < 0 && submitted == focusUtteranceId) stop(focusUtteranceId)
             }, handler).build()
         if (audio == null || audio.requestAudioFocus(audioFocus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
             reject(request.first); return
