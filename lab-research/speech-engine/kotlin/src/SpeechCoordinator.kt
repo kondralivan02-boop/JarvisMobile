@@ -39,6 +39,7 @@ class SpeechCoordinator(
     private val tts: SpeechTts,
     private val enabled: Boolean = false,
     private val audioGate: SpeechAudioGate = SpeechAudioGate.process,
+    private val onState: (Snapshot) -> Unit = {},
 ) : AutoCloseable {
     enum class State { IDLE, LISTENING, PROCESSING, SPEAKING, STOPPING, CLOSED }
     enum class Failure { ASR, RESPONSE, TTS, EMPTY_ASR, EMPTY_RESPONSE, CANCEL, CLOSE }
@@ -69,6 +70,7 @@ class SpeechCoordinator(
     private val portsClosed = BooleanArray(3)
 
     fun snapshot(): Snapshot = synchronized(monitor) { Snapshot(state, failure) }
+    private fun publish() { runCatching { onState(snapshot()) } }
 
     /** True means accepted, including an immediately reported adapter failure. */
     fun start(): Boolean {
@@ -79,6 +81,7 @@ class SpeechCoordinator(
             epoch++
             listening(epoch).also { active = it; state = it.phase }
         }
+        publish()
         begin(slot)
         return true
     }
@@ -110,6 +113,7 @@ class SpeechCoordinator(
             active = slot
             state = slot.phase
         }
+        publish()
         begin(slot)
     }
 
@@ -122,6 +126,7 @@ class SpeechCoordinator(
                 finishLocked()
             }
             if (closePorts) closePorts()
+            publish()
             return
         }
         val mayStart = synchronized(monitor) {
@@ -146,6 +151,7 @@ class SpeechCoordinator(
                 slot.continuation = slot.next(result.getOrThrow())
             }
         }
+        publish()
         requestRelease(slot)
     }
 
@@ -167,6 +173,7 @@ class SpeechCoordinator(
                 failure = Failure.CANCEL
                 state = State.STOPPING // Keep lease; repeated STOP can retry release.
             }
+            publish()
         }
     }
 
@@ -180,6 +187,7 @@ class SpeechCoordinator(
             if (next == null) finishLocked() else false
         }
         if (closePorts) closePorts()
+        publish()
         next?.invoke() // install rechecks epoch in case STOP/close won between stages.
     }
 
@@ -194,6 +202,7 @@ class SpeechCoordinator(
             }
         }
         if (closePorts) closePorts()
+        publish()
         slot?.let { requestRelease(it) }
     }
 
@@ -210,6 +219,7 @@ class SpeechCoordinator(
             }
         }
         if (closePorts) closePorts()
+        publish()
         slot?.let { requestRelease(it) }
     }
 
@@ -241,5 +251,6 @@ class SpeechCoordinator(
                 state = State.CLOSED
             }
         }
+        publish()
     }
 }

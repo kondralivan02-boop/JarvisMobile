@@ -57,7 +57,11 @@ warmup = source("hearing/HearingBackendWarmup.kt")
 factory = source("hearing/LabHearingBackendFactory.kt")
 assert "HearingBackendWarmup.prewarm" in main
 assert "maybePrewarmLocalHearing()" in main
-assert "ownerGate.canExecuteAndroidActions(current)" in main
+# Local-app Lab authorization intentionally accepts the current nullable session.
+# Check the actual prewarm boundary, not a stale local-variable name elsewhere.
+prewarm = main[main.index("private fun maybePrewarmLocalHearing()"):main.index("override fun onResume()")]
+assert "if (!ownerGate.canExecuteAndroidActions(session)) return" in prewarm
+assert prewarm.index("ownerGate.canExecuteAndroidActions(session)") < prewarm.index("HearingBackendWarmup.prewarm")
 assert "VoiceForegroundService.serviceRunning || voiceModeStartRequested || voiceModeStopPending" in main
 assert "HearingBackendWarmup.releaseIdle()" in main
 assert "HearingBackendWarmup.takeOrCreate(" in service

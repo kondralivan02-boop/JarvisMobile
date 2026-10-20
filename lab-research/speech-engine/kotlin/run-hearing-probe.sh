@@ -8,6 +8,7 @@ kotlinc \
   app/src/main/java/io/jarvis/mobile/hearing/{PcmRing,PcmCapture,EnergySegments,NeuralSpeechSegments,HearingEngine}.kt \
   app/src/lab/java/io/jarvis/mobile/lab/speech/HearingSpeechAsr.kt \
   lab-research/speech-engine/kotlin/src/*.kt \
+  app/src/main/java/io/jarvis/mobile/voice/LabAudioOwnership.kt \
   lab-research/speech-engine/kotlin/tests/HearingReleaseProbe.kt \
   lab-research/speech-engine/kotlin/tests/HearingTurnReleaseFenceTest.kt \
   lab-research/speech-engine/kotlin/tests/HearingSpeechAdapterProbe.kt \

@@ -9,8 +9,10 @@ abstract class UtteranceProgressListener {
     open fun onStop(utteranceId: String?, interrupted: Boolean) = Unit
 }
 class TextToSpeech(context: android.content.Context, val init: (Int) -> Unit) {
+    fun interface OnInitListener { fun onInit(status: Int) }
+    constructor(context: android.content.Context, listener: OnInitListener) : this(context, { listener.onInit(it) })
     companion object {
-        const val SUCCESS = 0; const val ERROR = -1; const val QUEUE_ADD = 1
+        const val SUCCESS = 0; const val ERROR = -1; const val QUEUE_ADD = 1; const val QUEUE_FLUSH = 0
         fun getMaxSpeechInputLength() = 4000
         lateinit var latest: TextToSpeech
     }
@@ -18,6 +20,7 @@ class TextToSpeech(context: android.content.Context, val init: (Int) -> Unit) {
     lateinit var listener: UtteranceProgressListener
     var speaks = 0; var stops = 0; var shutdowns = 0; var id = ""
     var speakResult = SUCCESS; var languageThrows = false
+    var language: java.util.Locale = java.util.Locale.forLanguageTag("ru-RU")
     var voice: Voice? = Voice("offline-ru", java.util.Locale.forLanguageTag("ru-RU"), false)
         private set
     var voices: Set<Voice> = setOf(checkNotNull(voice))
@@ -25,7 +28,7 @@ class TextToSpeech(context: android.content.Context, val init: (Int) -> Unit) {
     fun setLanguage(locale: java.util.Locale): Int { if (languageThrows) error("language failure"); return SUCCESS }
     fun setOnUtteranceProgressListener(l: UtteranceProgressListener) { listener = l }
     fun setAudioAttributes(a: android.media.AudioAttributes) = Unit
-    fun speak(text: String, queue: Int, params: Any?, utteranceId: String): Int { speaks++; id = utteranceId; return speakResult }
+    fun speak(text: String, queue: Int, params: Any?, utteranceId: String?): Int { speaks++; id = utteranceId.orEmpty(); return speakResult }
     fun stop(): Int { stops++; return SUCCESS }
     fun shutdown() { shutdowns++ }
 }

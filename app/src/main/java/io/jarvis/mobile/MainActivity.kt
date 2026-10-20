@@ -120,6 +120,7 @@ class MainActivity : Activity() {
     private lateinit var auth: OpenAiAuthManager
     private lateinit var orchestrator: AgentOrchestrator
     private lateinit var voice: VoiceController
+    private var suppressHandsFreeAfterSpeechDiagnostic = false
     private lateinit var ownerGate: OwnerGate
     private lateinit var modelPreference: ModelPreference
     private lateinit var conversationStore: ConversationStore
@@ -756,7 +757,7 @@ class MainActivity : Activity() {
     private fun showDiagnosticMenu() {
         val recording = VoiceDiagnosticSession.isActive()
         val hasCapture = VoiceDiagnosticSession.hasReport()
-        val choices = if (hasCapture) {
+        val baseChoices = if (hasCapture) {
             arrayOf(
                 if (recording) "Завершить запись речи и скопировать отчёт"
                 else "Скопировать завершённую запись и отчёт",
@@ -769,6 +770,8 @@ class MainActivity : Activity() {
                 "Начать запись распознанных фраз на 2 минуты"
             )
         }
+        val choices = if (BuildConfig.APPLICATION_ID == "io.jarvis.mobile.lab")
+            baseChoices + "Speech Engine E3.3 — отдельный тест" else baseChoices
         val speechNotice =
             "Обычный отчёт не содержит личных фраз. Расширенную запись включай " +
                 "только для контролируемого теста: распознанные слова попадут " +
@@ -778,6 +781,9 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("Диагностика Жарвиса")
             .setItems(choices) { _, option ->
+                if (BuildConfig.APPLICATION_ID == "io.jarvis.mobile.lab" && option == choices.lastIndex) {
+                    openSpeechDiagnostic(); return@setItems
+                }
                 if (hasCapture) {
                     when (option) {
                         0 -> {
@@ -810,6 +816,19 @@ class MainActivity : Activity() {
             }
             .setNegativeButton("Закрыть", null)
             .show()
+    }
+
+    private fun openSpeechDiagnostic() {
+        if (BuildConfig.APPLICATION_ID != "io.jarvis.mobile.lab") return
+        if (VoiceForegroundService.serviceRunning || voiceModeStartRequested || voiceModeStopPending ||
+            !voice.retireForLabSpeechDiagnostic()) {
+            AlertDialog.Builder(this).setTitle("Аудио ещё занято")
+                .setMessage("Заверши диктовку и озвучивание, останови старый голосовой режим и повтори. Возврат stop() не считается подтверждением освобождения.")
+                .setPositiveButton("Понятно", null).show()
+            return
+        }
+        suppressHandsFreeAfterSpeechDiagnostic = true
+        startActivity(Intent().setClassName(packageName, "io.jarvis.mobile.lab.speech.SpeechDiagnosticActivity"))
     }
 
     private fun runSelfTest(includeSpeechTrace: Boolean = false) {
@@ -1134,6 +1153,7 @@ class MainActivity : Activity() {
             voiceStatus?.text = "Микрофон отключён вручную"
             return
         }
+        suppressHandsFreeAfterSpeechDiagnostic = false
         startVoiceMode()
     }
 
@@ -1188,6 +1208,7 @@ class MainActivity : Activity() {
      */
     private fun maybePrewarmLocalHearing() {
         if (!BuildConfig.APPLICATION_ID.endsWith(".lab") || microphoneMuted()) return
+        if (BuildConfig.APPLICATION_ID == "io.jarvis.mobile.lab" && io.jarvis.mobile.voice.LabAudioOwnership.process.experimentHeld()) return
         // The active engine already owns its decoder; never allocate a second one.
         if (VoiceForegroundService.serviceRunning || voiceModeStartRequested || voiceModeStopPending) return
         if (!getSharedPreferences("hearing", MODE_PRIVATE).getBoolean("local_enabled", false)) return
@@ -1238,6 +1259,7 @@ class MainActivity : Activity() {
 
     /** A saved opt-in is NOT permission to start a microphone service from background. */
     private fun maybeStartHandsFreeVoice() {
+        if (suppressHandsFreeAfterSpeechDiagnostic) return
         val optedIn = getSharedPreferences(LabHandsFreeStartPolicy.PREFERENCES, MODE_PRIVATE)
             .getBoolean(LabHandsFreeStartPolicy.ENABLED_KEY, false)
         if (!optedIn || !resumedForHandsFree || !BuildConfig.APPLICATION_ID.endsWith(".lab") || microphoneMuted()) return
@@ -1267,6 +1289,9 @@ class MainActivity : Activity() {
     }
 
     private fun startVoiceMode() {
+        if (BuildConfig.APPLICATION_ID == "io.jarvis.mobile.lab" && io.jarvis.mobile.voice.LabAudioOwnership.process.experimentHeld()) {
+            voiceStatus?.text = "Речевой эксперимент ещё освобождает аудио"; return
+        }
         if (microphoneMuted()) { voiceStatus?.text = "Микрофон отключён вручную"; return }
         if (VoiceForegroundService.serviceRunning) {
             voiceModeStartRequested = false

@@ -5,12 +5,13 @@ import android.os.Handler
 import android.os.Looper
 import io.jarvis.mobile.hearing.AndroidPcmSource
 import io.jarvis.mobile.hearing.HearingEngine
+import io.jarvis.mobile.hearing.HearingBackendWarmup
 import io.jarvis.mobile.hearing.LabHearingBackend
 import io.jarvis.mobile.hearing.PcmCapture
 import io.jarvis.mobile.voice.LabMicrophonePrivacyGate
 import io.jarvis.mobile.voice.VoiceForegroundService
 
-/** Prepared Lab-only opt-in host adapter, deliberately not constructed by Activity/service.
+/** Lab-only opt-in adapter, hosted by the non-exported diagnostic Activity.
  * The host must own the visible/foreground microphone lifecycle and exclusive legacy
  * voice suspension; mayUseAudio defaults false and must be thread-safe (also checked
  * on the ASR worker). Call stop/close on lifecycle revocation.
@@ -21,7 +22,8 @@ class LabSpeechCycleAdapter(
     private val responder: SpeechResponder,
     private val enabled: Boolean = false,
     private val mayUseAudio: () -> Boolean = { false },
-) : AutoCloseable {
+    private val onState: (SpeechCoordinator.Snapshot) -> Unit = {},
+) : SpeechDiagnosticCycle {
     private val app = context.applicationContext
     private val handler = Handler(Looper.getMainLooper())
     private val dispatch = SpeechDispatch { job -> check(handler.post { job() }) { "Main looper unavailable" } }
@@ -35,26 +37,31 @@ class LabSpeechCycleAdapter(
         ).getBoolean(LabMicrophonePrivacyGate.MUTED_KEY, false))
 
     /** Completion reports admission, not recognition or Android-action success. */
-    fun start(admitted: (Boolean) -> Unit = {}) { dispatch.post {
+    override fun start(admitted: (Boolean) -> Unit) { dispatch.post {
         if (!permitted() || PcmCapture.anyBusy()) { admitted(false); return@post }
         val cycle = coordinator ?: SpeechCoordinator(
             HearingSpeechAsr(dispatch) {
                 HearingEngine(
                     // HearingEngine owns the PCM lease before invoking sourceFactory.
                     { check(permitted()); AndroidPcmSource(app) },
-                    { check(permitted()); LabHearingBackend(app) },
+                    { check(permitted()); HearingBackendWarmup.takeOrCreate(factory = { LabHearingBackend(app) }) },
                 )
             }, responder,
             AcknowledgedSpeechTts(dispatch, AndroidSpeechPlayback(app, handler) { permitted() && !PcmCapture.anyBusy() }),
             enabled = true,
+            onState = onState,
         ).also { coordinator = it }
         admitted(cycle.start())
     } }
 
     fun snapshot(): SpeechCoordinator.Snapshot? = coordinator?.snapshot()
-    fun stop() { dispatch.post { coordinator?.stop() } }
+    override fun stop() { dispatch.post { coordinator?.stop() } }
     override fun close() {
         closed = true
-        dispatch.post { coordinator?.close() }
+        dispatch.post {
+            val cycle = coordinator
+            if (cycle == null) onState(SpeechCoordinator.Snapshot(SpeechCoordinator.State.CLOSED, null))
+            else cycle.close()
+        }
     }
 }

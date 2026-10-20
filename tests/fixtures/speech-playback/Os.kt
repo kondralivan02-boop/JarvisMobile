@@ -9,6 +9,13 @@ class Handler(val looper: Looper) {
     fun post(job: Runnable): Boolean { jobs.add(job); return true }
     fun postDelayed(job: Runnable, delay: Long): Boolean { delayed.add(job); return true }
     fun removeCallbacks(job: Runnable) { delayed.remove(job) }
+    fun removeCallbacksAndMessages(token: Any?) { jobs.clear(); delayed.clear() }
     fun drain() { var count = 0; while (true) { val j = jobs.poll() ?: return; check(++count < 100); j.run() } }
     fun fireTimeouts() { val copy = delayed.toList(); delayed.clear(); copy.forEach { it.run() }; drain() }
+}
+class Bundle {
+    private var strings: ArrayList<String>? = null
+    fun putStringArrayList(key: String, value: ArrayList<String>) { strings = value }
+    fun getStringArrayList(key: String) = strings
+    fun getFloatArray(key: String): FloatArray? = null
 }

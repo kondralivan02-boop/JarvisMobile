@@ -4,9 +4,11 @@ $testJar = Join-Path $PSScriptRoot 'speech-coordinator-tests.jar'
 $sources = @(Get-ChildItem (Join-Path $PSScriptRoot 'src') -Filter '*.kt' | ForEach-Object { $_.FullName })
 $sources += Join-Path $PSScriptRoot 'tests/SpeechCoordinatorJvmTest.kt'
 $sources += Join-Path $PSScriptRoot 'tests/SpeechAdapterJvmTest.kt'
+$sources += Join-Path $PSScriptRoot 'tests/SpeechDiagnosticSessionTest.kt'
+$sources += Join-Path $PSScriptRoot '../../../app/src/main/java/io/jarvis/mobile/voice/LabAudioOwnership.kt'
 & $Kotlinc @sources -jvm-target 17 -include-runtime -d $testJar
 if ($LASTEXITCODE -ne 0) { throw "Kotlin compilation failed: $LASTEXITCODE" }
-foreach ($main in @('SpeechCoordinatorJvmTestKt', 'SpeechAdapterJvmTestKt')) {
+foreach ($main in @('SpeechCoordinatorJvmTestKt', 'SpeechAdapterJvmTestKt', 'SpeechDiagnosticSessionTestKt')) {
   & $Java -cp $testJar "io.jarvis.mobile.lab.speech.$main"
   if ($LASTEXITCODE -ne 0) { throw "JVM tests failed: $LASTEXITCODE" }
 }

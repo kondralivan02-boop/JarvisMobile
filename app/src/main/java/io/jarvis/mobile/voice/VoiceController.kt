@@ -19,6 +19,10 @@ class VoiceController(
     private val onStatus: (String) -> Unit
 ) : RecognitionListener, TextToSpeech.OnInitListener {
 
+    @Volatile private var labAudio = if (context.packageName == "io.jarvis.mobile.lab")
+        LabAudioOwnership.process.enterLegacy() else null
+    private var labSuspended = context.packageName == "io.jarvis.mobile.lab" && labAudio == null
+
     private val recognizer = SpeechRecognizer.createSpeechRecognizer(context).apply {
         setRecognitionListener(this@VoiceController)
     }
@@ -38,13 +42,32 @@ class VoiceController(
             override fun onStart(utteranceId: String?) { mainHandler.post {
                 if (!destroyed && utteranceId != null && utteranceId == activeUtterance) io.jarvis.mobile.ui.RuntimePresentation.tts(true)
             } }
-            override fun onDone(utteranceId: String?) { finish(utteranceId) }
+            override fun onDone(utteranceId: String?) { labAudio?.ttsReleased(utteranceId); finish(utteranceId) }
             override fun onError(utteranceId: String?) { finish(utteranceId) }
-            override fun onStop(utteranceId: String?, interrupted: Boolean) { finish(utteranceId) }
+            override fun onStop(utteranceId: String?, interrupted: Boolean) { labAudio?.ttsReleased(utteranceId); finish(utteranceId) }
             private fun finish(id: String?) { mainHandler.post {
                 if (!destroyed && id != null && id == activeUtterance) { activeUtterance = null; io.jarvis.mobile.ui.RuntimePresentation.tts(false) }
             } }
         })
+    }
+
+    private fun labMayUseAudio(): Boolean {
+        if (context.packageName != "io.jarvis.mobile.lab") return true
+        if (destroyed) return false
+        if (labAudio?.mayUse() == true) return true
+        labAudio = LabAudioOwnership.process.enterLegacy()
+        labSuspended = labAudio == null
+        return !labSuspended
+    }
+
+    /** Explicit handoff only while idle. Never infer release from cancel/stop returns. */
+    fun retireForLabSpeechDiagnostic(): Boolean {
+        if (context.packageName != "io.jarvis.mobile.lab") return false
+        if (recognitionActive || activeUtterance != null || pendingSpeech != null || labAudio?.quiescent() == false) return false
+        labSuspended = true
+        mainHandler.removeCallbacks(retryListening)
+        labAudio?.retire(); labAudio = null
+        return true
     }
 
     private fun microphoneMuted(): Boolean =
@@ -56,6 +79,7 @@ class VoiceController(
             )
 
     fun listen() {
+        if (!labMayUseAudio()) { onStatus("Речевой эксперимент ещё владеет аудио"); return }
         if (microphoneMuted()) { onStatus("Микрофон отключён вручную"); return }
         if (recognitionActive || destroyed) return
         mainHandler.removeCallbacks(retryListening)
@@ -66,6 +90,7 @@ class VoiceController(
     }
 
     private fun startRecognition() {
+        if (!labMayUseAudio()) return
         if (microphoneMuted() || recognitionActive || destroyed) return
         if (io.jarvis.mobile.hearing.PcmCapture.anyBusy()) {
             onStatus("Микрофон ещё освобождается; повторите запуск")
@@ -77,6 +102,7 @@ class VoiceController(
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
         }
         recognitionActive = true
+        labAudio?.recognitionStarted()
         runCatching { recognizer.startListening(intent) }.onFailure {
             recognitionActive = false
             diagnostics.recordVoiceError(SpeechRecognizer.ERROR_CLIENT)
@@ -116,6 +142,7 @@ class VoiceController(
             return
         }
         if (destroyed) return
+        if (!labMayUseAudio()) { onStatus("Озвучивание пропущено: речевой эксперимент владеет аудио"); return }
         if (VoiceForegroundService.serviceRunning) {
             // Keep one TTS/capture coordinator while voice mode owns the microphone.
             runCatching {
@@ -136,7 +163,9 @@ class VoiceController(
             return
         }
         activeUtterance = "jarvis_reply_${++utteranceGeneration}"
+        labAudio?.ttsStarted(checkNotNull(activeUtterance))
         if (tts.speak(clean, TextToSpeech.QUEUE_FLUSH, null, activeUtterance) == TextToSpeech.ERROR) {
+            labAudio?.ttsReleased(activeUtterance) // synchronous submission rejection: no playback accepted
             activeUtterance = null
             io.jarvis.mobile.ui.RuntimePresentation.tts(false)
         }
@@ -144,6 +173,7 @@ class VoiceController(
 
     fun destroy() {
         destroyed = true
+        labAudio?.retire()
         recognitionActive = false
         pendingSpeech = null
         mainHandler.removeCallbacks(retryListening)
@@ -174,8 +204,9 @@ class VoiceController(
         if (recognitionActive && !destroyed) { io.jarvis.mobile.ui.RuntimePresentation.recognizing(); onStatus("Обрабатываю…") }
     }
     override fun onError(error: Int) {
+        labAudio?.recognitionFinished()
         // Android may deliver an error callback after cancel/destroy.
-        if (!recognitionActive || destroyed) return
+        if (!recognitionActive || destroyed || labSuspended) return
         recognitionActive = false
         io.jarvis.mobile.ui.RuntimePresentation.userSpeech(false)
         diagnostics.recordVoiceError(error)
@@ -203,7 +234,9 @@ class VoiceController(
     override fun onPartialResults(partialResults: Bundle?) = Unit
 
     override fun onResults(results: Bundle?) {
+        labAudio?.recognitionFinished()
         if (!recognitionActive || destroyed || microphoneMuted()) return
+        if (labSuspended) return
         recognitionActive = false
         mainHandler.removeCallbacks(retryListening)
         val hypotheses = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)

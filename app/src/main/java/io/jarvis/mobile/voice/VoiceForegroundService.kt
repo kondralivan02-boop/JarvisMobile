@@ -45,6 +45,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnInitListener {
 
+    private var labAudio: LabAudioOwnership.Legacy? = null
+    private var labAudioRejected = false
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private val processing = AtomicBoolean(false)
     private val commandGeneration =
@@ -194,6 +197,10 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
 
     override fun onCreate() {
         super.onCreate()
+        if (io.jarvis.mobile.BuildConfig.APPLICATION_ID == "io.jarvis.mobile.lab") {
+            labAudio = LabAudioOwnership.process.enterLegacy()
+            if (labAudio == null) { labAudioRejected = true; stopSelf(); return }
+        }
         VoiceStartupTrace.mark(VoiceStartupTrace.Stage.SERVICE_CREATED)
 
         auth = OpenAiAuthManager(this)
@@ -216,6 +223,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                     }
                 } }
                 override fun onStop(utteranceId: String?, interrupted: Boolean) { mainHandler.post {
+                    labAudio?.ttsReleased(utteranceId)
                     // Interruption can occur when Android backgrounds the UI.
                     // Previously this only cleared presentation and left
                     // activeUtteranceId blocking recognition indefinitely.
@@ -225,6 +233,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                     finishActiveReply(utteranceId, 700L)
                 } }
                 override fun onDone(utteranceId: String?) { mainHandler.post {
+                    labAudio?.ttsReleased(utteranceId)
                     finishActiveReply(utteranceId, 500L)
                 } }
             })
@@ -236,6 +245,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (labAudioRejected) { stopSelfResult(startId); return START_NOT_STICKY }
         // A null/redelivered Intent must never turn on the microphone.
         // Only a foreground user-initiated ACTION_START can do that.
         val requestedAction = intent?.action ?: run {
@@ -349,11 +359,15 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        if (labAudioRejected) { hearingCapture.close(); super.onDestroy(); return }
+        labAudio?.awaitNativeRelease()
+        labAudio?.retire()
         io.jarvis.mobile.ui.RuntimePresentation.userSpeech(false)
         io.jarvis.mobile.ui.RuntimePresentation.tts(false)
         hearingEpoch += 1
         hearingDeferredSpeech = null
         hearingCapture.close()
+        hearingCapture.whenCurrentTurnWorkerReleased { labAudio?.nativeReleased() }
         VoiceClarificationShadow.reset()
         shuttingDown = true
         cancelTrackedTasks()
@@ -427,6 +441,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     }
 
     override fun onError(error: Int) {
+        labAudio?.recognitionFinished()
         // A cancelled recognizer can deliver a late callback: do not count
         // it as a new recognition error or a new task event.
         if (!recognitionActive || !running || microphoneMuted()) {
@@ -533,6 +548,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
     override fun onEvent(eventType: Int, params: android.os.Bundle?) = Unit
 
     override fun onResults(results: android.os.Bundle?) {
+        if (!deliveringLocalHearing) labAudio?.recognitionFinished()
         if (!recognitionActive || !running || microphoneMuted()) return
         recognitionActive = false
         mainHandler.removeCallbacks(listenRunnable)
@@ -1130,6 +1146,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
 
     private fun listenNow() {
         if (microphoneMuted()) { stopListening(); return }
+        if (labAudioRejected || labAudio?.mayUse() == false) return
         // Do not let Jarvis feed its own TTS reply back into SpeechRecognizer.
         // Processing may still keep the recognizer active so an explicit stop
         // command can interrupt a long-running agent task.
@@ -1229,6 +1246,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             ensureRecognizer()
             VoiceStartupTrace.mark(VoiceStartupTrace.Stage.LISTEN_REQUESTED)
             recognitionActive = true
+            labAudio?.recognitionStarted()
             recognizer.startListening(intent)
         }.onFailure {
             recognitionActive = false
@@ -1286,6 +1304,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             mainHandler.post { speak(clean) }
             return
         }
+        if (labAudioRejected || labAudio?.mayUse() == false) return
 
         if (io.jarvis.mobile.hearing.PcmCapture.anyBusy()) {
             hearingDeferredSpeech = clean
@@ -1312,6 +1331,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 speechGeneration.incrementAndGet()
         io.jarvis.mobile.ui.RuntimePresentation.tts(false)
         activeUtteranceId = utteranceId
+        labAudio?.ttsStarted(utteranceId)
         speechIdleChecks = 0
         mainHandler.removeCallbacks(speechWatchdog)
         val result = tts.speak(
@@ -1321,6 +1341,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             utteranceId
         )
         if (result == TextToSpeech.ERROR) {
+            labAudio?.ttsReleased(utteranceId) // rejected before playback
             finishActiveReply(utteranceId, 700L)
         } else {
             // An accepted speak call is not proof that Android will deliver
