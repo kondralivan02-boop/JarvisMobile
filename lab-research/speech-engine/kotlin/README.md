@@ -1,7 +1,8 @@
 # Jarvis Speech Engine E2 — isolated Kotlin/JVM coordinator
 
-Lab research source, outside every Android/Gradle source set. `enabled` defaults
-to `false`; no application code constructs this coordinator. No models, Android
+Originally outside Android source sets; E3.2 now compiles this single implementation
+into **Lab only**. `enabled` defaults to `false`; no Activity/service constructs
+this coordinator. No models, Android
 actions, permissions, CELL or production components are added or changed.
 
 ## Execution and resource contract
@@ -129,9 +130,9 @@ an Android utterance/TTS player has released playback: those are separate gates.
 
 The actual `HearingReleaseProbe` now asserts the ordering for early cancellation,
 normal recognition and close-during-load against repository HearingEngine source.
-The next gate is an utterance-specific Android TTS release witness and a Lab-only
-adapter joining both interfaces to SpeechCoordinator. A device build and A52
-STOP/restart test are required before enabling the experiment.
+At E3.1 the next gate was an utterance-specific Android TTS release witness and
+a Lab-only adapter joining both interfaces to SpeechCoordinator. E3.2 adds that
+prepared bridge; A52 STOP/restart tests remain required before live wiring.
 
 **Model/speed decision:** continue to use the already installed Sherpa ONNX
 1.12.14 and RU Zipformer INT8 as a control. Benchmark streaming T-one RU as a
@@ -140,3 +141,16 @@ fallback. Piper Ruslan is preview-only with non-commercial dataset terms; Irina
 has unverified voice-data licensing. Neither can be bundled as an approved
 commercial voice. Latency, memory, battery and voice quality on A52 remain **NOT
 MEASURED**. No new weights, dependencies or Android services are introduced.
+
+## E3.2: utterance-specific playback witness and prepared Lab adapter
+
+See [E3.2 contract and device gate](E3_2_LAB_ADAPTER.md). Unix verification:
+
+```bash
+bash lab-research/speech-engine/kotlin/run-tests.sh
+bash lab-research/speech-engine/kotlin/run-hearing-probe.sh
+bash scripts/test_speech_playback_host.sh
+```
+
+`run-tests.ps1` and `run-hearing-probe.ps1` have equivalent updated source lists;
+the PowerShell runners themselves have not been executed in the Linux environment.

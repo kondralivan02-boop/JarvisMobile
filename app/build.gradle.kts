@@ -169,6 +169,8 @@ val prepareHearingModels by tasks.registering(Exec::class) {
     commandLine(pythonCommand.get(), "scripts/prepare_hearing_models.py")
 }
 android.sourceSets.getByName("lab").assets.srcDir(rootProject.file(".local/hearing/assets"))
+// One implementation, compiled only into Lab. No Activity/service opts in yet.
+android.sourceSets.getByName("lab").java.srcDir(rootProject.file("lab-research/speech-engine/kotlin/src"))
 
 // Lab Kotlin is reused via symlinks under src/diagnosticsLab/java/io/jarvis/...
 // (not copied). Manifest/res stay diagnostics-only and strip services/permissions.
