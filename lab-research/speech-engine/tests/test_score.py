@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from score import distance, normalized, score_asr, score_tts
+from score import distance, normalized, read_jsonl, score_asr, score_tts
 
 
 class ScoreTest(unittest.TestCase):
@@ -11,6 +11,15 @@ class ScoreTest(unittest.TestCase):
         self.assertEqual(normalized("Ёж, ВКЛЮЧИ! Фонарик."), "еж включи фонарик")
         self.assertEqual(distance("абв", "аб"), 1)
         self.assertEqual(distance(["a", "b"], ["a", "c"]), 1)
+
+    def test_empty_tts_reviews_allowed(self):
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "reviews.jsonl"
+            path.write_text("", encoding="utf-8")
+            self.assertEqual(read_jsonl(path, allow_empty=True), [])
+            with self.assertRaises(ValueError):
+                read_jsonl(path)
 
     def test_asr_mismatch_and_metrics(self):
         refs = [{"id": "1", "text": "Джарвис, включи фонарик", "wake": True, "condition": "quiet"},

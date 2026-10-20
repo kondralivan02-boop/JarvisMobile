@@ -9,7 +9,7 @@ from collections import defaultdict
 from pathlib import Path
 
 
-def read_jsonl(path):
+def read_jsonl(path, allow_empty=False):
     rows = []
     for line_number, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), 1):
         if not line.strip():
@@ -21,7 +21,7 @@ def read_jsonl(path):
         if not isinstance(item, dict):
             raise ValueError(f"{path}:{line_number}: expected object")
         rows.append(item)
-    if not rows:
+    if not rows and not allow_empty:
         raise ValueError(f"{path}: empty dataset")
     return rows
 
@@ -158,7 +158,9 @@ def main():
     parser.add_argument("--device", default="unspecified", help="self-reported test device; not independently verified")
     args = parser.parse_args()
     try:
-        result = score_asr(read_jsonl(args.manifest), read_jsonl(args.observations)) if args.kind == "asr" else score_tts(read_jsonl(args.manifest), read_jsonl(args.observations))
+        manifest = read_jsonl(args.manifest)
+        observations = read_jsonl(args.observations, allow_empty=args.kind == "tts")
+        result = score_asr(manifest, observations) if args.kind == "asr" else score_tts(manifest, observations)
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
     result["self_reported_device"] = args.device
