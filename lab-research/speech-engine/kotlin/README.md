@@ -78,3 +78,40 @@ Android BUILD: **NOT RUN**. DEVICE TEST: **NOT RUN**. Native model quality,
 process death, Android lifecycle, battery/latency and licensing of future weights
 remain outside this JVM result. A model that cannot be stopped cannot safely be
 replaced before its task acknowledges release.
+
+## E3: gate before real ASR/TTS adapters
+
+A JVM compatibility probe uses the **existing repository HearingEngine**, fake
+PCM/model providers, and three isolated processes. It verifies concrete release
+ordering, rather than claiming native speech integration:
+
+- Normal ASR completion occurs after microphone release, but before native model close.
+- close() during native acquisition suppresses completion callbacks while cleanup
+  continues on the worker.
+- cancel() during blocked native acquisition emits a cancelled Result **before**
+  the loader returns and native model is closed. The callback and isBusy()/
+  PcmCapture.anyBusy() alone therefore **cannot** acknowledge release.
+
+Commands from repository root (requires installed Kotlin/JDK, no Android SDK):
+
+```bash
+bash lab-research/speech-engine/kotlin/run-hearing-probe.sh
+```
+
+On Windows use `lab-research/speech-engine/kotlin/run-hearing-probe.ps1`
+with the `-Kotlinc` and `-Java` arguments if needed. Each scenario gets its
+own JVM to avoid cross-scenario races on global native acquisition.
+
+**STOP / integration blocker:** Do not connect HearingEngine.cancel() directly
+to SpeechTask.cancel(released) by acknowledging its cancellation callback.
+Before real Lab wiring, a worker-drained/native-release completion witness (or
+equivalent proven method) and an utterance-specific TTS stop/playback release
+witness are needed. Existing android runtime, native models, security, and
+production code are untouched here. An adapter that cannot prove release must
+fail closed in STOPPING, not overlap a second microphone/model owner.
+
+These are source-level integration contract tests, not Android BUILD, DEVICE
+TEST or E3 DONE. In the initial authoring environment the probe was smoke-run
+against a manually transcribed copy of HearingEngine with a PCM-lease stub;
+the checked-in script must be run against original repository sources before
+claiming verified compatibility.
