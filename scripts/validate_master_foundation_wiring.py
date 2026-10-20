@@ -12,6 +12,7 @@ checks={
     'non-Lab retains old Accessibility behavior': 'if (!io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab")) return false' in s,
     'window transitions invalidate pending approvals': 'AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED' in s and 'AccessibilityEvent.TYPE_WINDOWS_CHANGED' in s and 'ConfirmationTicketGate.invalidateAll()' in s,
     'Lab subscribes to windows-changed events': 'info.eventTypes = info.eventTypes or AccessibilityEvent.TYPE_WINDOWS_CHANGED' in s and 'serviceInfo = info' in s,
+    'service connection invalidates approvals': 'invalidatePendingLabConfirmation()' in s[s.index('override fun onServiceConnected()'):s.index('override fun onAccessibilityEvent(')],
     'disconnect interrupts invalidate approvals': all(re.search(r'override fun ' + name + r'\([^)]*\)[^{]*\{\s*invalidatePendingLabConfirmation\(\)', s) for name in ('onInterrupt', 'onUnbind', 'onDestroy')) and 'invalidatePendingLabConfirmation(windowChange=true)' in s and 'ConfirmationTicketGate.invalidateForWindowChange()' in s,
     'unknown traversal fails closed': 'if (node == null) { truncated = true; return false }' in s and 'catch (_: Exception) { true }' in s,
     'direct global screenshot checks sensitivity': 'action == GLOBAL_ACTION_TAKE_SCREENSHOT && isSensitiveWindowActive()' in s,
