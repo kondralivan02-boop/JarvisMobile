@@ -1,0 +1,90 @@
+{
+  "source_branch": "fix/lab-speech-e3-3-tts-init-diagnostics-20261021",
+  "source_commit": "f85a3e1474081a31258c7bf13377d2bd47cbf4ae",
+  "base_commit": "ff45b894e8a7e24b3970e5acbe4a8d9cd4cfa7c7",
+  "filename": "JarvisLab-tts-hotfix-f85a3e1-v9.apk",
+  "size_bytes": 53468381,
+  "sha256": "ca0da3bb3a071ad17df1b24bb8c1bae6b016bddbfbf1f9ff8546632a6f0d2789",
+  "applicationId": "io.jarvis.mobile.lab",
+  "versionCode": 9,
+  "BUILD_REF": "f85a3e1474081a31258c7bf13377d2bd47cbf4ae",
+  "certificate_sha256": "297a3d23843cc7314f6b0337cf953456c96535081ca05d3ac2d9fe651e132d8b",
+  "signer_count": 1,
+  "signature_v2": true,
+  "signature_v3": true,
+  "zipalign": "PASS (-P 16, 4-byte ZIP alignment)",
+  "previous_apk": {
+    "filename": "JarvisLab-speech-e3-3-6f096b1-v8.apk",
+    "sha256": "56c1d701dd36abee3c34c988648c28ff2b4fb5dfefc9eadf9f38d722e53d307e",
+    "versionCode": 8,
+    "certificate_sha256": "297a3d23843cc7314f6b0337cf953456c96535081ca05d3ac2d9fe651e132d8b",
+    "update_certificate_compatible": true
+  },
+  "device_verified": false,
+  "destinations": {
+    "github": {
+      "status": "PENDING"
+    },
+    "google_drive": {
+      "status": "PENDING",
+      "folder_id": "1OBJN3j0mPmJtghawMQ1efDGf5a5S5hKt"
+    }
+  },
+  "android_build": {
+    "tasks": [
+      ":app:assembleLab",
+      ":app:lintLab"
+    ],
+    "status": "BUILD SUCCESSFUL",
+    "duration": "2m 55s",
+    "executed_tasks": 11,
+    "up_to_date_tasks": 71,
+    "clean_source_tree_at_build_start": true,
+    "jdk": "17.0.12",
+    "android_sdk_platform": "37.0",
+    "build_tools": "36.0.0"
+  },
+  "tests": {
+    "validators": {
+      "passed": 34,
+      "failed": 0
+    },
+    "regression_script_commands": {
+      "passed": 26,
+      "failed": 0
+    },
+    "speech_coordinator_jvm": 26,
+    "speech_adapter_jvm": 10,
+    "speech_diagnostic_session": 19,
+    "android_tts_playback_host": 12,
+    "lab_speech_admission_host": 7,
+    "voice_controller_ownership_host": 8,
+    "hearing_release_probes": 3,
+    "hearing_turn_release_fence": 9,
+    "hearing_speech_adapter": 4,
+    "speech_python_unittest": 15,
+    "capture_host_assertions": 25,
+    "real_silero_silence": "PASS",
+    "real_zipformer_labelled_wavs": {
+      "passed": 2,
+      "failed": 0
+    },
+    "voice_stop_phrases": 9,
+    "voice_normal_phrases": 5,
+    "voice_cancellation_scenarios": 5,
+    "speech_turn_recovery_assertions": 16,
+    "refresh_lifecycle": 23,
+    "negative_validator_mutations": 8,
+    "git_diff_check": "PASS",
+    "powershell_runners": "NOT RUN (Linux host)"
+  },
+  "scope": {
+    "runtime_kotlin_unchanged_from_base": true,
+    "OwnerGate_unchanged": true,
+    "CELL_unchanged": true,
+    "production_voice_unchanged": true,
+    "GitHub_Actions_triggered": false,
+    "stable_versionCode": 7,
+    "diagnosticsLab_versionCode": 12
+  }
+}
