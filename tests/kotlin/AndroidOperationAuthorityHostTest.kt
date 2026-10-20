@@ -18,6 +18,9 @@ fun main() {
  test("non-Lab owner checked at native root") { TestPlatform.applicationId="io.jarvis.mobile";TestPlatform.owner=false;var called=false
   check(run(Action.Home) { called=true;Result.success("sent") }.exceptionOrNull() is SecurityException);check(!called) }
  test("non-Lab missing owner session denied") { TestPlatform.applicationId="io.jarvis.mobile";TestPlatform.session=false;check(run(Action.Home).isFailure) }
+ test("DiagnosticsLab does not inherit local Lab authority") {
+  TestPlatform.applicationId="io.jarvis.mobile.diagnostics.lab";TestPlatform.session=false;check(run(Action.Home).isFailure)
+ }
  test("Lab offline actions do not require cloud session or device binding") {
   TestPlatform.session=false;TestPlatform.owner=false;check(run(Action.Home).isSuccess)
   check(run(Action.SetFlashlight(true)).isSuccess)

@@ -858,7 +858,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
         }
 
         // Local Lab actions are independent of cloud authentication.
-        val localLab = localMatch != null && io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab")
+        val localLab = localMatch != null && io.jarvis.mobile.BuildConfig.APPLICATION_ID == "io.jarvis.mobile.lab"
         val current = if (localLab) null else
             auth.existingSession()
                 ?.also { session = it }

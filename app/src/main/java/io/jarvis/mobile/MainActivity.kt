@@ -1400,7 +1400,7 @@ class MainActivity : Activity() {
         }
 
         val s = session
-        if (s == null && !BuildConfig.APPLICATION_ID.endsWith(".lab")) {
+        if (s == null && BuildConfig.APPLICATION_ID != "io.jarvis.mobile.lab") {
             append("SYSTEM: Connect ChatGPT first")
             return
         }

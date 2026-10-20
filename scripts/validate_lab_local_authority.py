@@ -8,10 +8,10 @@ authority = read("app/src/main/java/io/jarvis/mobile/agent/AndroidOperationAutho
 voice = read("app/src/main/java/io/jarvis/mobile/voice/VoiceForegroundService.kt")
 main = read("app/src/main/java/io/jarvis/mobile/MainActivity.kt")
 build = read("app/build.gradle.kts")
-assert 'BuildConfig.APPLICATION_ID.endsWith(".lab")' in owner
+assert 'BuildConfig.APPLICATION_ID == "io.jarvis.mobile.lab"' in owner
 assert 'Mode.LOCAL_APP' in owner and 'if (localApp) "NOT_BOUND"' in owner
 assert 'if (localApp) true else mode == Mode.LOCKED' in owner
-assert 'if (lab()) return digest("local-app-v1:" + context.packageName)' in authority
+assert 'if (BuildConfig.APPLICATION_ID == "io.jarvis.mobile.lab") return digest("local-app-v1:" + context.packageName)' in authority
 assert 'gate.requireAuthorized(session)' in authority
 assert 'current.get() == null && dispatchLock.tryLock()' in authority
 assert 'ConfirmationTicketGate.takeForDispatch(ticket, operation)' in authority

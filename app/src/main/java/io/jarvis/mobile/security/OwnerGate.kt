@@ -9,7 +9,7 @@ class OwnerGate(context: Context) {
     enum class Mode { ENROLLMENT_ONLY, LOCKED, LOCAL_APP }
 
     // Lab relies on Android permissions and operation-specific consent, not phone/account binding.
-    private val localApp = BuildConfig.APPLICATION_ID.endsWith(".lab")
+    private val localApp = BuildConfig.APPLICATION_ID == "io.jarvis.mobile.lab"
     private val deviceIdentity = DeviceIdentity(context)
 
     val mode: Mode

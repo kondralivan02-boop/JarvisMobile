@@ -27,6 +27,15 @@ fun main() {
         check(lab.deviceKeyFingerprint() == "NOT_BOUND")
         check(DeviceIdentity.accesses == 0)
     }
+    BuildConfig.APPLICATION_ID = "io.jarvis.mobile.diagnostics.lab"
+    BuildConfig.OWNER_DEVICE_SHA256 = ""
+    BuildConfig.OWNER_ACCOUNT_SHA256 = ""
+    val diagnostic = OwnerGate(Context())
+    test("DiagnosticsLab cannot inherit local action authority") {
+        check(diagnostic.mode == OwnerGate.Mode.ENROLLMENT_ONLY)
+        check(!diagnostic.canExecuteAndroidActions(null))
+        check(runCatching { diagnostic.requireAuthorized(null) }.isFailure)
+    }
     BuildConfig.APPLICATION_ID = "io.jarvis.mobile"
     BuildConfig.OWNER_DEVICE_SHA256 = ""
     BuildConfig.OWNER_ACCOUNT_SHA256 = ""
