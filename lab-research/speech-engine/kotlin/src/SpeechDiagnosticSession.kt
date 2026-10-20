@@ -50,7 +50,10 @@ class SpeechDiagnosticSession(
                         state = value.state
                         if (state == SpeechCoordinator.State.IDLE) captureAllowed = false
                         if (state == SpeechCoordinator.State.CLOSED) { cycle = null; state = null; enabled = false; captureAllowed = false }
-                        if (value.failure != null) note = "Ошибка ${value.failure}; ожидание release-witness"
+                        if (value.failure != null) note =
+                            if (state == SpeechCoordinator.State.STOPPING)
+                                "Ошибка ${value.failure}; ожидание release-witness"
+                            else "Ошибка ${value.failure}; цикл завершён"
                         if (!destroyed) publish()
                     }
                 },

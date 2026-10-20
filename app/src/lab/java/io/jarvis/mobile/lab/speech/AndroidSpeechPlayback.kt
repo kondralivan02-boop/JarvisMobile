@@ -17,6 +17,7 @@ import java.util.Locale
 internal class AndroidSpeechPlayback(
     context: Context,
     private val handler: Handler,
+    private val reportIssue: (String) -> Unit = {},
     private val mayPlay: () -> Boolean,
 ) : SpeechPlayback {
     private val app = context.applicationContext
@@ -28,32 +29,67 @@ internal class AndroidSpeechPlayback(
     private var pending: Pair<String, String>? = null
     private var submitted: String? = null
     private var focus: AudioFocusRequest? = null
-    private val initTimeout = Runnable { pending?.let { reject(it.first) } }
+    // Increment when a failed, never-submitted engine is retired. A late
+    // platform onInit callback must never change a newer driver's state.
+    private var initGeneration = 0L
+    private fun issue(code: String) { runCatching { reportIssue(code) } }
+    private fun resetFailedInitialization() {
+        check(submitted == null) { "Cannot reset submitted TTS without release witness" }
+        initGeneration++
+        ready = false
+        val failed = tts
+        tts = null
+        runCatching { failed?.shutdown() } // nothing was ever submitted by this engine
+    }
+    private val initTimeout = Runnable {
+        pending?.let {
+            issue("TTS_INIT_TIMEOUT")
+            reject(it.first)
+            resetFailedInitialization()
+        }
+    }
 
     override fun listen(listener: (String, PlaybackEnd) -> Unit) { this.listener = listener }
 
     override fun play(utteranceId: String, text: String) {
         check(Looper.myLooper() == handler.looper)
         if (closed || !mayPlay() || text.length > TextToSpeech.getMaxSpeechInputLength()) {
+            issue(if (closed) "TTS_DRIVER_CLOSED" else if (text.length > TextToSpeech.getMaxSpeechInputLength())
+                "TTS_TEXT_TOO_LONG" else "TTS_AUDIO_NOT_ADMITTED")
             listener(utteranceId, PlaybackEnd.REJECTED); return
         }
         check(pending == null && submitted == null)
         pending = utteranceId to text
         if (ready) { submit(); return }
-        if (tts != null) { reject(utteranceId); return }
+        if (tts != null) { issue("TTS_INITIALIZATION_PENDING"); reject(utteranceId); return }
         handler.postDelayed(initTimeout, 10_000)
+        val generation = ++initGeneration
         tts = TextToSpeech(app) { status -> handler.post {
-            if (closed) return@post
+            if (closed || generation != initGeneration) return@post
             handler.removeCallbacks(initTimeout)
-            ready = status == TextToSpeech.SUCCESS && runCatching {
+            ready = if (status != TextToSpeech.SUCCESS) {
+                issue("TTS_ENGINE_INIT_FAILED"); false
+            } else runCatching {
                 val native = checkNotNull(tts)
-                check(native.setLanguage(Locale.forLanguageTag("ru-RU")) >= 0)
-                val voice = native.voice?.takeIf { it.locale.language == "ru" && !it.isNetworkConnectionRequired }
-                    ?: native.voices?.filter { it.locale.language == "ru" && !it.isNetworkConnectionRequired }
-                        ?.minByOrNull { it.name }
-                voice != null && native.setVoice(voice) >= 0
-            }.getOrDefault(false)
-            if (!ready) pending?.let { reject(it.first) } else submit()
+                if (native.setLanguage(Locale.forLanguageTag("ru-RU")) < 0) {
+                    issue("TTS_RU_LANGUAGE_UNAVAILABLE"); false
+                } else {
+                    val voice = native.voice?.takeIf { it.locale.language == "ru" && !it.isNetworkConnectionRequired }
+                        ?: native.voices?.filter { it.locale.language == "ru" && !it.isNetworkConnectionRequired }
+                            ?.minByOrNull { it.name }
+                    when {
+                        voice == null -> { issue("TTS_NO_OFFLINE_RU_VOICE"); false }
+                        native.setVoice(voice) < 0 -> { issue("TTS_VOICE_SELECTION_FAILED"); false }
+                        else -> true
+                    }
+                }
+            }.getOrElse {
+                issue("TTS_INIT_EXCEPTION"); false
+            }
+            if (!ready) {
+                pending?.let { reject(it.first) }
+                resetFailedInitialization()
+            } else submit()
         } }.also { native -> native.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) = Unit
             override fun onDone(utteranceId: String?) = terminal(utteranceId, PlaybackEnd.DONE)
@@ -65,9 +101,12 @@ internal class AndroidSpeechPlayback(
 
     private fun submit() {
         val request = pending ?: return
-        if (!ready || closed || !mayPlay()) { reject(request.first); return }
+        if (!ready || closed || !mayPlay()) {
+            issue("TTS_AUDIO_NOT_ADMITTED"); reject(request.first); return
+        }
         try { submitReady(request) }
         catch (_: Exception) {
+            issue("TTS_SUBMISSION_EXCEPTION")
             if (submitted == request.first) {
                 listener(request.first, PlaybackEnd.ERROR)
                 runCatching { tts?.stop() }
@@ -84,12 +123,13 @@ internal class AndroidSpeechPlayback(
                 if (change < 0 && submitted == focusUtteranceId) stop(focusUtteranceId)
             }, handler).build()
         if (audio == null || audio.requestAudioFocus(audioFocus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-            reject(request.first); return
+            issue("TTS_AUDIO_FOCUS_DENIED"); reject(request.first); return
         }
         focus = audioFocus
         pending = null; submitted = request.first
         tts?.setAudioAttributes(attributes)
         if (tts?.speak(request.second, TextToSpeech.QUEUE_ADD, null, request.first) == TextToSpeech.ERROR) {
+            issue("TTS_SPEAK_REJECTED")
             submitted = null; releaseFocus()
             listener(request.first, PlaybackEnd.REJECTED)
         }
@@ -103,6 +143,7 @@ internal class AndroidSpeechPlayback(
 
     private fun terminal(id: String?, event: PlaybackEnd) { handler.post {
         if (id == null || id != submitted) return@post
+        if (event == PlaybackEnd.ERROR) issue("TTS_PLATFORM_PLAYBACK_ERROR")
         if (event != PlaybackEnd.ERROR) { submitted = null; releaseFocus() }
         listener(id, event)
         if (event == PlaybackEnd.ERROR) runCatching { tts?.stop() } // never substitute return for onStop

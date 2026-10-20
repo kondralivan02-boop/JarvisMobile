@@ -29,6 +29,7 @@ class SpeechDiagnosticActivity : Activity() {
     private lateinit var preferences: SharedPreferences
     private lateinit var status: TextView
     private lateinit var transcript: TextView
+    private lateinit var ttsDiagnostic: TextView
     private lateinit var enable: Button
     private lateinit var start: Button
     private lateinit var permission: Button
@@ -50,7 +51,9 @@ class SpeechDiagnosticActivity : Activity() {
         super.onCreate(savedInstanceState)
         if (packageName != "io.jarvis.mobile.lab") { finish(); return }
         preferences = getSharedPreferences(LabMicrophonePrivacyGate.PREFERENCES, MODE_PRIVATE)
-        session = createSession(applicationContext) { render(it) }
+        session = createSession(applicationContext, { render(it) }, { code ->
+            main.post { if (!destroyed && ::ttsDiagnostic.isInitialized) ttsDiagnostic.text = "TTS-диагностика: $code" }
+        })
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             val p = (16 * resources.displayMetrics.density).toInt(); setPadding(p, p, p, p)
@@ -63,9 +66,13 @@ class SpeechDiagnosticActivity : Activity() {
         label("Только слух и озвучивание. Android-команды не выполняются. Фраза остаётся на этом экране; файлы и отправка не используются. Выход выключает эксперимент.")
         status = label("OFF")
         transcript = label("")
+        ttsDiagnostic = label("TTS-диагностика: нет событий")
         permission = button("Разрешить микрофон") { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 33) }
         enable = button("Включить эксперимент") { refreshEnvironment(); session.enable() }
-        start = button("Запустить один цикл") { refreshEnvironment(); session.start() }
+        start = button("Запустить один цикл") {
+            ttsDiagnostic.text = "TTS-диагностика: нет событий"
+            refreshEnvironment(); session.start()
+        }
         button("STOP — остановить цикл") { session.stop() }
         button("Выключить эксперимент") { session.disable() }
         mute = button("Выключить микрофон Jarvis") {
@@ -132,10 +139,13 @@ class SpeechDiagnosticActivity : Activity() {
     }
 
     companion object {
-        private fun createSession(app: Context, observer: (SpeechDiagnosticSession.View) -> Unit) =
-            SpeechDiagnosticSession(LabAudioOwnership.process, { allowed, state, text, generation ->
-                LabSpeechCycleAdapter(app, DiagnosticSpeechResponder(generation, text),
-                    enabled = true, mayUseAudio = allowed, onState = state)
-            }, observer, { VoiceStopPhrases.matches(it) })
+        private fun createSession(
+            app: Context,
+            observer: (SpeechDiagnosticSession.View) -> Unit,
+            onTtsIssue: (String) -> Unit,
+        ) = SpeechDiagnosticSession(LabAudioOwnership.process, { allowed, state, text, generation ->
+            LabSpeechCycleAdapter(app, DiagnosticSpeechResponder(generation, text),
+                enabled = true, mayUseAudio = allowed, onState = state, onTtsIssue = onTtsIssue)
+        }, observer, { VoiceStopPhrases.matches(it) })
     }
 }

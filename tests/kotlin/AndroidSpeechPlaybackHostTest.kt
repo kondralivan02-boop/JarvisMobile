@@ -66,5 +66,54 @@ fun main() {
         c.audio.requests[1].listener(-1); h.drain(); check(n.stops == 1)
         n.listener.onStop("second", true); h.drain(); p.close()
     }
+    test("failed TTS initialization releases unsubmitted engine and permits explicit retry") {
+        val h = Handler(Looper.getMainLooper())
+        val reasons = ArrayList<String>()
+        val events = ArrayList<Pair<String, PlaybackEnd>>()
+        val p = AndroidSpeechPlayback(Context(), h, { reasons.add(it) }) { true }
+        p.listen { id, e -> events.add(id to e) }
+        p.play("first", "тест")
+        val failed = TextToSpeech.latest
+        failed.init(TextToSpeech.ERROR); h.drain()
+        check(reasons == listOf("TTS_ENGINE_INIT_FAILED"))
+        check(events == listOf("first" to PlaybackEnd.REJECTED))
+        check(failed.shutdowns == 1 && failed.speaks == 0)
+        p.play("retry", "проверка")
+        val next = TextToSpeech.latest
+        check(next !== failed)
+        next.init(TextToSpeech.SUCCESS); h.drain()
+        check(next.speaks == 1)
+        next.listener.onDone("retry"); h.drain()
+        check(events.last() == ("retry" to PlaybackEnd.DONE))
+        p.close()
+    }
+    test("network-only Russian voice emits a safe reason and is not used") {
+        val h = Handler(Looper.getMainLooper())
+        val reasons = ArrayList<String>()
+        val p = AndroidSpeechPlayback(Context(), h, { reasons.add(it) }) { true }
+        var terminal: PlaybackEnd? = null
+        p.listen { _, e -> terminal = e }
+        p.play("id", "тест")
+        val old = TextToSpeech.latest
+        val network = android.speech.tts.Voice("network-ru", java.util.Locale.forLanguageTag("ru-RU"), true)
+        old.setVoice(network); old.voices = setOf(network)
+        old.init(TextToSpeech.SUCCESS); h.drain()
+        check(reasons == listOf("TTS_NO_OFFLINE_RU_VOICE"))
+        check(terminal == PlaybackEnd.REJECTED && old.speaks == 0 && old.shutdowns == 1)
+        p.close()
+    }
+    test("denied focus emits specific reason, no playback and no false release witness") {
+        val h = Handler(Looper.getMainLooper()); val c = Context(); c.audio.granted = false
+        val reasons = ArrayList<String>()
+        val p = AndroidSpeechPlayback(c, h, { reasons.add(it) }) { true }
+        var terminal: PlaybackEnd? = null
+        p.listen { _, e -> terminal = e }
+        p.play("id", "тест")
+        val native = TextToSpeech.latest
+        native.init(TextToSpeech.SUCCESS); h.drain()
+        check(reasons == listOf("TTS_AUDIO_FOCUS_DENIED"))
+        check(terminal == PlaybackEnd.REJECTED && native.speaks == 0)
+        p.close()
+    }
     println("ANDROID PLAYBACK HOST: $passed/$passed PASS; DEVICE NOT RUN")
 }

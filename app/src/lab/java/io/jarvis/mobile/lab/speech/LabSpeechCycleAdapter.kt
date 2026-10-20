@@ -23,6 +23,7 @@ class LabSpeechCycleAdapter(
     private val enabled: Boolean = false,
     private val mayUseAudio: () -> Boolean = { false },
     private val onState: (SpeechCoordinator.Snapshot) -> Unit = {},
+    private val onTtsIssue: (String) -> Unit = {},
 ) : SpeechDiagnosticCycle {
     private val app = context.applicationContext
     private val handler = Handler(Looper.getMainLooper())
@@ -47,7 +48,7 @@ class LabSpeechCycleAdapter(
                     { check(permitted()); HearingBackendWarmup.takeOrCreate(factory = { LabHearingBackend(app) }) },
                 )
             }, responder,
-            AcknowledgedSpeechTts(dispatch, AndroidSpeechPlayback(app, handler) { permitted() && !PcmCapture.anyBusy() }),
+            AcknowledgedSpeechTts(dispatch, AndroidSpeechPlayback(app, handler, onTtsIssue) { permitted() && !PcmCapture.anyBusy() }),
             enabled = true,
             onState = onState,
         ).also { coordinator = it }
