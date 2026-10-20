@@ -137,5 +137,45 @@ fun main() {
    check(engine.start {check(events.toList()==listOf("model-ready","source-start","microphone-started","first-pcm"));done.countDown()})
    await(done);engine.close()
  }
+ test("cancel acquisition completes before loader and late backend closes once") {
+  val entered=CountDownLatch(1);val release=CountDownLatch(1);val done=CountDownLatch(1)
+  val disposed=CountDownLatch(1);val closes=java.util.concurrent.atomic.AtomicInteger()
+  val engine=HearingEngine({error("no capture after cancel")},{
+   entered.countDown();check(release.await(3,TimeUnit.SECONDS))
+   object:HearingBackend by Backend(){override fun close(){closes.incrementAndGet();disposed.countDown()}}
+  })
+  try {
+   check(engine.start{check(it.cancelled && it.text.isEmpty());done.countDown()});await(entered)
+   check(!PcmCapture.anyBusy()) { "model acquisition must not reserve microphone" }
+   engine.cancel();await(done);check(!engine.isBusy())
+   repeat(50){check(!engine.start{error("queued stale turn")})}
+  } finally {engine.close();release.countDown();await(disposed)}
+  check(closes.get()==1 && !PcmCapture.anyBusy())
+ }
+ test("acquisition timeout is independent of capture and preserves another microphone lease") {
+  val entered=CountDownLatch(1);val release=CountDownLatch(1);val done=CountDownLatch(1)
+  val disposed=CountDownLatch(1);val reading=CountDownLatch(1);val stop=CountDownLatch(1)
+  val captureDone=CountDownLatch(1);val calls=java.util.concurrent.atomic.AtomicInteger()
+  val engine=HearingEngine({error("timed out loader must not capture")},{
+   entered.countDown();check(release.await(3,TimeUnit.SECONDS))
+   object:HearingBackend by Backend(){override fun close(){disposed.countDown()}}
+  },backendTimeoutMs=100)
+  val replacement=HearingEngine({error("duplicate source")},{error("duplicate backend")})
+  val capture=PcmCapture{object:PcmSource{
+   override fun start(){}
+   override fun read(buffer:ShortArray):Int{reading.countDown();stop.await();return -1}
+   override fun stop(){stop.countDown()}
+   override fun close(){}
+  }}
+  try {
+   check(engine.start(30_000){check(it.cancelled && it.text.isEmpty());calls.incrementAndGet();done.countDown()})
+   await(entered);check(!replacement.start{})
+   check(capture.start(1000){captureDone.countDown()});await(reading)
+   await(done);check(!engine.isBusy() && PcmCapture.anyBusy())
+   release.countDown();await(disposed)
+   engine.close();check(PcmCapture.anyBusy()) { "late cleanup released another capture's lease" }
+   capture.cancel();await(captureDone);check(calls.get()==1)
+  } finally {release.countDown();engine.close();replacement.close();capture.close()}
+ }
  println("Hearing engine JVM: $passed scenarios PASS; fake source/backend, not ASR accuracy")
 }

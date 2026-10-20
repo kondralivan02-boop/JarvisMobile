@@ -17,7 +17,13 @@ interface HearingBackend : AutoCloseable {
 class HearingEngine(private val sourceFactory: () -> PcmSource, private val backendFactory: () -> HearingBackend,
     private val onSpeechActivity: (Boolean) -> Unit = {}, private val onRecognizing: () -> Unit = {},
     private val onBackendReady: () -> Unit = {}, private val onCaptureStarted: () -> Unit = {},
-    private val onFirstPcmFrame: () -> Unit = {}) : AutoCloseable {
+    private val onFirstPcmFrame: () -> Unit = {},
+    private val backendTimeoutMs: Long = 30_000) : AutoCloseable {
+    companion object {
+        // Includes abandoned native acquisition: replacing an engine must not
+        // start another model loader while the old one is still returning.
+        private val backendAcquisition=java.util.concurrent.atomic.AtomicBoolean(false)
+    }
     data class Result(val text: String, val error: Boolean, val cancelled: Boolean,
         val samples: Int, val loadMs: Long, val decodeMs: Long)
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "jarvis-local-asr").apply { isDaemon=true } }
@@ -27,31 +33,68 @@ class HearingEngine(private val sourceFactory: () -> PcmSource, private val back
     @Volatile private var busy=false
     @Volatile private var source: PcmSource?=null
     private var backend: HearingBackend?=null
+    init { require(backendTimeoutMs in 1..30_000) }
+    // A cancelled native loader cannot safely be killed. Keep the single worker
+    // occupied until it returns; reject retries instead of queueing more loaders.
+    private var workerActive=false
+    private var acquiring=false
+    private var completion: ((Result)->Unit)?=null
+    private var acquisitionTimer: java.util.concurrent.ScheduledFuture<*>?=null
+    @Synchronized private fun complete(result: Result) {
+        val callback=completion
+        completion=null;busy=false
+        if(!closed) callback?.invoke(result)
+    }
+    @Synchronized private fun abandonAcquisition(epoch: Long) {
+        if(!acquiring || generation.get()!=epoch) return
+        generation.incrementAndGet()
+        acquisitionTimer?.cancel(false)
+        complete(Result("",false,true,0,0,0))
+    }
+    @Synchronized private fun notify(epoch: Long, event: ()->Unit) {
+        if(!closed && generation.get()==epoch) event()
+    }
     fun isBusy()=busy
 
     @Synchronized fun start(timeoutMs: Long=30_000, callback: (Result)->Unit): Boolean {
         require(timeoutMs in 1..30_000)
-        if(closed || busy || !PcmCapture.acquireMicrophone()) return false
-        busy=true
+        if(closed || workerActive || busy || PcmCapture.anyBusy()) return false
+        val ownsAcquisition=backend==null
+        if(ownsAcquisition && !backendAcquisition.compareAndSet(false,true)) return false
+        busy=true;workerActive=true;acquiring=true;completion=callback
         val epoch=generation.incrementAndGet()
+        acquisitionTimer=stopper.schedule({ abandonAcquisition(epoch) },backendTimeoutMs,TimeUnit.MILLISECONDS)
         worker.execute {
             var samples=0;var failed=false;var loadMs=0L;var decodeMs=0L;var text=""
             var segment:ShortArray?=null
             var reportedSpeech=false
+            var microphoneAcquired=false
             val frame=ShortArray(512)
             var timer:java.util.concurrent.ScheduledFuture<*>?=null
             try {
                 val start=System.nanoTime()
-                if(backend==null && generation.get()==epoch) backend=backendFactory()
+                val loaded=if(backend==null && generation.get()==epoch) backendFactory() else null
+                val accepted=synchronized(this) {
+                    acquisitionTimer?.cancel(false)
+                    acquiring=false
+                    if(generation.get()==epoch && !closed) {
+                        if(loaded!=null) backend=loaded
+                        microphoneAcquired=PcmCapture.acquireMicrophone()
+                        if(!microphoneAcquired) failed=true
+                        true
+                    } else false
+                }
+                // Dispose on the same worker, never concurrently with native use.
+                if(!accepted) runCatching { loaded?.close() }
                 loadMs=(System.nanoTime()-start)/1_000_000
-                if(generation.get()==epoch) {
+                if(microphoneAcquired && generation.get()==epoch) {
                     val decoder=checkNotNull(backend)
                     decoder.begin()
-                    if(generation.get()==epoch) onBackendReady()
+                    notify(epoch, onBackendReady)
                     val s=sourceFactory();source=s
                     if(generation.get()==epoch) {
                         s.start()
-                        if(generation.get()==epoch) onCaptureStarted()
+                        notify(epoch, onCaptureStarted)
                         timer=stopper.schedule({
                             generation.compareAndSet(epoch,epoch+1)
                             runCatching { s.stop() }
@@ -66,13 +109,13 @@ class HearingEngine(private val sourceFactory: () -> PcmSource, private val back
                                     if(generation.get()==epoch) failed=true
                                     break
                                 }
-                                if(samples==0 && generation.get()==epoch) onFirstPcmFrame()
+                                if(samples==0) notify(epoch, onFirstPcmFrame)
                                 chunk.copyInto(frame,filled,0,n);filled+=n;samples+=n
                                 if(filled==512 && generation.get()==epoch) {
                                     segment=decoder.accept(frame);frame.fill(0);filled=0
                                     if(generation.get()==epoch) {
                                         val active=decoder.speechActive()
-                                        if(active!=reportedSpeech) { reportedSpeech=active;onSpeechActivity(active) }
+                                        if(active!=reportedSpeech) { reportedSpeech=active;notify(epoch) { onSpeechActivity(active) } }
                                     }
                                 }
                             } finally { chunk.fill(0) }
@@ -85,13 +128,13 @@ class HearingEngine(private val sourceFactory: () -> PcmSource, private val back
                 timer?.cancel(false)
                 source?.let { runCatching { it.stop() };runCatching { it.close() } }
                 source=null;frame.fill(0)
-                PcmCapture.releaseMicrophone()
-                onSpeechActivity(false)
+                if(microphoneAcquired) PcmCapture.releaseMicrophone()
+                synchronized(this) { if(!closed && completion!=null) onSpeechActivity(false) }
             }
             // The capture is released before potentially expensive decoding, TTS or fallback.
             try {
                 if(!failed && generation.get()==epoch && segment!=null) {
-                    onRecognizing()
+                    notify(epoch, onRecognizing)
                     val start=System.nanoTime()
                     text=checkNotNull(backend).decode(segment!!).trim()
                     decodeMs=(System.nanoTime()-start)/1_000_000
@@ -103,20 +146,24 @@ class HearingEngine(private val sourceFactory: () -> PcmSource, private val back
                 runCatching { backend?.reset() }
                 val cancelled=generation.get()!=epoch
                 if(cancelled || failed) text=""
-                busy=false
-                if(!closed) callback(Result(text,failed,cancelled,samples,loadMs,decodeMs))
+                synchronized(this) {
+                    acquisitionTimer?.cancel(false);acquiring=false;workerActive=false
+                    if(ownsAcquisition) backendAcquisition.set(false)
+                    complete(Result(text,failed,cancelled,samples,loadMs,decodeMs))
+                }
             }
         }
         return true
     }
     @Synchronized fun cancel() {
-        generation.incrementAndGet()
+        if(acquiring) abandonAcquisition(generation.get())
+        else generation.incrementAndGet()
         val captured=source
-        if(!closed) stopper.execute { runCatching { captured?.stop() } }
+        if(!stopper.isShutdown) stopper.execute { runCatching { captured?.stop() } }
     }
     @Synchronized override fun close() {
         if(closed) return
-        cancel();closed=true
+        closed=true;cancel();completion=null;busy=false
         worker.execute { runCatching { backend?.close() };backend=null }
         worker.shutdown();stopper.shutdown()
     }
