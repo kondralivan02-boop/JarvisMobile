@@ -36,6 +36,11 @@ fun main() {
     checkCase(Core.propose(desired, world(notifications), actions, nowMs = 1_500) == Core.Proposal.AlreadyObserved(42), "observed goal needs no action")
     checkCase(Core.propose(desired, world(home, at = 0), actions, nowMs = 12_000) == Core.Proposal.CannotPlan(Core.Reason.NO_SAFE_PLAN), "stale evidence is not state")
     checkCase(Core.propose(desired, world(home, source = Core.Source.MEMORY_OR_MODEL), actions, nowMs = 1_500) == Core.Proposal.CannotPlan(Core.Reason.NO_SAFE_PLAN), "memory cannot certify phone state")
+    checkCase(Core.propose(desired, world(home, source = Core.Source.SYNTHETIC_DIAGNOSTIC), actions, nowMs = 1_500) == Core.Proposal.CannotPlan(Core.Reason.NO_SAFE_PLAN), "synthetic diagnostic cannot supply planning preconditions")
+    checkCase(Core.propose(Core.Goal(setOf(home)), world(home, source = Core.Source.SYNTHETIC_DIAGNOSTIC), actions, nowMs = 1_500) == Core.Proposal.CannotPlan(Core.Reason.NO_SAFE_PLAN), "synthetic diagnostic cannot claim goal already observed")
+    checkCase(Core.propose(desired, Core.World(42, listOf(
+        Core.Observation(home, 1_000, Core.Source.SYNTHETIC_DIAGNOSTIC),
+        Core.Observation(settings, 1_000, Core.Source.DEVICE_ADAPTER))), actions, nowMs = 1_500) is Core.Proposal.Plan, "synthetic observation cannot contaminate trusted planning state")
     checkCase(Core.propose(desired, world(home, settings), actions, nowMs = 1_500) == Core.Proposal.CannotPlan(Core.Reason.CONTRADICTORY_OBSERVATIONS), "conflicting observations fail closed")
     checkCase(Core.propose(Core.Goal(setOf(home, settings)), world(home), actions, nowMs = 1_500) == Core.Proposal.CannotPlan(Core.Reason.CONTRADICTORY_GOAL), "contradictory goal cannot plan")
     checkCase(Core.propose(desired, world(home), actions, nowMs = 1_500, maxSteps = 2) == Core.Proposal.CannotPlan(Core.Reason.NO_SAFE_PLAN), "action budget blocks incomplete plan")

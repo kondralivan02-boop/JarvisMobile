@@ -109,8 +109,7 @@ object GoalReasoningCore {
         // unless the required fact is already freshly observed.
         val current = linkedMapOf<String, String>()
         val fresh = world.observations.filter {
-            (it.source == Source.DEVICE_ADAPTER || it.source == Source.SYNTHETIC_DIAGNOSTIC) &&
-                it.timestampMs in 0..nowMs &&
+            it.source == Source.DEVICE_ADAPTER && it.timestampMs in 0..nowMs &&
                 nowMs - it.timestampMs <= maxAgeMs
         }
         for (observation in fresh) {

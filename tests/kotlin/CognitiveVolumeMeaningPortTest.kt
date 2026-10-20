@@ -78,6 +78,8 @@ fun main() {
         live = currentLive)), Port.Rejection.UNSUPPORTED_MEANING)
     rejected(Port.inspect(input(clarified.meaning, ready, world(source = Core.Source.MEMORY_OR_MODEL),
         currentLive)), Port.Rejection.STALE_OR_UNTRUSTED_WORLD)
+    rejected(Port.inspect(input(clarified.meaning, ready, world(source = Core.Source.SYNTHETIC_DIAGNOSTIC),
+        currentLive)), Port.Rejection.STALE_OR_UNTRUSTED_WORLD)
     rejected(Port.inspect(input(clarified.meaning, ready, world(timestampMs = 0L), currentLive)),
         Port.Rejection.STALE_OR_UNTRUSTED_WORLD)
     rejected(Port.inspect(input(clarified.meaning, ready, world(maximum = "0"), currentLive)),

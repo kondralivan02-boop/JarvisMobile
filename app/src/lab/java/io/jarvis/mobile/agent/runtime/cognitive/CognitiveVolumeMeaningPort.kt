@@ -80,8 +80,7 @@ object CognitiveVolumeMeaningPort {
         val now = input.nowMs
         val observations = input.world.observations
         if (now < 0L || observations.isEmpty() || observations.any {
-                (it.source != GoalReasoningCore.Source.DEVICE_ADAPTER &&
-                    it.source != GoalReasoningCore.Source.SYNTHETIC_DIAGNOSTIC) ||
+                it.source != GoalReasoningCore.Source.DEVICE_ADAPTER ||
                     it.timestampMs < 0L || it.timestampMs > now || now - it.timestampMs > MAX_AGE_MS
             }) return Verdict.Rejected(Rejection.STALE_OR_UNTRUSTED_WORLD)
         // Only one observation for each required value; no conflict resolution by guessing.
