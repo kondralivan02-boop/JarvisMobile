@@ -7,8 +7,6 @@ fun envOrProperty(name: String): String =
 
 val ownerDeviceSha256 = envOrProperty("JARVIS_OWNER_DEVICE_SHA256")
 val ownerAccountSha256 = envOrProperty("JARVIS_OWNER_ACCOUNT_SHA256")
-val labOwnerDeviceSha256 = envOrProperty("JARVIS_LAB_OWNER_DEVICE_SHA256")
-val labOwnerAccountSha256 = envOrProperty("JARVIS_LAB_OWNER_ACCOUNT_SHA256")
 val labTaskFlowFlag = envOrProperty("JARVIS_LAB_TASK_FLOW_ENABLED")
 val labLocalBrainFlag = envOrProperty("JARVIS_LAB_LOCAL_BRAIN_SHADOW_ENABLED")
 val sha256Hex = Regex("^[0-9a-fA-F]{64}$")
@@ -79,13 +77,6 @@ require(
 ) {
     "JARVIS_BUILD_REF must be a 40-character git SHA (optional -dirty suffix)"
 }
-require(
-    (labOwnerDeviceSha256.isBlank() && labOwnerAccountSha256.isBlank()) ||
-        (sha256Hex.matches(labOwnerDeviceSha256) && sha256Hex.matches(labOwnerAccountSha256))
-) {
-    "Lab owner binding must provide either two empty hashes (enrollment) or two 64-hex SHA-256 values"
-}
-
 android {
     namespace = "io.jarvis.mobile"
     compileSdk = 37
@@ -94,7 +85,7 @@ android {
         applicationId = "io.jarvis.mobile"
         minSdk = 26
         targetSdk = 37
-        versionCode = 7
+        versionCode = 8
         versionName = "0.7.0-dev"
         // Experimental coordination never affects ordinary stable variants.
         buildConfigField("boolean", "TASK_FLOW_ENABLED", "false")
@@ -136,17 +127,9 @@ android {
             // This experimental Lab targets the ARM64 Galaxy A52. Other variants
             // retain their ABI configuration; omit unused speech runtime binaries.
             ndk { abiFilters += "arm64-v8a" }
-            // Never inherit owner fingerprints from the stable installation.
-            buildConfigField(
-                "String",
-                "OWNER_DEVICE_SHA256",
-                "\"${labOwnerDeviceSha256.lowercase()}\""
-            )
-            buildConfigField(
-                "String",
-                "OWNER_ACCOUNT_SHA256",
-                "\"${labOwnerAccountSha256.lowercase()}\""
-            )
+            // Lab is not bound to a phone or cloud account. Stable variants unchanged.
+            buildConfigField("String", "OWNER_DEVICE_SHA256", "\"\"")
+            buildConfigField("String", "OWNER_ACCOUNT_SHA256", "\"\"")
         }
 
         // Side-by-side cognitive diagnostic APK. Separate applicationId so it

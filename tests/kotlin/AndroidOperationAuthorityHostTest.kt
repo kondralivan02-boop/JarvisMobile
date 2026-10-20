@@ -4,7 +4,7 @@ import android.content.TestPlatform
 fun main() {
  val ctx=Context(); var count=0
  fun test(name:String,f:()->Unit) {
-  ConfirmationTicketGate.resetForTest();TestPlatform.owner=true;TestPlatform.session=true
+  ConfirmationTicketGate.resetForTest();TestPlatform.applicationId="io.jarvis.mobile.lab";TestPlatform.owner=true;TestPlatform.session=true
   TestPlatform.permission=true;TestPlatform.locked=false;TestPlatform.target="target"
   f();count++;println("PASS: $name")
  }
@@ -15,9 +15,13 @@ fun main() {
  }
  fun run(a:Action,t:ConfirmationTicketGate.Ticket?=null,f:(Boolean)->Result<String> = {Result.success("sent")}) =
   AndroidOperationAuthority.execute(ctx,a,t,AgentCommandCancellation.snapshot(),f)
- test("owner checked at native root") { TestPlatform.owner=false;var called=false
+ test("non-Lab owner checked at native root") { TestPlatform.applicationId="io.jarvis.mobile";TestPlatform.owner=false;var called=false
   check(run(Action.Home) { called=true;Result.success("sent") }.exceptionOrNull() is SecurityException);check(!called) }
- test("missing owner session denied") { TestPlatform.session=false;check(run(Action.Home).isFailure) }
+ test("non-Lab missing owner session denied") { TestPlatform.applicationId="io.jarvis.mobile";TestPlatform.session=false;check(run(Action.Home).isFailure) }
+ test("Lab offline actions do not require cloud session or device binding") {
+  TestPlatform.session=false;TestPlatform.owner=false;check(run(Action.Home).isSuccess)
+  check(run(Action.SetFlashlight(true)).isSuccess)
+ }
  test("raw service and native calls without lease denied") {
   check(runCatching { AndroidOperationAuthority.requireServiceDispatch(ctx,Action.Home) }.isFailure)
   check(runCatching { AndroidOperationAuthority.requireNativeDispatch(ctx,Action.Home) }.isFailure) }

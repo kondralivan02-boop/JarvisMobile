@@ -214,8 +214,8 @@ class MainActivity : Activity() {
             append(if (current == null) "не подключён" else "сессия сохранена")
             current?.takeIf { it.subject.isNotBlank() }?.let {
                 append("\nАккаунт: ").append(ownerGate.accountFingerprint(it))
-                append("\nOwnerGate: ").append(ownerGate.authorizationStatus(it))
             }
+            append("\nOwnerGate: ").append(ownerGate.authorizationStatus(current))
             modelOptions.firstOrNull { it.first == selectedModel }?.second?.let {
                 append("\nМодель: ").append(it)
             }
@@ -1192,8 +1192,7 @@ class MainActivity : Activity() {
         if (VoiceForegroundService.serviceRunning || voiceModeStartRequested || voiceModeStopPending) return
         if (!getSharedPreferences("hearing", MODE_PRIVATE).getBoolean("local_enabled", false)) return
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
-        val current = session ?: return
-        if (!ownerGate.canExecuteAndroidActions(current)) return
+        if (!ownerGate.canExecuteAndroidActions(session)) return
         val appContext = applicationContext
         io.jarvis.mobile.hearing.HearingBackendWarmup.prewarm {
             io.jarvis.mobile.hearing.LabHearingBackendFactory.create(appContext)
@@ -1243,7 +1242,7 @@ class MainActivity : Activity() {
             .getBoolean(LabHandsFreeStartPolicy.ENABLED_KEY, false)
         if (!optedIn || !resumedForHandsFree || !BuildConfig.APPLICATION_ID.endsWith(".lab") || microphoneMuted()) return
         val ownerAuthorized = runCatching {
-            session?.let { ownerGate.canExecuteAndroidActions(it) } == true
+            ownerGate.canExecuteAndroidActions(session)
         }.getOrDefault(false)
         val eligible = LabHandsFreeStartPolicy.shouldStart(
             isLab = BuildConfig.APPLICATION_ID.endsWith(".lab"),
@@ -1400,7 +1399,8 @@ class MainActivity : Activity() {
             return
         }
 
-        val s = session ?: run {
+        val s = session
+        if (s == null && !BuildConfig.APPLICATION_ID.endsWith(".lab")) {
             append("SYSTEM: Connect ChatGPT first")
             return
         }
@@ -1417,7 +1417,7 @@ class MainActivity : Activity() {
                     "DEVICE FP: " +
                         ownerGate.deviceFingerprint()
                 )
-                if (s.subject.isNotBlank()) {
+                if (s != null && s.subject.isNotBlank()) {
                     append(
                         "ACCOUNT FP: " +
                             ownerGate.accountFingerprint(s)
@@ -1579,11 +1579,15 @@ class MainActivity : Activity() {
             return
         }
 
+        val cloudSession = s ?: run {
+            append("SYSTEM: Connect ChatGPT for cloud requests; local commands work offline")
+            return
+        }
         val model = selectedModel ?: run {
             append(
                 "SYSTEM: Loading account model list…"
             )
-            loadModels(s)
+            loadModels(cloudSession)
             return
         }
 
@@ -1604,7 +1608,7 @@ class MainActivity : Activity() {
         Thread {
             try {
                 runCatching {
-                val fresh = s
+                val fresh = cloudSession
 
                 val attachmentName =
                     attachment?.name

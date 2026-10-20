@@ -6,12 +6,14 @@ import io.jarvis.mobile.openai.OpenAiSession
 import java.security.MessageDigest
 
 class OwnerGate(context: Context) {
-    enum class Mode { ENROLLMENT_ONLY, LOCKED }
+    enum class Mode { ENROLLMENT_ONLY, LOCKED, LOCAL_APP }
 
+    // Lab relies on Android permissions and operation-specific consent, not phone/account binding.
+    private val localApp = BuildConfig.APPLICATION_ID.endsWith(".lab")
     private val deviceIdentity = DeviceIdentity(context)
 
     val mode: Mode
-        get() = if (
+        get() = if (localApp) Mode.LOCAL_APP else if (
             BuildConfig.OWNER_DEVICE_SHA256.isBlank() ||
             BuildConfig.OWNER_ACCOUNT_SHA256.isBlank()
         ) {
@@ -21,15 +23,16 @@ class OwnerGate(context: Context) {
         }
 
     fun deviceFingerprint(): String =
-        deviceIdentity.combinedFingerprint()
+        if (localApp) "NOT_BOUND" else deviceIdentity.combinedFingerprint()
 
     fun deviceKeyFingerprint(): String =
-        deviceIdentity.publicKeyFingerprint()
+        if (localApp) "NOT_BOUND" else deviceIdentity.publicKeyFingerprint()
 
     fun accountFingerprint(session: OpenAiSession): String =
         sha256(session.subject)
 
     fun authorizationStatus(session: OpenAiSession?): String {
+        if (localApp) return "LOCAL_APP"
         if (mode == Mode.ENROLLMENT_ONLY) return "ENROLLMENT_ONLY"
         if (session == null) return "NO_OPENAI_SESSION"
         if (!constantTimeEquals(deviceFingerprint(), BuildConfig.OWNER_DEVICE_SHA256)) {
@@ -41,16 +44,17 @@ class OwnerGate(context: Context) {
         return "AUTHORIZED"
     }
 
-    fun requireAssistantAccess(session: OpenAiSession) {
-        if (mode == Mode.ENROLLMENT_ONLY) return
+    fun requireAssistantAccess(session: OpenAiSession?) {
+        if (localApp || mode == Mode.ENROLLMENT_ONLY) return
         requireAuthorized(session)
     }
 
-    fun canExecuteAndroidActions(session: OpenAiSession): Boolean =
-        mode == Mode.LOCKED &&
+    fun canExecuteAndroidActions(session: OpenAiSession?): Boolean =
+        if (localApp) true else mode == Mode.LOCKED &&
             authorizationStatus(session) == "AUTHORIZED"
 
-    fun requireAuthorized(session: OpenAiSession) {
+    fun requireAuthorized(session: OpenAiSession?) {
+        if (localApp) return
         val status = authorizationStatus(session)
         require(status == "AUTHORIZED") {
             when (status) {

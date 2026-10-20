@@ -857,18 +857,16 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
             return
         }
 
-        val current =
+        // Local Lab actions are independent of cloud authentication.
+        val localLab = localMatch != null && io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab")
+        val current = if (localLab) null else
             auth.existingSession()
-                ?.also {
-                    session = it
-                }
+                ?.also { session = it }
                 ?: run {
                     session = null
                     VoiceTaskTrace.note(traceId, VoiceTaskTrace.Event.AUTH_MISSING, VoiceTaskTrace.Evidence.BLOCKED)
                     TaskEvidenceLedger.blocked(traceId)
-                    speak(
-                        "Сначала войди в ChatGPT в приложении"
-                    )
+                    speak("Сначала войди в ChatGPT в приложении")
                     return
                 }
 
@@ -940,7 +938,8 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                     return@Thread
                 }
 
-                val model = selectedModel ?: loadModelBlocking(fresh)
+                val cloudSession = fresh ?: return@Thread
+                val model = selectedModel ?: loadModelBlocking(cloudSession)
                 if (model == null) {
                     VoiceTaskTrace.note(traceId, VoiceTaskTrace.Event.MODEL_UNAVAILABLE, VoiceTaskTrace.Evidence.BLOCKED)
                     TaskEvidenceLedger.blocked(traceId)
@@ -951,7 +950,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                 val outcome = AgentRuntime.plan(
                     orchestrator = orchestrator,
                     store = conversationStore,
-                    session = fresh,
+                    session = cloudSession,
                     model = model,
                     command = command,
                     allowAndroidActions = ownerGate.canExecuteAndroidActions(fresh),

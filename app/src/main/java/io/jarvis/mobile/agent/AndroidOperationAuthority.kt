@@ -37,6 +37,9 @@ object AndroidOperationAuthority {
         .joinToString("") { "%02x".format(it) }
 
     fun requireOwner(context: Context): String {
+        // Lab app identity is not tied to Android ID, Keystore or OpenAI.
+        // The existing lease, permissions, lock and confirmation gates still apply.
+        if (lab()) return digest("local-app-v1:" + context.packageName)
         val session = OpenAiAuthManager(context.applicationContext).existingSession()
             ?: throw SecurityException("OPERATION_NO_OWNER_SESSION")
         val gate = OwnerGate(context.applicationContext)

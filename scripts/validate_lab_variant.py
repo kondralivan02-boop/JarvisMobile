@@ -14,10 +14,10 @@ assert 'initWith(getByName("debug"))' in build
 assert 'applicationIdSuffix = ".lab"' in build
 assert 'versionNameSuffix = "-lab"' in build
 assert '"OWNER_DEVICE_SHA256"' in build and '"OWNER_ACCOUNT_SHA256"' in build
-assert 'JARVIS_LAB_OWNER_DEVICE_SHA256' in build
-assert 'JARVIS_LAB_OWNER_ACCOUNT_SHA256' in build
-assert "labOwnerDeviceSha256.lowercase()" in build
-assert "labOwnerAccountSha256.lowercase()" in build
+assert 'JARVIS_LAB_OWNER_DEVICE_SHA256' not in build
+assert 'JARVIS_LAB_OWNER_ACCOUNT_SHA256' not in build
+assert '"OWNER_DEVICE_SHA256", "\\"\\""' in build
+assert '"OWNER_ACCOUNT_SHA256", "\\"\\""' in build
 lab_manifest = ET.parse(manifest).getroot()
 assert lab_manifest.find("application") is not None
 labels = [v.attrib.get("{http://schemas.android.com/apk/res/android}label") for v in
