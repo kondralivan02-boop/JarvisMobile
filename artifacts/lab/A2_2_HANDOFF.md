@@ -1,7 +1,7 @@
 # A2.2 Handoff — TaskOwnership isolation
 
 **Branch:** `fix/lab-cognitive-shadow-a2-2-ownership-isolation-20261020`  
-**HEAD (docs):** `26feb9dd842e2b80a9f0bf3de354328331635a3a`  
+**HEAD:** `cdfb9cacca0132fa4214339b40ae120b5e3844aa`  
 **HEAD (fix):** `85231ced959fd0f4b3da6e91944dfb697f14fdcf`  
 **Parent / base (A2.1):** `9ebeac0f4527119995c9a95e9ff371ca079bb059`  
 **PR:** none (owner: do not open)
