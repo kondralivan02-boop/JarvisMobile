@@ -85,7 +85,7 @@ android {
         applicationId = "io.jarvis.mobile"
         minSdk = 26
         targetSdk = 37
-        versionCode = 8
+        versionCode = 7
         versionName = "0.7.0-dev"
         // Experimental coordination never affects ordinary stable variants.
         buildConfigField("boolean", "TASK_FLOW_ENABLED", "false")
@@ -224,8 +224,13 @@ tasks.matching { it.name == "assembleDiagnosticsLab" }.configureEach {
     finalizedBy("assertDiagnosticsLabApplicationId")
 }
 
-// Diagnostics-only versionCode bump (Lab/stable keep defaultConfig versionCode=7).
+// Lab updates independently at versionCode 8; stable stays at 7; diagnostics stays at 12.
 extensions.configure<com.android.build.api.variant.ApplicationAndroidComponentsExtension>("androidComponents") {
+    onVariants(selector().withBuildType("lab")) { variant ->
+        variant.outputs.forEach { output ->
+            output.versionCode.set(8)
+        }
+    }
     onVariants(selector().withBuildType("diagnosticsLab")) { variant ->
         variant.outputs.forEach { output ->
             output.versionCode.set(12)
