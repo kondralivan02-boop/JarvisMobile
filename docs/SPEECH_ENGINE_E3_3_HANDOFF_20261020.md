@@ -66,6 +66,9 @@ means spoken STOP is **not heard during model loading or TTS**: use the button.
 Every completed cycle stays idle until a new explicit start; there is no wake
 loop or automatic rearm. Leaving the screen clears its transcript and detaches
 the Activity observer; late release callbacks still retire the lease.
+STOP while already IDLE stays IDLE: before the first start there is no native
+task/coordinator callback to wait for. A regression covers this and STOP after
+natural completion, so neither strands the UI in a fabricated STOPPING state.
 
 The ASR backend takes an existing unclaimed warmup slot on its worker when
 available. MainActivity cannot prewarm another decoder while the experiment

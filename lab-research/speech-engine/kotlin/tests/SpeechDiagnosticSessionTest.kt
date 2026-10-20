@@ -37,6 +37,11 @@ fun main() {
         val f = Fixture(); f.ready(); check(f.session.enable()); check(f.ports.single().starts == 0 && f.gate.enterLegacy() == null)
         check(f.session.start()); check(!f.session.start() && f.ports.single().starts == 1)
     }
+    test("STOP before first start stays idle without a fabricated release wait") {
+        val f = Fixture(); f.ready(); check(f.session.enable()); f.session.stop(); f.session.stop()
+        check(f.session.snapshot().state == SpeechCoordinator.State.IDLE && f.ports.single().starts == 0)
+        check(f.session.start())
+    }
     test("old audio owner blocks experiment without cancelling it") {
         val f = Fixture(); f.ready(); val old = checkNotNull(f.gate.enterLegacy())
         check(!f.session.enable() && f.ports.isEmpty() && old.mayUse())
@@ -156,6 +161,11 @@ fun main() {
         val f = Integrated(); f.decoded("проверка"); f.terminal(f.utterance, PlaybackEnd.DONE); f.drain()
         check(f.session.snapshot().state == SpeechCoordinator.State.IDLE && f.plays == 1)
         f.session.disable(); f.drain(); check(f.gate.enterLegacy() != null)
+    }
+    test("STOP after natural completion cannot wedge the next explicit cycle") {
+        val f = Integrated(); f.decoded("проверка"); f.terminal(f.utterance, PlaybackEnd.DONE); f.drain()
+        f.session.stop(); check(f.session.snapshot().state == SpeechCoordinator.State.IDLE)
+        check(f.session.start()); f.session.disable(); checkNotNull(f.nativeRelease).invoke(); f.drain()
     }
     println("SPEECH DIAGNOSTIC SESSION: $passed/$passed PASS")
 }

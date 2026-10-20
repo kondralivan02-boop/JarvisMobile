@@ -83,6 +83,9 @@ class SpeechDiagnosticSession(
 
     fun stop() {
         run.incrementAndGet(); captureAllowed = false
+        // Idle has no active task to acknowledge. The adapter may not even have
+        // constructed a coordinator yet; do not invent an endless STOPPING state.
+        if (state == SpeechCoordinator.State.IDLE) { note = "STOP — активного цикла нет"; publish(); return }
         if (cycle != null) { state = SpeechCoordinator.State.STOPPING; note = "STOP — ожидаем освобождение ASR/TTS"; publish(); cycle?.stop() }
     }
 
