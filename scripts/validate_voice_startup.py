@@ -42,9 +42,9 @@ assert "onFirstPcmFrame = {" in service and "RuntimePresentation.listening()" in
 assert "onBackendReady: () -> Unit" in hearing
 assert "onCaptureStarted: () -> Unit" in hearing
 assert "onFirstPcmFrame: () -> Unit" in hearing
-assert hearing.index("decoder.begin()") < hearing.index("onBackendReady()") < hearing.index("s.start()")
-assert hearing.index("s.start()") < hearing.index("onCaptureStarted()") < hearing.index("val n=s.read(chunk)")
-assert hearing.index("val n=s.read(chunk)") < hearing.index("onFirstPcmFrame()")
+assert hearing.index("decoder.begin()") < hearing.index("notify(epoch, onBackendReady)") < hearing.index("s.start()")
+assert hearing.index("s.start()") < hearing.index("notify(epoch, onCaptureStarted)") < hearing.index("val n=s.read(chunk)")
+assert hearing.index("val n=s.read(chunk)") < hearing.index("notify(epoch, onFirstPcmFrame)")
 assert "record.recordingState==AudioRecord.RECORDSTATE_RECORDING" in pcm
 assert 'results += Result(' in diagnostics and '"Voice startup timing"' in diagnostics
 assert "VoiceStartupTrace.diagnostic()" in diagnostics
