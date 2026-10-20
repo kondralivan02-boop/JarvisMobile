@@ -46,7 +46,8 @@ require(
 )
 require(
     "if (VoiceForegroundService.serviceRunning || voiceModeStartRequested || voiceModeStopPending) {" in text
-    and 'voiceStatus?.text = "Голосовой режим уже слушает.' in text
+    and 'voiceStatus?.text = if (VoiceForegroundService.serviceRunning && VoiceStartupTrace.isListeningReady())' in text
+    and '"Голосовой режим уже слушает.' in text
     and "voice.listen()" in text
     and "voice.cancelListening()" in text,
     "Chat dictation must not start a second recognizer while Voice mode is running",
@@ -135,10 +136,11 @@ require(
     "Voice stop must gate dictation during asynchronous service shutdown",
 )
 require(
-    "waitForVoiceModeStart(16)" in text
+    "waitForVoiceModeStart(50)" in text
     and "if (!voiceModeStartRequested || voiceModeStopPending) return@postDelayed" in text
-    and 'VoiceForegroundService.serviceRunning -> {' in text
-    and 'voiceStatus?.text = "Запуск голосового режима не подтверждён"' in text,
+    and 'VoiceForegroundService.serviceRunning && VoiceStartupTrace.isListeningReady() -> {' in text
+    and 'remainingChecks == 0 -> {' in text
+    and 'else "Запуск голосового режима не подтверждён"' in text,
     "Voice start must time out its pending UI state if Android never starts the service",
 )
 require(

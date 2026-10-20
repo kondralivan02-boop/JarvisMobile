@@ -20,8 +20,9 @@ require('val previousFailed =' in orch and 'startsWith("ERROR:")' in orch,
         "Failed Android execution must be detected before final reply")
 final_reply = orch[orch.find("finalReply = when {"):orch.find("return Outcome(", orch.find("finalReply = when {"))]
 require(
-    "previousFailed ->" in final_reply
-    and final_reply.find("previousFailed ->") < final_reply.find("plannedReply.ifBlank"),
+    "hadActionFailure || previousFailed ->" in final_reply
+    and "CloudNoActionReply.resolve(" in final_reply
+    and final_reply.find("hadActionFailure || previousFailed ->") < final_reply.find("CloudNoActionReply.resolve("),
     "Failure state must override planner wording",
 )
 require('"Не удалось выполнить одно из действий"' in final_reply,

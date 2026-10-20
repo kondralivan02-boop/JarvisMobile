@@ -226,11 +226,11 @@ tasks.matching { it.name == "assembleDiagnosticsLab" }.configureEach {
     finalizedBy("assertDiagnosticsLabApplicationId")
 }
 
-// Lab updates independently at versionCode 8; stable stays at 7; diagnostics stays at 12.
+// Lab updates independently at versionCode 9; stable stays at 7; diagnostics stays at 12.
 extensions.configure<com.android.build.api.variant.ApplicationAndroidComponentsExtension>("androidComponents") {
     onVariants(selector().withBuildType("lab")) { variant ->
         variant.outputs.forEach { output ->
-            output.versionCode.set(8)
+            output.versionCode.set(9)
         }
     }
     onVariants(selector().withBuildType("diagnosticsLab")) { variant ->
