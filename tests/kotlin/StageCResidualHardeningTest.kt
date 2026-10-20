@@ -54,7 +54,7 @@ fun main() {
         { Gate.LiveState(true, 3, request, cancel, 2, 9) }
     fun bound(request: Long = 11): Gate.OwnedBinding {
         val c = cont(request = request)
-        return (Gate.bindOwnership(c, cand(c)) as Gate.BindVerdict.Bound).owned
+        return (Gate.bindOwnership(c, cand(c), TaskOwnershipContract.production) as Gate.BindVerdict.Bound).owned
     }
 
     probe("P1 ownerGeneration is not reused after restart") {
@@ -86,7 +86,7 @@ fun main() {
         // Continuity is no longer a data class with a mutable meaningOrigin field.
         val hasCopy = model::class.java.methods.any { it.name == "copy" }
         check(!hasCopy) { "Continuity still exposes copy()" }
-        val v = Gate.bindOwnership(model, cand(cont()))
+        val v = Gate.bindOwnership(model, cand(cont()), TaskOwnershipContract.production)
         check(v == Gate.BindVerdict.Rejected(Gate.Rejection.NON_USER_MEANING) ||
             v == Gate.BindVerdict.Rejected(Gate.Rejection.ID_MISMATCH)) { "got $v" }
     }
@@ -97,7 +97,7 @@ fun main() {
         // is covered elsewhere. Capability forgery is blocked inside bindOwnership via
         // a same-module reflective attempt only if Candidate were mutable — validate by
         // ensuring only volume capability from Port can bind: re-inspect is the source.
-        val b = Gate.bindOwnership(c, k)
+        val b = Gate.bindOwnership(c, k, TaskOwnershipContract.production)
         check(b is Gate.BindVerdict.Bound)
         val plan = Gate.proposeIfOwned((b as Gate.BindVerdict.Bound).owned, sampler(), world(), now)
             as Gate.Verdict.OwnedProposal
@@ -126,8 +126,8 @@ fun main() {
         val stale = cont(request = 11)
         val staleCand = cand(stale)
         val fresh = cont(request = 12)
-        val owner = (Gate.bindOwnership(fresh, cand(fresh)) as Gate.BindVerdict.Bound).owned
-        val late = Gate.bindOwnership(stale, staleCand)
+        val owner = (Gate.bindOwnership(fresh, cand(fresh), TaskOwnershipContract.production) as Gate.BindVerdict.Bound).owned
+        val late = Gate.bindOwnership(stale, staleCand, TaskOwnershipContract.production)
         check(late == Gate.BindVerdict.Rejected(Gate.Rejection.STALE_BIND)) { "late=$late" }
         val v = Gate.proposeIfOwned(owner, sampler(request = 12), world(), now)
         check(v is Gate.Verdict.OwnedProposal) { "evicted -> $v" }
@@ -137,7 +137,7 @@ fun main() {
         val s = Bridge.ShadowRef(7000, 11, 5, 2, Bridge.MeaningOrigin.USER_TURN)
         val c = Bridge.Verdict.Continuity(s, cog, null, null)
         val k = cand(cont())
-        val v = Gate.bindOwnership(c, k)
+        val v = Gate.bindOwnership(c, k, TaskOwnershipContract.production)
         check(v is Gate.BindVerdict.Rejected) { "got $v" }
         check((v as Gate.BindVerdict.Rejected).reason == Gate.Rejection.ID_MISMATCH ||
             v.reason == Gate.Rejection.FORGED_CANDIDATE) { "reason=${v.reason}" }

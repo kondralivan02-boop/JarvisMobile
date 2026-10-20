@@ -55,7 +55,7 @@ fun main() {
         )
     fun bound(request: Long = 11): TaskOwnedReasoningGate.OwnedBinding {
         val c = cont(request)
-        return (TaskOwnedReasoningGate.bindOwnership(c, cand(c)) as TaskOwnedReasoningGate.BindVerdict.Bound).owned
+        return (TaskOwnedReasoningGate.bindOwnership(c, cand(c), TaskOwnershipContract.production) as TaskOwnedReasoningGate.BindVerdict.Bound).owned
     }
 
     probe("authority stays closed") {

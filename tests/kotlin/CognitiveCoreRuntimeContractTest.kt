@@ -37,8 +37,8 @@ fun main() {
     }
 
     val outcome = CognitiveCoreRuntimeContract.runOwnedVolumeDemo(
-        continuity, meaning, world, now, meaningLive, ownerLive
-    )
+        continuity, meaning, world, now, meaningLive, ownerLive,
+        ownership = TaskOwnershipContract.production)
     verify(outcome is CognitiveCoreRuntimeContract.Outcome.ProposalReady, "proposal ready: $outcome")
     val ready = outcome as CognitiveCoreRuntimeContract.Outcome.ProposalReady
     verify(ready.androidDispatchCount == 0L, "dispatch 0")
@@ -51,8 +51,8 @@ fun main() {
         TaskOwnedReasoningGate.LiveState(true, 3, 99, 5, 2, 9)
     }
     val stale = CognitiveCoreRuntimeContract.runOwnedVolumeDemo(
-        continuity, meaning, world, now, meaningLive, staleLive
-    )
+        continuity, meaning, world, now, meaningLive, staleLive,
+        ownership = TaskOwnershipContract.production)
     verify(stale is CognitiveCoreRuntimeContract.Outcome.Rejected, "stale live rejected: $stale")
 
     println("COGNITIVE_CORE_RUNTIME_CONTRACT_PASS dispatch=0")

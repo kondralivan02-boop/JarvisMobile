@@ -1,21 +1,18 @@
 package io.jarvis.mobile.agent.runtime.cognitive
 
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-
 /**
- * Lab-only owner binding for one user task. It is a consistency envelope, not
+ * Lab-only owner binding for one user task. Consistency envelope only — not
  * authentication, permission, a planner, or an Android execution gate.
  *
- * A2.2: ownership state lives in a [Store]. The default [production] store is
- * process-wide for real user / [CognitiveShadowLabAdapter] observes.
- * Diagnostic Isolated runs get a **separate** [Store] so concurrent
- * [CognitiveShadowDiagAdapter] observes cannot supersede production ownership
- * (and vice versa). Model, CELL and reasoning results still grant no Android authority.
+ * A2 stabilization: ownership state lives in a [Store]. The [production] store is
+ * the sole live production realm (exactly one live owner). Diagnostic Isolated
+ * adapters receive a **separate** [Store] passed **explicitly** into the gate /
+ * [CognitiveCoreRuntimeContract] path — never chosen via ThreadLocal or silent
+ * fallback. Model / CELL / reasoning still grant no Android authority.
  *
- * Within one store: at most one binding is live. Re-issue supersedes the previous
- * owner. STOP/cancel drops that store's live slot. [restart] clears the live slot
- * but never rewinds [Identity.ownerGeneration].
+ * Within one store: at most one binding is live; re-issue supersedes; cancel drops
+ * that store's slot. [restart] clears the live slot but never rewinds
+ * [Identity.ownerGeneration].
  */
 object TaskOwnershipContract {
     const val LIVE_INTEGRATION_ENABLED: Boolean = false
@@ -34,36 +31,31 @@ object TaskOwnershipContract {
     ) {
         init {
             require(shadowTaskId > 0 && cognitiveTaskId > 0 && ledgerTaskId > 0)
-            require(shadowTaskId != cognitiveTaskId && shadowTaskId != ledgerTaskId &&
-                cognitiveTaskId != ledgerTaskId)
-            require(sessionGeneration >= 0 && requestGeneration > 0 &&
-                cancellationEpoch >= 0 && meaningRevision > 0 && worldEpoch > 0)
+            require(
+                shadowTaskId != cognitiveTaskId && shadowTaskId != ledgerTaskId &&
+                    cognitiveTaskId != ledgerTaskId
+            )
+            require(
+                sessionGeneration >= 0 && requestGeneration > 0 &&
+                    cancellationEpoch >= 0 && meaningRevision > 0 && worldEpoch > 0
+            )
             require(ownerGeneration > 0)
         }
     }
 
     /**
-     * Per-realm ownership slot. Production and diagnostic Isolated each hold
-     * their own instance; they do not share [live].
+     * Per-realm ownership slot. Open so JVM test fixtures may subclass to add
+     * synchronization hooks — production [Store] instances used by Lab runtime
+     * carry **no** issue-blocking latches.
      */
-    class Store {
+    open class Store {
         private var nextOwnerGeneration = 0L
         private var live: Binding? = null
         private val gate = Any()
 
-        /** Test hooks: fire after live is published, await outside the store lock. */
-        @Volatile var enteredIssueLatch: CountDownLatch? = null
-        @Volatile var continueIssueLatch: CountDownLatch? = null
-        @Volatile var issueHookAwaitMs: Long = 5_000L
-
-        fun clearIssueHooks() {
-            enteredIssueLatch = null
-            continueIssueLatch = null
-        }
-
         fun liveOwner(): Binding? = synchronized(gate) { live }
 
-        fun issue(
+        open fun issue(
             shadowTaskId: Long,
             cognitiveTaskId: Long,
             ledgerTaskId: Long,
@@ -74,10 +66,9 @@ object TaskOwnershipContract {
             worldEpoch: Long
         ): Binding {
             check(!LIVE_INTEGRATION_ENABLED) { "LIVE_INTEGRATION_DISABLED" }
-            val binding: Binding
             synchronized(gate) {
                 val generation = ++nextOwnerGeneration
-                binding = Binding.create(
+                val binding = Binding.create(
                     Identity(
                         shadowTaskId, cognitiveTaskId, ledgerTaskId,
                         sessionGeneration, requestGeneration, cancellationEpoch,
@@ -85,63 +76,24 @@ object TaskOwnershipContract {
                     ),
                     this
                 )
-                // Supersede any previous live owner **in this store only**.
                 live = binding
+                return binding
             }
-            // Hooks outside the lock so a peer store/thread can issue concurrently.
-            // One-shot: clear after the first wait so a multi-observe runAuto is not stuck.
-            val entered = enteredIssueLatch
-            val cont = continueIssueLatch
-            enteredIssueLatch = null
-            continueIssueLatch = null
-            entered?.countDown()
-            if (cont != null && !cont.await(issueHookAwaitMs, TimeUnit.MILLISECONDS)) {
-                // Timed out waiting for test release — still return binding; caller
-                // may observe STALE/NO_OWNER if a peer superseded meanwhile (same store).
-            }
-            return binding
         }
 
-        /** STOP / caller cancellation of the live owner in this store. */
         fun cancel(binding: Binding) {
             synchronized(gate) {
-                if (live === binding) {
-                    live = null
-                }
+                if (live === binding) live = null
             }
         }
 
-        /**
-         * Process/test reset of this store's live slot. Restores no authority.
-         * Does not rewind ownerGeneration.
-         */
         fun restart() {
-            synchronized(gate) {
-                live = null
-            }
+            synchronized(gate) { live = null }
         }
     }
 
-    /** Process-wide production ownership realm (user / LabAdapter path). */
+    /** Sole production ownership realm (user / [CognitiveShadowLabAdapter]). */
     val production: Store = Store()
-
-    private val overrideStore = ThreadLocal<Store?>()
-
-    private fun active(): Store = overrideStore.get() ?: production
-
-    /**
-     * Run [block] with [store] as the active ownership realm on this thread.
-     * Nested calls restore the previous override.
-     */
-    fun <T> withStore(store: Store, block: () -> T): T {
-        val previous = overrideStore.get()
-        overrideStore.set(store)
-        return try {
-            block()
-        } finally {
-            if (previous == null) overrideStore.remove() else overrideStore.set(previous)
-        }
-    }
 
     class Binding private constructor(
         val identity: Identity,
@@ -152,10 +104,6 @@ object TaskOwnershipContract {
         val taskCompleted: Boolean get() = false
         val androidDispatched: Boolean get() = false
 
-        /**
-         * True only while this exact binding instance is the live owner **of its
-         * [store]** and the caller-supplied live fields still match the frozen identity.
-         */
         fun current(
             active: Boolean,
             sessionGeneration: Long,
@@ -180,7 +128,9 @@ object TaskOwnershipContract {
         }
     }
 
-    fun liveOwner(): Binding? = active().liveOwner()
+    // --- Production-realm convenience (explicit production only; not a fallback) ---
+
+    fun liveOwner(): Binding? = production.liveOwner()
 
     fun issue(
         shadowTaskId: Long,
@@ -191,19 +141,17 @@ object TaskOwnershipContract {
         cancellationEpoch: Long,
         meaningRevision: Long,
         worldEpoch: Long
-    ): Binding = active().issue(
+    ): Binding = production.issue(
         shadowTaskId, cognitiveTaskId, ledgerTaskId,
         sessionGeneration, requestGeneration, cancellationEpoch,
         meaningRevision, worldEpoch
     )
 
-    /** Cancels [binding] in **its** store (not merely the thread-active store). */
     fun cancel(binding: Binding) {
         binding.store.cancel(binding)
     }
 
-    /** Clears the thread-active store's live slot (production unless [withStore]). */
     fun restart() {
-        active().restart()
+        production.restart()
     }
 }

@@ -45,30 +45,9 @@ object LabCognitiveShadowRunner {
     @Volatile
     private var last: Report? = null
 
-    /**
-     * JVM-only: arm ownership issue latches on the next [runAuto] Isolated store
-     * before it starts observing. Cleared after install. Not used by Lab UI.
-     */
-    @Volatile private var pendingDiagEnteredIssue: CountDownLatch? = null
-    @Volatile private var pendingDiagContinueIssue: CountDownLatch? = null
+    /** Last Isolated ownership store from the most recent [runAuto] (read-only). */
     @Volatile private var lastDiagOwnershipStore: TaskOwnershipContract.Store? = null
 
-    fun armNextRunAutoOwnershipIssueHooks(
-        entered: CountDownLatch,
-        continueLatch: CountDownLatch
-    ) {
-        pendingDiagEnteredIssue = entered
-        pendingDiagContinueIssue = continueLatch
-    }
-
-    fun clearRunAutoOwnershipIssueHooks() {
-        pendingDiagEnteredIssue = null
-        pendingDiagContinueIssue = null
-        lastDiagOwnershipStore?.clearIssueHooks()
-        lastDiagOwnershipStore = null
-    }
-
-    /** Last Isolated ownership store from [runAuto] (JVM attribution / teardown). */
     fun lastRunAutoOwnershipStore(): TaskOwnershipContract.Store? = lastDiagOwnershipStore
 
     fun lastReport(): Report? = last
@@ -112,13 +91,12 @@ object LabCognitiveShadowRunner {
     }
 
     /**
-     * Hard production isolation gates (providers/enabled/taskSource/epoch/task).
-     * Returns null on success, or an error string.
-     *
-     * Stats / lastObservation: when observes are unchanged, they must be identical
-     * (diagnostics alone). When observes increase, that is attributed to a possible
-     * concurrent user — callers treat [StatsDrift] as INCONCLUSIVE, not FAIL.
-     * JVM probes prove attribution via an independent user hit counter ≠ tautology.
+     * Strict production isolation.
+     * - Provider/enabled/taskSource/ownership-adjacent identity changes → FAIL.
+     * - Stats/lastObservation change without [attributedProductionObserves] matching
+     *   the observes delta → FAIL (diagnostic leak or unattributed drift).
+     * - Stats/lastObservation change with independent attribution equal to the
+     *   observes delta → StatsDrift (INCONCLUSIVE), never assumed from a race.
      */
     private sealed class ProductionGate {
         data object Ok : ProductionGate()
@@ -126,7 +104,11 @@ object LabCognitiveShadowRunner {
         data class Failed(val detail: String) : ProductionGate()
     }
 
-    private fun gateProductionUnchanged(before: ProductionSnapshot, detail: String): ProductionGate {
+    private fun gateProductionUnchanged(
+        before: ProductionSnapshot,
+        detail: String,
+        attributedProductionObserves: (() -> Long)? = null
+    ): ProductionGate {
         val after = captureProduction()
         if (after.epoch < before.epoch) {
             return ProductionGate.Failed("$detail: epoch went backwards ${before.epoch}→${after.epoch}")
@@ -176,29 +158,20 @@ object LabCognitiveShadowRunner {
                 "$detail: production observes decreased ${before.stats.observes}→${after.stats.observes}"
             )
         }
-        if (observesDelta == 0L) {
-            if (after.stats != before.stats || after.lastObservation !== before.lastObservation) {
-                // In-flight production observe may complete during runAuto after the
-                // opening snapshot already counted its observes++ (A2.2 interleave).
-                return ProductionGate.StatsDrift(
-                    "$detail: production counter/lastObservation drift with observes delta=0 " +
-                        "(in-flight user?): ${before.stats}→${after.stats}"
-                )
-            }
-            return ProductionGate.Ok
-        }
-        // observesDelta > 0: possible concurrent user. Hard fields already OK.
-        if (after.stats.rejected < before.stats.rejected ||
-            after.stats.verified < before.stats.verified ||
-            after.stats.seen < before.stats.seen
-        ) {
-            return ProductionGate.Failed(
-                "$detail: production stats counters went backwards under observes growth"
+        val statsChanged = after.stats != before.stats
+        val lastChanged = after.lastObservation !== before.lastObservation
+        if (!statsChanged && !lastChanged) return ProductionGate.Ok
+        val attributed = attributedProductionObserves?.invoke()
+        if (attributed != null && attributed == observesDelta) {
+            return ProductionGate.StatsDrift(
+                "$detail: production observes +$observesDelta independently attributed to user path; " +
+                    "providers/enabled/taskSource unchanged"
             )
         }
-        return ProductionGate.StatsDrift(
-            "$detail: production observes +$observesDelta (possible concurrent user); " +
-                "providers/enabled/taskSource unchanged. JVM attribution required."
+        return ProductionGate.Failed(
+            "$detail: production stats/lastObservation changed without matching attribution " +
+                "(delta=$observesDelta attributed=$attributed) " +
+                "${before.stats}→${after.stats}"
         )
     }
 
@@ -209,14 +182,8 @@ object LabCognitiveShadowRunner {
      */
     private class IsolatedDiag {
         val iso: CognitiveShadowPort.Isolated = CognitiveShadowPort.isolatedForTests()
-        /** A2.2: private ownership store — independent of [TaskOwnershipContract.production]. */
-        val ownershipStore = TaskOwnershipContract.Store().also { store ->
-            lastDiagOwnershipStore = store
-            pendingDiagEnteredIssue?.let { store.enteredIssueLatch = it }
-            pendingDiagContinueIssue?.let { store.continueIssueLatch = it }
-            pendingDiagEnteredIssue = null
-            pendingDiagContinueIssue = null
-        }
+        /** Private ownership store — independent of [TaskOwnershipContract.production]. */
+        val ownershipStore = TaskOwnershipContract.Store().also { lastDiagOwnershipStore = it }
         val adapter = CognitiveShadowDiagAdapter(ownershipStore)
         val mock = MockShadowSession()
         val session = AtomicLong(1L)
@@ -282,7 +249,6 @@ object LabCognitiveShadowRunner {
 
         fun teardown() {
             adapter.clearRaceHooks()
-            ownershipStore.clearIssueHooks()
             ownershipStore.restart()
             iso.install(null)
             iso.resetProvidersForTests()
@@ -294,7 +260,13 @@ object LabCognitiveShadowRunner {
         }
     }
 
-    fun runAuto(): Report {
+    /**
+     * @param attributedProductionObserves independent ledger of production-path observes
+     *   during this run (read at gate time; e.g. AtomicLong incremented only by a real
+     *   [CognitiveShadowLabAdapter] / user observe). Required for INCONCLUSIVE when
+     *   production stats change; mismatch or missing attribution with stats drift → FAIL.
+     */
+    fun runAuto(attributedProductionObserves: (() -> Long)? = null): Report {
         val started = System.nanoTime()
         val probes = mutableListOf<Probe>()
         var androidDispatch = 0L
@@ -876,7 +848,11 @@ object LabCognitiveShadowRunner {
                 "TRUSTED_DEVICE_INSTALL_FORBIDDEN"
             }
 
-            when (val gate = gateProductionUnchanged(productionBefore, "end-of-runAuto")) {
+            when (
+                val gate = gateProductionUnchanged(
+                    productionBefore, "end-of-runAuto", attributedProductionObserves
+                )
+            ) {
                 is ProductionGate.Ok ->
                     pass(
                         "production_snapshot_unchanged_after_diag",
@@ -905,7 +881,11 @@ object LabCognitiveShadowRunner {
         }
 
         // Final hard gate: production providers/enabled/task must still match.
-        when (val gate = gateProductionUnchanged(productionBefore, "post-teardown")) {
+        when (
+            val gate = gateProductionUnchanged(
+                productionBefore, "post-teardown", attributedProductionObserves
+            )
+        ) {
             is ProductionGate.Ok -> { /* identical */ }
             is ProductionGate.StatsDrift ->
                 inconclusive("production_isolation_gate", gate.detail)

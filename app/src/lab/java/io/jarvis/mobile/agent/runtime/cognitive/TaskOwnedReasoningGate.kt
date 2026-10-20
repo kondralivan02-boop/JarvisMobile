@@ -126,9 +126,15 @@ object TaskOwnedReasoningGate {
      * Refuses to replace a fresher live owner for the same shadow task.
      * Does not propose and does not dispatch.
      */
+    /**
+     * Issues the live owner on the **explicit** [ownership] store.
+     * Missing/ambiguous realm is not allowed — callers must pass the Store
+     * (production or a private diagnostic store). No ThreadLocal fallback.
+     */
     fun bindOwnership(
         continuity: TaskContinuityBridge.Verdict.Continuity,
         candidate: CognitiveVolumeMeaningPort.Verdict.Candidate,
+        ownership: TaskOwnershipContract.Store,
         live: (() -> LiveState)? = null
     ): BindVerdict {
         if (LIVE_INTEGRATION_ENABLED) return BindVerdict.Disabled
@@ -162,14 +168,14 @@ object TaskOwnedReasoningGate {
                 return BindVerdict.Rejected(Rejection.STALE_OWNER)
             }
         }
-        val existing = TaskOwnershipContract.liveOwner()
+        val existing = ownership.liveOwner()
         if (existing != null &&
             existing.identity.shadowTaskId == continuity.shadow.taskId &&
             continuity.shadow.requestGeneration < existing.identity.requestGeneration) {
             return BindVerdict.Rejected(Rejection.STALE_BIND)
         }
         return try {
-            val binding = TaskOwnershipContract.issue(
+            val binding = ownership.issue(
                 shadowTaskId = continuity.shadow.taskId,
                 cognitiveTaskId = continuity.cognitive.cognitiveTaskId,
                 ledgerTaskId = continuity.cognitive.ledgerTaskId,

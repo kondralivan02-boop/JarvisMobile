@@ -144,7 +144,7 @@ fun main() {
                 CognitiveVolumeMeaningPort.LiveState(true, 5, 3, 11, 2)
             )
         ) as CognitiveVolumeMeaningPort.Verdict.Candidate
-        val v = TaskOwnedReasoningGate.bindOwnership(model, cand)
+        val v = TaskOwnedReasoningGate.bindOwnership(model, cand, TaskOwnershipContract.production)
         check(v == TaskOwnedReasoningGate.BindVerdict.Rejected(
             TaskOwnedReasoningGate.Rejection.NON_USER_MEANING
         )) { "MODEL bind: $v" }

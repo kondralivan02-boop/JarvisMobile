@@ -803,7 +803,7 @@ object LabCognitiveMemoryV3Runner {
         )
         val cand = candResult as? CognitiveVolumeMeaningPort.Verdict.Candidate
             ?: return null to "candidate:$candResult"
-        val bindResult = TaskOwnedReasoningGate.bindOwnership(c, cand)
+        val bindResult = TaskOwnedReasoningGate.bindOwnership(c, cand, TaskOwnershipContract.production)
         val bound = bindResult as? TaskOwnedReasoningGate.BindVerdict.Bound
         return bound to if (bound == null) "bind:$bindResult" else null
     }
@@ -858,7 +858,7 @@ object LabCognitiveMemoryV3Runner {
                     // Do not restart — supersede in place like the stress harness.
                     val newer = continuityOf(requestGeneration = requestGeneration + 1)
                     val newerCand = candidateOf(newer)
-                    TaskOwnedReasoningGate.bindOwnership(newer, newerCand)
+                    TaskOwnedReasoningGate.bindOwnership(newer, newerCand, TaskOwnershipContract.production)
                 }
                 return world.observations[index]
             }

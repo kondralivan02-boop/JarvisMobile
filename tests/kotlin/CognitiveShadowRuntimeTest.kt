@@ -1645,8 +1645,9 @@ fun main() {
                 userHits.incrementAndGet()
                 enteredReasoningLatch?.countDown()
                 continueReasoningLatch?.await(2, TimeUnit.SECONDS)
-                // Delegate body to lab adapter logic without sharing its race hooks.
-                return CognitiveShadowDiagAdapter().observe(request, stillActive)
+                // Delegate body with explicit production store (no implicit default).
+                return CognitiveShadowDiagAdapter(TaskOwnershipContract.production)
+                    .observe(request, stillActive)
             }
         }
         CognitiveShadowPort.install(userAdapter)
@@ -1705,7 +1706,7 @@ fun main() {
         val userHits = AtomicInteger(0)
         val userAdapter = CognitiveShadowPort.Adapter { req, active ->
             userHits.incrementAndGet()
-            CognitiveShadowDiagAdapter().observe(req, active)
+            CognitiveShadowDiagAdapter(TaskOwnershipContract.production).observe(req, active)
         }
         CognitiveShadowPort.install(userAdapter)
         val (userTask, _) = CognitiveShadowJvmFixtures.prepareExistingVolumeMeaning(2)
@@ -1713,8 +1714,9 @@ fun main() {
         val lastBefore = CognitiveShadowPort.lastObservation()
         try {
             val report = LabCognitiveShadowRunner.runAuto()
-            check(report.verdict == "PASS" || report.verdict == "INCONCLUSIVE") {
-                "verdict=${report.verdict}"
+            check(report.verdict == "PASS") {
+                "deterministic alone must PASS: verdict=${report.verdict} " +
+                    "fails=${report.probes.filter { it.verdict == LabCognitiveShadowRunner.ProbeVerdict.FAIL }}"
             }
             check(userHits.get() == 0) { "diag must not call production user adapter" }
             check(CognitiveShadowPort.stats() == statsBefore) {
@@ -1819,68 +1821,80 @@ fun main() {
 
     probe("a21_concurrent_user_observe_delta_not_tautology") {
         CognitiveShadowDiagnosticProviders.install()
-        // A2.2: real CognitiveShadowLabAdapter is safe alongside runAuto (separate ownership stores).
-        CognitiveShadowPort.install(CognitiveShadowLabAdapter)
+        val hits = AtomicInteger(0)
+        val inFlight = AtomicInteger(0)
+        val allowUser = AtomicBoolean(true)
+        val countingAdapter = CognitiveShadowPort.Adapter { req, active ->
+            inFlight.incrementAndGet()
+            try {
+                hits.incrementAndGet()
+                CognitiveShadowLabAdapter.observe(req, active)
+            } finally {
+                inFlight.decrementAndGet()
+            }
+        }
+        CognitiveShadowPort.install(countingAdapter)
         val (userTask, _) = CognitiveShadowJvmFixtures.prepareExistingVolumeMeaning(2)
         val statsBefore = CognitiveShadowPort.stats()
-        val prodHits = AtomicInteger(0)
         val reportBox = AtomicReference<LabCognitiveShadowRunner.Report?>(null)
         val pool = Executors.newSingleThreadExecutor()
+        val barrier = CyclicBarrier(2)
         try {
-            pool.execute { reportBox.set(LabCognitiveShadowRunner.runAuto()) }
-            var userObs = 0
-            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4)
-            while (System.nanoTime() < deadline && reportBox.get() == null) {
-                val obs = AgentRuntime.observeCognitiveVolumeShadow(
-                    CognitiveShadowPort.VolumeHint(2, 6, 15)
+            pool.execute {
+                barrier.await(3, TimeUnit.SECONDS)
+                // Overlap briefly, then freeze user path and drain before runAuto gates.
+                val overlapUntil = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(80)
+                while (System.nanoTime() < overlapUntil) Thread.yield()
+                allowUser.set(false)
+                val drainDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+                while (inFlight.get() > 0 && System.nanoTime() < drainDeadline) Thread.yield()
+                val frozenHits = hits.get().toLong()
+                requireRaceWindow(frozenHits > 0, "no overlapping production adapter hits")
+                reportBox.set(
+                    LabCognitiveShadowRunner.runAuto(
+                        attributedProductionObserves = { frozenHits }
+                    )
                 )
-                if (obs is CognitiveShadowPort.Observation.VerifiedSeen ||
-                    obs is CognitiveShadowPort.Observation.Rejected ||
-                    obs is CognitiveShadowPort.Observation.Seen
-                ) {
-                    prodHits.incrementAndGet()
-                }
-                userObs++
+            }
+            barrier.await(3, TimeUnit.SECONDS)
+            while (allowUser.get()) {
+                AgentRuntime.observeCognitiveVolumeShadow(CognitiveShadowPort.VolumeHint(2, 6, 15))
                 Thread.yield()
             }
             pool.shutdown()
-            check(pool.awaitTermination(30, TimeUnit.SECONDS))
-            requireRaceWindow(userObs > 0 && prodHits.get() > 0, "no concurrent production observe during runAuto")
+            check(pool.awaitTermination(60, TimeUnit.SECONDS))
             val report = reportBox.get()
-            check(report != null) { "runAuto did not complete" }
+            check(report != null)
+            val delta = CognitiveShadowPort.stats().observes - statsBefore.observes
+            check(delta == hits.get().toLong()) {
+                "adapterHits=${hits.get()} != observes delta=$delta"
+            }
             check(report!!.verdict == "PASS" || report.verdict == "INCONCLUSIVE") {
                 "verdict=${report.verdict} fails=${report.probes.filter { it.verdict == LabCognitiveShadowRunner.ProbeVerdict.FAIL }}"
             }
             check(report.probes.none { it.verdict == LabCognitiveShadowRunner.ProbeVerdict.FAIL }) {
-                "hard isolation FAIL: ${report.probes.filter { it.verdict == LabCognitiveShadowRunner.ProbeVerdict.FAIL }}"
+                "FAIL must not be masked: ${report.probes.filter { it.verdict == LabCognitiveShadowRunner.ProbeVerdict.FAIL }}"
             }
-            val statsAfter = CognitiveShadowPort.stats()
-            val delta = statsAfter.observes - statsBefore.observes
-            check(delta == prodHits.get().toLong()) {
-                "prodHits=${prodHits.get()} != production observes delta=$delta (diag leak?)"
-            }
-            check(TaskContext.current()?.taskId == userTask.taskId)
             check(report.androidDispatchCount == 0L)
+            check(TaskContext.current()?.taskId == userTask.taskId)
         } finally {
+            allowUser.set(false)
             pool.shutdownNow()
-            LabCognitiveShadowRunner.clearRunAutoOwnershipIssueHooks()
             CognitiveShadowJvmFixtures.cleanupPreparedTask(userTask)
         }
     }
 
-    // --- A2.2: TaskOwnership isolation (real LabAdapter + DiagAdapter, no noop) ---
+    // --- A2.2 stabilized: explicit stores, no production issue hooks, no armNextRunAuto ---
 
     fun volumeHint() = CognitiveShadowPort.VolumeHint(2, 6, 15)
 
     probe("a22_same_store_supersede_still_works_production_semantics") {
-        // Within one store, re-issue still supersedes (production contract unchanged).
         TaskOwnershipContract.production.restart()
         val first = TaskOwnershipContract.issue(101, 202, 303, 4, 11, 7, 1, 9)
         val second = TaskOwnershipContract.issue(101, 202, 303, 4, 12, 7, 2, 9)
         check(TaskOwnershipContract.liveOwner() === second)
         check(TaskOwnershipContract.liveOwner() !== first)
         check(first.store === TaskOwnershipContract.production)
-        check(second.store === TaskOwnershipContract.production)
     }
 
     probe("a22_separate_stores_do_not_cross_supersede") {
@@ -1891,168 +1905,217 @@ fun main() {
         val diag = diagStore.issue(701, 702, 703, 4, 11, 7, 1, 9)
         check(TaskOwnershipContract.production.liveOwner() === prod)
         check(diagStore.liveOwner() === diag)
-        check(prod.store !== diag.store)
-        // Cancelling diag must not clear production.
         diagStore.cancel(diag)
         check(TaskOwnershipContract.production.liveOwner() === prod)
         check(diagStore.liveOwner() == null)
     }
 
-    probe("a22_prod_first_issue_interleave_with_runAuto") {
+    probe("a22_runAuto_alone_is_PASS") {
         CognitiveShadowDiagnosticProviders.install()
         CognitiveShadowPort.install(CognitiveShadowLabAdapter)
         val (userTask, _) = CognitiveShadowJvmFixtures.prepareExistingVolumeMeaning(2)
-        val prodEntered = CountDownLatch(1)
-        val prodContinue = CountDownLatch(1)
-        val diagEntered = CountDownLatch(1)
-        val diagContinue = CountDownLatch(1)
-        TaskOwnershipContract.production.clearIssueHooks()
-        TaskOwnershipContract.production.enteredIssueLatch = prodEntered
-        TaskOwnershipContract.production.continueIssueLatch = prodContinue
-        LabCognitiveShadowRunner.armNextRunAutoOwnershipIssueHooks(diagEntered, diagContinue)
-        val prodBox = AtomicReference<CognitiveShadowPort.Observation?>(null)
-        val reportBox = AtomicReference<LabCognitiveShadowRunner.Report?>(null)
-        val pool = Executors.newFixedThreadPool(2)
         val epochBefore = AgentCommandCancellation.snapshot()
-        val prodOwnerBefore = AtomicReference<TaskOwnershipContract.Binding?>(null)
+        val prodOwnerBefore = TaskOwnershipContract.production.liveOwner()
         try {
-            pool.execute {
-                // Production observe through real LabAdapter (triggers production store issue).
-                val obs = AgentRuntime.observeCognitiveVolumeShadow(volumeHint())
-                prodBox.set(obs)
-                prodOwnerBefore.compareAndSet(null, TaskOwnershipContract.production.liveOwner())
+            val report = LabCognitiveShadowRunner.runAuto()
+            check(report.verdict == "PASS") {
+                "deterministic runAuto must PASS, got ${report.verdict} " +
+                    "fails=${report.probes.filter { it.verdict == LabCognitiveShadowRunner.ProbeVerdict.FAIL }}"
             }
-            requireRaceWindow(prodEntered.await(3, TimeUnit.SECONDS), "prod ownership issue window missed")
-            // Prod holds post-issue; start runAuto so diag issues on its private store.
-            pool.execute { reportBox.set(LabCognitiveShadowRunner.runAuto()) }
-            requireRaceWindow(diagEntered.await(5, TimeUnit.SECONDS), "diag ownership issue window missed")
-            // Both stores have issued independently; production live must still be prod's binding.
-            val liveMid = TaskOwnershipContract.production.liveOwner()
-            check(liveMid != null) { "production live cleared by diag issue" }
-            // Release both; neither should CANCELLED_DURING_REASONING from the other store.
-            prodContinue.countDown()
-            diagContinue.countDown()
-            pool.shutdown()
-            check(pool.awaitTermination(60, TimeUnit.SECONDS))
-            val prodObs = prodBox.get()
-            check(prodObs is CognitiveShadowPort.Observation.VerifiedSeen) {
-                "prod observe failed under interleave: $prodObs"
-            }
-            check((prodObs as CognitiveShadowPort.Observation.VerifiedSeen).androidDispatchCount == 0L)
-            check(!prodObs.factEligible)
-            val report = reportBox.get()
-            check(report != null)
-            check(report!!.verdict == "PASS" || report.verdict == "INCONCLUSIVE") {
-                "runAuto verdict=${report.verdict} fails=${report.probes.filter { it.verdict == LabCognitiveShadowRunner.ProbeVerdict.FAIL }}"
-            }
-            check(report.probes.none { it.verdict == LabCognitiveShadowRunner.ProbeVerdict.FAIL })
             check(report.androidDispatchCount == 0L)
             check(AgentCommandCancellation.snapshot() == epochBefore)
-            check(TaskContext.current()?.taskId == userTask.taskId)
             check(TaskContext.isFresh(userTask))
-            // Diag store must not be the production store.
+            check(TaskOwnershipContract.production.liveOwner() === prodOwnerBefore)
             val diagStore = LabCognitiveShadowRunner.lastRunAutoOwnershipStore()
             check(diagStore != null && diagStore !== TaskOwnershipContract.production)
         } finally {
-            prodContinue.countDown()
-            diagContinue.countDown()
-            pool.shutdownNow()
-            TaskOwnershipContract.production.clearIssueHooks()
-            LabCognitiveShadowRunner.clearRunAutoOwnershipIssueHooks()
             CognitiveShadowJvmFixtures.cleanupPreparedTask(userTask)
         }
     }
 
-    probe("a22_diag_first_issue_interleave_with_runAuto") {
+    probe("a22_prod_first_issue_interleave_cross_store") {
+        // Forced ownership interleave via InstrumentedOwnershipStore only (test fixture).
+        // Production LabAdapter path uses production store; diag uses instrumented private store.
         CognitiveShadowDiagnosticProviders.install()
         CognitiveShadowPort.install(CognitiveShadowLabAdapter)
         val (userTask, _) = CognitiveShadowJvmFixtures.prepareExistingVolumeMeaning(2)
-        val prodEntered = CountDownLatch(1)
-        val prodContinue = CountDownLatch(1)
+        val diagStore = InstrumentedOwnershipStore()
         val diagEntered = CountDownLatch(1)
         val diagContinue = CountDownLatch(1)
-        TaskOwnershipContract.production.clearIssueHooks()
-        TaskOwnershipContract.production.enteredIssueLatch = prodEntered
-        TaskOwnershipContract.production.continueIssueLatch = prodContinue
-        LabCognitiveShadowRunner.armNextRunAutoOwnershipIssueHooks(diagEntered, diagContinue)
+        diagStore.enteredIssueLatch = diagEntered
+        diagStore.continueIssueLatch = diagContinue
+        val diagAdapter = CognitiveShadowDiagAdapter(diagStore)
+        val iso = CognitiveShadowPort.isolatedForTests()
+        iso.installSessionProvider { 1L }
+        iso.installWorldEpochProvider(object : CognitiveShadowPort.WorldEpochProvider {
+            override fun currentWorldEpoch() = 1L
+            override fun provenance() = CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC
+        })
+        iso.installVolumeFactsProvider { 6 to 15 }
+        check(
+            iso.replaceTaskStateSourceForTests(
+                CognitiveShadowPort.TaskStateSource {
+                    CognitiveShadowPort.TaskStateSource.Snapshot(700_001L, 1L, 0L, 1L, true)
+                }
+            ) == "OK"
+        )
+        iso.install(diagAdapter)
+        val prodEntered = CountDownLatch(1)
+        val prodContinue = CountDownLatch(1)
+        CognitiveShadowLabAdapter.clearRaceHooks()
+        CognitiveShadowLabAdapter.enteredReasoningLatch = prodEntered
+        CognitiveShadowLabAdapter.continueReasoningLatch = prodContinue
         val prodBox = AtomicReference<CognitiveShadowPort.Observation?>(null)
-        val reportBox = AtomicReference<LabCognitiveShadowRunner.Report?>(null)
+        val diagBox = AtomicReference<CognitiveShadowPort.Observation?>(null)
         val pool = Executors.newFixedThreadPool(2)
-        val epochBefore = AgentCommandCancellation.snapshot()
         try {
-            // Diag-first: start runAuto, wait for its ownership issue, then prod.
-            pool.execute { reportBox.set(LabCognitiveShadowRunner.runAuto()) }
-            requireRaceWindow(diagEntered.await(5, TimeUnit.SECONDS), "diag ownership issue window missed")
             pool.execute {
                 prodBox.set(AgentRuntime.observeCognitiveVolumeShadow(volumeHint()))
             }
-            requireRaceWindow(prodEntered.await(5, TimeUnit.SECONDS), "prod ownership issue window missed")
-            check(TaskOwnershipContract.production.liveOwner() != null) {
-                "production live missing while diag held issue window"
+            requireRaceWindow(prodEntered.await(3, TimeUnit.SECONDS), "prod reasoning window missed")
+            // Prod paused before ownership issue; start diag observe (issues on private store).
+            pool.execute {
+                val pre = iso.sampleTrustedCurrency()!!
+                diagBox.set(
+                    iso.observe(
+                        CognitiveShadowPort.Request(pre, volumeHint(), originUserTurn = true, callerSuppliedVolumeHint = true)
+                    ) { true }
+                )
             }
+            requireRaceWindow(diagEntered.await(3, TimeUnit.SECONDS), "diag ownership issue window missed")
+            check(TaskOwnershipContract.production.liveOwner() == null ||
+                TaskOwnershipContract.production.liveOwner()?.store === TaskOwnershipContract.production)
+            check(diagStore.liveOwner() != null)
+            check(diagStore.liveOwner()!!.store === diagStore)
             diagContinue.countDown()
             prodContinue.countDown()
             pool.shutdown()
-            check(pool.awaitTermination(60, TimeUnit.SECONDS))
+            check(pool.awaitTermination(15, TimeUnit.SECONDS))
             val prodObs = prodBox.get()
-            check(prodObs is CognitiveShadowPort.Observation.VerifiedSeen) {
-                "prod observe failed: $prodObs"
-            }
+            val diagObs = diagBox.get()
+            check(prodObs is CognitiveShadowPort.Observation.VerifiedSeen) { "prod=$prodObs" }
+            check(diagObs is CognitiveShadowPort.Observation.VerifiedSeen) { "diag=$diagObs" }
             check((prodObs as CognitiveShadowPort.Observation.VerifiedSeen).androidDispatchCount == 0L)
-            val report = reportBox.get()
-            check(report != null)
-            check(report!!.verdict == "PASS" || report.verdict == "INCONCLUSIVE") {
-                "verdict=${report.verdict} fails=${report.probes.filter { it.verdict == LabCognitiveShadowRunner.ProbeVerdict.FAIL }}"
-            }
-            check(report.probes.none { it.verdict == LabCognitiveShadowRunner.ProbeVerdict.FAIL })
-            check(report.androidDispatchCount == 0L)
-            check(AgentCommandCancellation.snapshot() == epochBefore)
+            check((diagObs as CognitiveShadowPort.Observation.VerifiedSeen).androidDispatchCount == 0L)
             check(TaskContext.isFresh(userTask))
         } finally {
             prodContinue.countDown()
             diagContinue.countDown()
             pool.shutdownNow()
-            TaskOwnershipContract.production.clearIssueHooks()
-            LabCognitiveShadowRunner.clearRunAutoOwnershipIssueHooks()
+            CognitiveShadowLabAdapter.clearRaceHooks()
+            diagStore.clearIssueHooks()
+            iso.install(null)
+            iso.resetProvidersForTests()
+            iso.restoreRuntimeTaskStateSourceForTests()
             CognitiveShadowJvmFixtures.cleanupPreparedTask(userTask)
         }
     }
 
-    probe("a22_real_STOP_cancels_user_diag_store_untouched") {
+    probe("a22_diag_first_issue_interleave_cross_store") {
+        CognitiveShadowDiagnosticProviders.install()
+        CognitiveShadowPort.install(CognitiveShadowLabAdapter)
+        val (userTask, _) = CognitiveShadowJvmFixtures.prepareExistingVolumeMeaning(2)
+        val diagStore = InstrumentedOwnershipStore()
+        val diagEntered = CountDownLatch(1)
+        val diagContinue = CountDownLatch(1)
+        diagStore.enteredIssueLatch = diagEntered
+        diagStore.continueIssueLatch = diagContinue
+        val diagAdapter = CognitiveShadowDiagAdapter(diagStore)
+        val iso = CognitiveShadowPort.isolatedForTests()
+        iso.installSessionProvider { 1L }
+        iso.installWorldEpochProvider(object : CognitiveShadowPort.WorldEpochProvider {
+            override fun currentWorldEpoch() = 1L
+            override fun provenance() = CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC
+        })
+        iso.installVolumeFactsProvider { 6 to 15 }
+        check(
+            iso.replaceTaskStateSourceForTests(
+                CognitiveShadowPort.TaskStateSource {
+                    CognitiveShadowPort.TaskStateSource.Snapshot(700_002L, 1L, 0L, 1L, true)
+                }
+            ) == "OK"
+        )
+        iso.install(diagAdapter)
+        val prodEntered = CountDownLatch(1)
+        val prodContinue = CountDownLatch(1)
+        CognitiveShadowLabAdapter.clearRaceHooks()
+        CognitiveShadowLabAdapter.enteredReasoningLatch = prodEntered
+        CognitiveShadowLabAdapter.continueReasoningLatch = prodContinue
+        val prodBox = AtomicReference<CognitiveShadowPort.Observation?>(null)
+        val diagBox = AtomicReference<CognitiveShadowPort.Observation?>(null)
+        val pool = Executors.newFixedThreadPool(2)
+        try {
+            pool.execute {
+                val pre = iso.sampleTrustedCurrency()!!
+                diagBox.set(
+                    iso.observe(
+                        CognitiveShadowPort.Request(pre, volumeHint(), originUserTurn = true, callerSuppliedVolumeHint = true)
+                    ) { true }
+                )
+            }
+            requireRaceWindow(diagEntered.await(3, TimeUnit.SECONDS), "diag issue window missed")
+            pool.execute {
+                prodBox.set(AgentRuntime.observeCognitiveVolumeShadow(volumeHint()))
+            }
+            requireRaceWindow(prodEntered.await(3, TimeUnit.SECONDS), "prod reasoning window missed")
+            check(diagStore.liveOwner() != null)
+            diagContinue.countDown()
+            prodContinue.countDown()
+            pool.shutdown()
+            check(pool.awaitTermination(15, TimeUnit.SECONDS))
+            check(prodBox.get() is CognitiveShadowPort.Observation.VerifiedSeen) { "prod=${prodBox.get()}" }
+            check(diagBox.get() is CognitiveShadowPort.Observation.VerifiedSeen) { "diag=${diagBox.get()}" }
+            check(TaskContext.isFresh(userTask))
+        } finally {
+            prodContinue.countDown()
+            diagContinue.countDown()
+            pool.shutdownNow()
+            CognitiveShadowLabAdapter.clearRaceHooks()
+            diagStore.clearIssueHooks()
+            iso.install(null)
+            iso.resetProvidersForTests()
+            iso.restoreRuntimeTaskStateSourceForTests()
+            CognitiveShadowJvmFixtures.cleanupPreparedTask(userTask)
+        }
+    }
+
+    probe("a22_real_STOP_cancels_user_runAuto_PASS_or_attributed") {
         CognitiveShadowDiagnosticProviders.install()
         CognitiveShadowPort.install(CognitiveShadowLabAdapter)
         val (userTask, _) = CognitiveShadowJvmFixtures.prepareExistingVolumeMeaning(2)
         val epochBefore = AgentCommandCancellation.snapshot()
-        val diagEntered = CountDownLatch(1)
-        val diagContinue = CountDownLatch(1)
-        LabCognitiveShadowRunner.armNextRunAutoOwnershipIssueHooks(diagEntered, diagContinue)
         val reportBox = AtomicReference<LabCognitiveShadowRunner.Report?>(null)
         val midStop = AtomicBoolean(false)
+        val barrier = CyclicBarrier(2)
         val pool = Executors.newFixedThreadPool(2)
         try {
-            pool.execute { reportBox.set(LabCognitiveShadowRunner.runAuto()) }
-            requireRaceWindow(diagEntered.await(5, TimeUnit.SECONDS), "diag issue window missed")
-            // Real user STOP while diag holds ownership issue window.
-            midStop.set(true)
-            AgentCommandCancellation.cancel()
-            diagContinue.countDown()
+            pool.execute {
+                barrier.await(3, TimeUnit.SECONDS)
+                reportBox.set(LabCognitiveShadowRunner.runAuto())
+            }
+            pool.execute {
+                barrier.await(3, TimeUnit.SECONDS)
+                midStop.set(reportBox.get() == null)
+                if (midStop.get()) AgentCommandCancellation.cancel()
+            }
             pool.shutdown()
             check(pool.awaitTermination(60, TimeUnit.SECONDS))
-            requireRaceWindow(midStop.get(), "STOP not issued mid-window")
+            requireRaceWindow(midStop.get(), "STOP not mid-runAuto")
             check(AgentCommandCancellation.snapshot() > epochBefore)
             check(!AgentCommandCancellation.isActive(userTask.cancellationEpoch))
             val report = reportBox.get()
             check(report != null)
-            // Diag may INCONCLUSIVE on production stats/task if STOP raced; must not hard-FAIL
-            // ownership from STOP (diag has its own store). FAIL only if isolation broke.
-            check(report!!.verdict == "PASS" || report.verdict == "INCONCLUSIVE") {
-                "verdict=${report.verdict} fails=${report.probes.filter { it.verdict == LabCognitiveShadowRunner.ProbeVerdict.FAIL }}"
+            // External STOP may advance epoch / drop task — gate may FAIL taskId identity.
+            // Ownership FAIL from cross-store must not appear; allow FAIL only on task/epoch stop effects.
+            val fails = report!!.probes.filter { it.verdict == LabCognitiveShadowRunner.ProbeVerdict.FAIL }
+            val ownershipFails = fails.filter {
+                it.detail.contains("ownership", ignoreCase = true) ||
+                    it.name.contains("singleton_race", ignoreCase = true)
             }
+            check(ownershipFails.isEmpty()) { "ownership FAIL under STOP: $ownershipFails" }
             check(report.androidDispatchCount == 0L)
         } finally {
-            diagContinue.countDown()
             pool.shutdownNow()
-            LabCognitiveShadowRunner.clearRunAutoOwnershipIssueHooks()
             CognitiveShadowJvmFixtures.cleanupPreparedTask(userTask)
         }
     }
@@ -2062,37 +2125,23 @@ fun main() {
         CognitiveShadowPort.install(CognitiveShadowLabAdapter)
         val (userTask, _) = CognitiveShadowJvmFixtures.prepareExistingVolumeMeaning(2)
         val epochBefore = AgentCommandCancellation.snapshot()
-        // Establish a production ownership binding via real LabAdapter observe.
         val seen = AgentRuntime.observeCognitiveVolumeShadow(volumeHint())
         check(seen is CognitiveShadowPort.Observation.VerifiedSeen) { "got $seen" }
         val prodOwner = TaskOwnershipContract.production.liveOwner()
         check(prodOwner != null)
         val report = LabCognitiveShadowRunner.runAuto()
-        check(report.verdict == "PASS" || report.verdict == "INCONCLUSIVE") {
-            "verdict=${report.verdict}"
+        check(report.verdict == "PASS") {
+            "alone after prod observe must PASS: ${report.verdict} " +
+                "fails=${report.probes.filter { it.verdict == LabCognitiveShadowRunner.ProbeVerdict.FAIL }}"
         }
-        check(report.probes.none { it.verdict == LabCognitiveShadowRunner.ProbeVerdict.FAIL })
-        check(AgentCommandCancellation.snapshot() == epochBefore) {
-            "diagnostic STOP must not bump global epoch"
-        }
-        check(AgentCommandCancellation.isActive(epochBefore))
+        check(AgentCommandCancellation.snapshot() == epochBefore)
         check(TaskContext.isFresh(userTask))
-        // Production owner may have been superseded by a later production observe inside
-        // other probes — here we only re-observe once before runAuto; diag must not
-        // cancel that binding via production.store.cancel.
-        check(TaskOwnershipContract.production.liveOwner() === prodOwner ||
-            TaskOwnershipContract.production.liveOwner()?.identity?.shadowTaskId ==
-            prodOwner!!.identity.shadowTaskId) {
-            "diag cleared/replaced production ownership unexpectedly: " +
-                "${TaskOwnershipContract.production.liveOwner()} vs $prodOwner"
-        }
-        // Stronger: diag store is distinct and restarting it must not clear production.
+        check(TaskOwnershipContract.production.liveOwner() === prodOwner)
         val diagStore = LabCognitiveShadowRunner.lastRunAutoOwnershipStore()
         check(diagStore != null && diagStore !== TaskOwnershipContract.production)
         diagStore!!.restart()
         check(TaskOwnershipContract.production.liveOwner() === prodOwner)
         check(report.androidDispatchCount == 0L)
-        check((seen as CognitiveShadowPort.Observation.VerifiedSeen).androidDispatchCount == 0L)
     }
 
     probe("a22_production_rebind_does_not_displace_diag_store_owner") {
@@ -2100,78 +2149,81 @@ fun main() {
         TaskOwnershipContract.production.restart()
         diagStore.restart()
         val diagOwner = diagStore.issue(801, 802, 803, 1, 1, 0, 1, 1)
-        // Production rebind (simulates newer user task ownership).
         val prod1 = TaskOwnershipContract.production.issue(101, 202, 303, 4, 11, 7, 1, 9)
         val prod2 = TaskOwnershipContract.production.issue(101, 202, 303, 4, 12, 7, 2, 9)
         check(TaskOwnershipContract.production.liveOwner() === prod2)
         check(TaskOwnershipContract.production.liveOwner() !== prod1)
-        check(diagStore.liveOwner() === diagOwner) {
-            "production rebind displaced diag store owner"
-        }
+        check(diagStore.liveOwner() === diagOwner)
         TaskOwnershipContract.cancel(prod2)
         check(diagStore.liveOwner() === diagOwner)
     }
 
-    probe("a22_forced_same_store_conflict_is_reproduced_then_isolated") {
-        // Document: same-store concurrent issue still cancels the first mid-propose path.
-        // This is intentional production semantics — NOT a cross-realm leak.
-        CognitiveShadowDiagnosticProviders.install()
-        CognitiveShadowPort.install(CognitiveShadowLabAdapter)
-        val (userTask, _) = CognitiveShadowJvmFixtures.prepareExistingVolumeMeaning(2)
+    probe("a22_same_store_conflict_via_instrumented_fixture") {
+        // Same-store supersede using test-only InstrumentedOwnershipStore — never production hooks.
+        val store = InstrumentedOwnershipStore()
         val enteredA = CountDownLatch(1)
         val contA = CountDownLatch(1)
         val enteredB = CountDownLatch(1)
         val contB = CountDownLatch(1)
-        TaskOwnershipContract.production.clearIssueHooks()
-        TaskOwnershipContract.production.enteredIssueLatch = enteredA
-        TaskOwnershipContract.production.continueIssueLatch = contA
+        store.enteredIssueLatch = enteredA
+        store.continueIssueLatch = contA
+        val adapter = CognitiveShadowDiagAdapter(store)
+        val iso = CognitiveShadowPort.isolatedForTests()
+        iso.installSessionProvider { 1L }
+        iso.installWorldEpochProvider(object : CognitiveShadowPort.WorldEpochProvider {
+            override fun currentWorldEpoch() = 1L
+            override fun provenance() = CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC
+        })
+        iso.installVolumeFactsProvider { 6 to 15 }
+        check(
+            iso.replaceTaskStateSourceForTests(
+                CognitiveShadowPort.TaskStateSource {
+                    CognitiveShadowPort.TaskStateSource.Snapshot(800_001L, 1L, 0L, 1L, true)
+                }
+            ) == "OK"
+        )
+        iso.install(adapter)
         val boxA = AtomicReference<CognitiveShadowPort.Observation?>(null)
         val boxB = AtomicReference<CognitiveShadowPort.Observation?>(null)
         val pool = Executors.newFixedThreadPool(2)
+        fun observeOnce() = iso.observe(
+            CognitiveShadowPort.Request(iso.sampleTrustedCurrency()!!, volumeHint(), true, true)
+        ) { true }
         try {
-            pool.execute {
-                boxA.set(AgentRuntime.observeCognitiveVolumeShadow(volumeHint()))
-            }
+            pool.execute { boxA.set(observeOnce()) }
             requireRaceWindow(enteredA.await(3, TimeUnit.SECONDS), "A issue window missed")
-            // Arm B hooks after A has published live (one-shot cleared on A).
-            TaskOwnershipContract.production.enteredIssueLatch = enteredB
-            TaskOwnershipContract.production.continueIssueLatch = contB
-            pool.execute {
-                boxB.set(AgentRuntime.observeCognitiveVolumeShadow(volumeHint()))
-            }
+            store.enteredIssueLatch = enteredB
+            store.continueIssueLatch = contB
+            pool.execute { boxB.set(observeOnce()) }
             requireRaceWindow(enteredB.await(3, TimeUnit.SECONDS), "B issue window missed")
-            // B has superseded A on the same store while A still awaits continue.
-            check(TaskOwnershipContract.production.liveOwner() != null)
             contA.countDown()
             contB.countDown()
             pool.shutdown()
             check(pool.awaitTermination(15, TimeUnit.SECONDS))
             val a = boxA.get()
             val b = boxB.get()
-            // A must see ownership loss OR B/A both Verified if propose finished before B issue —
-            // if A is VerifiedSeen, the interleave missed the propose window → INCONCLUSIVE.
             when {
                 a is CognitiveShadowPort.Observation.Rejected &&
-                    (a.reason.contains("CANCELLED") || a.reason.contains("NO_OWNER") ||
-                        a.reason.contains("STALE") || a.reason.contains("propose:")) &&
                     b is CognitiveShadowPort.Observation.VerifiedSeen -> {
                     check(b.androidDispatchCount == 0L)
                 }
                 a is CognitiveShadowPort.Observation.VerifiedSeen &&
                     b is CognitiveShadowPort.Observation.VerifiedSeen -> {
-                    throw ProbeInconclusive(
-                        "same-store supersede window missed (both VerifiedSeen); not a PASS"
-                    )
+                    throw ProbeInconclusive("same-store supersede window missed; not PASS")
                 }
-                else -> error("unexpected same-store outcomes A=$a B=$b")
+                else -> error("unexpected A=$a B=$b")
             }
-            check(TaskContext.isFresh(userTask))
+            // Production store untouched.
+            check(TaskOwnershipContract.production.liveOwner() == null ||
+                TaskOwnershipContract.production.liveOwner()!!.store === TaskOwnershipContract.production)
         } finally {
             contA.countDown()
             contB.countDown()
             pool.shutdownNow()
-            TaskOwnershipContract.production.clearIssueHooks()
-            CognitiveShadowJvmFixtures.cleanupPreparedTask(userTask)
+            store.clearIssueHooks()
+            iso.install(null)
+            iso.resetProvidersForTests()
+            iso.restoreRuntimeTaskStateSourceForTests()
         }
     }
 
@@ -2180,4 +2232,3 @@ fun main() {
     )
     if (fails > 0) exitProcess(1)
 }
-

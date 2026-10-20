@@ -668,7 +668,7 @@ object LabCognitiveStressRunner {
         TaskOwnershipContract.restart()
         val c = continuityOf()
         val cand = candidateOf(c)
-        val bound = TaskOwnedReasoningGate.bindOwnership(c, cand) as? TaskOwnedReasoningGate.BindVerdict.Bound
+        val bound = TaskOwnedReasoningGate.bindOwnership(c, cand, TaskOwnershipContract.production) as? TaskOwnedReasoningGate.BindVerdict.Bound
             ?: return OwnedProbe(false, failReason = "bind_failed")
         val proposed = TaskOwnedReasoningGate.proposeIfOwned(
             bound.owned, { liveOf(bound.owned.binding) }, volumeWorld(), 10_000L
@@ -690,7 +690,7 @@ object LabCognitiveStressRunner {
         TaskOwnershipContract.restart()
         val c = continuityOf()
         val cand = candidateOf(c)
-        val bound = TaskOwnedReasoningGate.bindOwnership(c, cand) as? TaskOwnedReasoningGate.BindVerdict.Bound
+        val bound = TaskOwnedReasoningGate.bindOwnership(c, cand, TaskOwnershipContract.production) as? TaskOwnedReasoningGate.BindVerdict.Bound
             ?: return OwnedProbe(false, failReason = "bind")
         val epoch = java.util.concurrent.atomic.AtomicLong(bound.owned.binding.identity.cancellationEpoch)
         val base = bound.owned.binding.identity
@@ -710,7 +710,7 @@ object LabCognitiveStressRunner {
         TaskOwnershipContract.restart()
         val c = continuityOf()
         val cand = candidateOf(c)
-        val bound = TaskOwnedReasoningGate.bindOwnership(c, cand) as? TaskOwnedReasoningGate.BindVerdict.Bound
+        val bound = TaskOwnedReasoningGate.bindOwnership(c, cand, TaskOwnershipContract.production) as? TaskOwnedReasoningGate.BindVerdict.Bound
             ?: return OwnedProbe(false, failReason = "bind")
         val world = volumeWorld()
         // Hook via observation list that rebinds on first access during propose.
@@ -722,7 +722,8 @@ object LabCognitiveStressRunner {
                     fired = true
                     TaskOwnedReasoningGate.bindOwnership(
                         continuityOf(requestGeneration = 12),
-                        candidateOf(continuityOf(requestGeneration = 12))
+                        candidateOf(continuityOf(requestGeneration = 12)),
+                        TaskOwnershipContract.production
                     )
                 }
                 return world.observations[index]
@@ -740,7 +741,7 @@ object LabCognitiveStressRunner {
         TaskOwnershipContract.restart()
         val c = continuityOf()
         val cand = candidateOf(c)
-        val bound = TaskOwnedReasoningGate.bindOwnership(c, cand) as? TaskOwnedReasoningGate.BindVerdict.Bound
+        val bound = TaskOwnedReasoningGate.bindOwnership(c, cand, TaskOwnershipContract.production) as? TaskOwnedReasoningGate.BindVerdict.Bound
             ?: return OwnedProbe(false, failReason = "bind")
         val token = TaskOwnedReasoningGate.proposeIfOwned(
             bound.owned, { liveOf(bound.owned.binding) }, volumeWorld(), 10_000L

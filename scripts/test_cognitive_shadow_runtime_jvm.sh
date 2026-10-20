@@ -112,6 +112,7 @@ kotlinc \
   "$lab/agent/runtime/cognitive/LabCognitiveReportBuilder.kt" \
   "$lab/agent/runtime/cognitive/LabCognitiveShadowRunner.kt" \
   "$repo_root/tests/fixtures/cognitive-shadow/io/jarvis/mobile/agent/runtime/cognitive/CognitiveShadowJvmFixtures.kt" \
+  "$repo_root/tests/fixtures/cognitive-shadow/io/jarvis/mobile/agent/runtime/cognitive/InstrumentedOwnershipStore.kt" \
   "$repo_root/tests/kotlin/CognitiveShadowRuntimeTest.kt" \
   -include-runtime -d "$tmp/cognitive-shadow.jar"
 java -jar "$tmp/cognitive-shadow.jar"

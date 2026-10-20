@@ -23,7 +23,7 @@ import java.util.concurrent.atomic.AtomicLong
  * Cognitive/ledger ids are derived from the live shadow taskId (no fixed 7000/901).
  */
 class CognitiveShadowDiagAdapter(
-    val ownershipStore: TaskOwnershipContract.Store = TaskOwnershipContract.production
+    val ownershipStore: TaskOwnershipContract.Store
 ) : CognitiveShadowPort.Adapter {
     /** Test/diagnostic sync points inside reasoning / before reveal. */
     @Volatile var enteredReasoningLatch: CountDownLatch? = null
@@ -37,20 +37,9 @@ class CognitiveShadowDiagAdapter(
         continueReasoningLatch = null
         enteredTransferLatch = null
         continueTransferLatch = null
-        ownershipStore.clearIssueHooks()
     }
 
     override fun observe(
-        request: CognitiveShadowPort.Request,
-        stillActive: () -> Boolean
-    ): CognitiveShadowPort.Observation {
-        // Bind ownership realm for this thread for the whole observe (A2.2).
-        return TaskOwnershipContract.withStore(ownershipStore) {
-            observeUnderOwnership(request, stillActive)
-        }
-    }
-
-    private fun observeUnderOwnership(
         request: CognitiveShadowPort.Request,
         stillActive: () -> Boolean
     ): CognitiveShadowPort.Observation {
@@ -155,7 +144,8 @@ class CognitiveShadowDiagAdapter(
             world = world,
             nowMs = now,
             meaningLive = meaningLive,
-            ownerLive = ownerLive
+            ownerLive = ownerLive,
+            ownership = ownershipStore
         )
 
         // --- transfer / reveal window hooks ---

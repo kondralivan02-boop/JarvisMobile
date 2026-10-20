@@ -45,7 +45,8 @@ object CognitiveCoreRuntimeContract {
         world: GoalReasoningCore.World,
         nowMs: Long,
         meaningLive: CognitiveVolumeMeaningPort.LiveState,
-        ownerLive: () -> TaskOwnedReasoningGate.LiveState
+        ownerLive: () -> TaskOwnedReasoningGate.LiveState,
+        ownership: TaskOwnershipContract.Store
     ): Outcome {
         if (LIVE_INTEGRATION_ENABLED) return Outcome.Disabled
         val cand = CognitiveVolumeMeaningPort.inspect(
@@ -54,7 +55,7 @@ object CognitiveCoreRuntimeContract {
         if (cand !is CognitiveVolumeMeaningPort.Verdict.Candidate) {
             return Outcome.Rejected("meaning:$cand")
         }
-        val bound = TaskOwnedReasoningGate.bindOwnership(continuity, cand)
+        val bound = TaskOwnedReasoningGate.bindOwnership(continuity, cand, ownership)
         if (bound !is TaskOwnedReasoningGate.BindVerdict.Bound) {
             return Outcome.Rejected("bind:$bound")
         }
