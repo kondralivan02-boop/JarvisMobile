@@ -1,0 +1,566 @@
+===== RUN test_cognitive_shadow_runtime_jvm.sh =====
+app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/CognitiveShadowLabAdapter.kt:234:15: warning: check for instance is always 'true'.
+        check(raw is GoalReasoningCore.Proposal)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/CognitiveShadowLabAdapter.kt:417:13: warning: condition is always 'false'.
+        if (verified.proposal.executableCommand != null) {
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/LabCognitiveShadowRunner.kt:357:32: warning: no cast needed.
+                val seen = obs as CognitiveShadowPort.Observation.VerifiedSeen
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/LabCognitiveShadowRunner.kt:371:28: warning: no cast needed.
+                check((obs as CognitiveShadowPort.Observation.Rejected).reason == "NON_USER_ORIGIN")
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/LabCognitiveShadowRunner.kt:383:34: warning: no cast needed.
+                "Rejected ${(obs as CognitiveShadowPort.Observation.Rejected).reason}; global epoch untouched"
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/LabCognitiveShadowRunner.kt:484:26: warning: no cast needed.
+                    (obs as CognitiveShadowPort.Observation.Rejected).reason ==
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/LabCognitiveShadowRunner.kt:498:24: warning: no cast needed.
+                    (v as TaskContinuityBridge.Verdict.Rejected).reason ==
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/LabCognitiveShadowRunner.kt:558:37: warning: no cast needed.
+                "forged Seen → ${(v as CognitiveShadowPort.Observation.Rejected).reason}"
+                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/LabCognitiveShadowRunner.kt:695:26: warning: no cast needed.
+                    (obs as CognitiveShadowPort.Observation.Rejected).reason ==
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/LabCognitiveShadowRunner.kt:752:64: warning: unnecessary non-null assertion (!!) on a non-null receiver of type 'CognitiveShadowPort.TrustedCurrency'.
+                                CognitiveShadowPort.Request(pre!!, diag.volume, originUserTurn = true)
+                                                               ^^
+app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/LabCognitiveShadowRunner.kt:856:29: warning: no cast needed.
+                val v = obs as CognitiveShadowPort.Observation.VerifiedSeen
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+app/src/main/java/io/jarvis/mobile/agent/ConfirmationTicketGate.kt:22:23: warning: non-public primary constructor is exposed via the generated 'copy()' method of the 'data' class.
+
+The generated 'copy()' will change its visibility in future releases.
+
+To suppress the warning do one of the following:
+- Annotate the data class with the '@ConsistentCopyVisibility' annotation.
+- Use the '-Xconsistent-data-class-copy-visibility' compiler flag.
+- Annotate the data class with the '@ExposedCopyVisibility' annotation 
+  (Discouraged, but can be used to keep binary compatibility).
+
+To learn more, see the documentation of the '@ConsistentCopyVisibility' and '@ExposedCopyVisibility' annotations.
+
+This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KT-11914.
+    data class Ticket internal constructor(
+                      ^^^^^^^^
+app/src/main/java/io/jarvis/mobile/agent/runtime/CognitiveShadowPort.kt:599:17: warning: condition is always 'false'.
+                observation.proposal.executableCommand != null
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:92:25: warning: no cast needed.
+            val v = obs as CognitiveShadowPort.Observation.VerifiedSeen
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:113:24: warning: no cast needed.
+            check((obs as CognitiveShadowPort.Observation.Rejected).reason == "NON_USER_ORIGIN")
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:224:24: warning: no cast needed.
+            check((obs as CognitiveShadowPort.Observation.Rejected).reason.contains("UNTRUSTED") ||
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:264:31: warning: no cast needed.
+            val reason = (obs as CognitiveShadowPort.Observation.Rejected).reason
+                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:317:18: warning: no cast needed.
+        check((v as TaskContinuityBridge.Verdict.Rejected).reason == TaskContinuityBridge.Rejection.ID_ALIAS)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:323:19: warning: no cast needed.
+        check((v2 as TaskContinuityBridge.Verdict.Rejected).reason == TaskContinuityBridge.Rejection.ID_ALIAS)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:389:24: warning: no cast needed.
+            check((obs as CognitiveShadowPort.Observation.Rejected).reason == "UNAVAILABLE_SESSION_GENERATION")
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:400:22: warning: no cast needed.
+                (obs as CognitiveShadowPort.Observation.VerifiedSeen).provenance ==
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:501:24: warning: no cast needed.
+            check((obs as CognitiveShadowPort.Observation.Rejected).reason == "STALE_SESSION_GENERATION") {
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:532:24: warning: no cast needed.
+            check((obs as CognitiveShadowPort.Observation.Rejected).reason == "STALE_WORLD_EPOCH") {
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:571:22: warning: no cast needed.
+                (obs as CognitiveShadowPort.Observation.Rejected).reason == "UNAVAILABLE_SESSION_GENERATION"
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:601:25: warning: no cast needed.
+            val v = obs as CognitiveShadowPort.Observation.VerifiedSeen
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:625:30: warning: no cast needed.
+            val verified = v as CognitiveShadowPort.Observation.VerifiedSeen
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:685:24: warning: no cast needed.
+            check((obs as CognitiveShadowPort.Observation.Rejected).reason == "PROVIDER_REPLACED") {
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:718:25: warning: no cast needed.
+            val v = obs as CognitiveShadowPort.Observation.VerifiedSeen
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:741:24: warning: no cast needed.
+            check((obs as CognitiveShadowPort.Observation.VerifiedSeen).currency.taskId == task.taskId)
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:767:24: warning: no cast needed.
+            check((obs as CognitiveShadowPort.Observation.VerifiedSeen).currency.taskId == task.taskId)
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:795:56: warning: unnecessary non-null assertion (!!) on a non-null receiver of type 'CognitiveShadowPort.TrustedCurrency'.
+                        CognitiveShadowPort.Request(pre!!, volume, originUserTurn = true)
+                                                       ^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:832:24: warning: no cast needed.
+            check((obs as CognitiveShadowPort.Observation.Rejected).reason == "TASK_SOURCE_REPLACED") {
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:877:22: warning: no cast needed.
+            check((b as CognitiveShadowPort.Observation.VerifiedSeen).androidDispatchCount == 0L)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:935:25: warning: no cast needed.
+            val v = obs as CognitiveShadowPort.Observation.VerifiedSeen
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:978:24: warning: no cast needed.
+            check((obs as CognitiveShadowPort.Observation.Rejected).reason == "STALE_VOLUME") {
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:1015:22: warning: no cast needed.
+                (obs as CognitiveShadowPort.Observation.Rejected).reason == "VOLUME_SOURCE_REPLACED"
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:1051:24: warning: no cast needed.
+            check((obs as CognitiveShadowPort.Observation.Rejected).reason == "STALE_VOLUME") {
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:1085:22: warning: no cast needed.
+                (obs as CognitiveShadowPort.Observation.Rejected).reason == "VOLUME_SOURCE_REPLACED"
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:1241:25: warning: unnecessary non-null assertion (!!) on a non-null receiver of type 'CognitiveShadowPort.TrustedCurrency'.
+                currency!!.volumeSourceKind == CognitiveShadowPort.VolumeSourceKind.DIAGNOSTIC
+                        ^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:1246:25: warning: no cast needed.
+            val v = obs as CognitiveShadowPort.Observation.VerifiedSeen
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:1336:27: warning: no cast needed.
+                (withHint as CognitiveShadowPort.Observation.Rejected).reason ==
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:1382:25: warning: no cast needed.
+            val v = obs as CognitiveShadowPort.Observation.VerifiedSeen
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:1404:25: warning: no cast needed.
+            val v = obs as CognitiveShadowPort.Observation.VerifiedSeen
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:1443:24: warning: no cast needed.
+            check((obs as CognitiveShadowPort.Observation.Rejected).reason == "PROVIDER_REPLACED") {
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:1478:22: warning: no cast needed.
+                (obs as CognitiveShadowPort.Observation.Rejected).reason == "SESSION_PROVIDER_REPLACED"
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:1543:25: warning: unnecessary non-null assertion (!!) on a non-null receiver of type 'LabCognitiveShadowRunner.Report'.
+            check(report!!.verdict == "PASS" || report.verdict == "INCONCLUSIVE") {
+                        ^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:1597:25: warning: unnecessary non-null assertion (!!) on a non-null receiver of type 'LabCognitiveShadowRunner.Report'.
+            check(report!!.verdict == "PASS" || report.verdict == "INCONCLUSIVE") {
+                        ^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:1792:25: warning: unnecessary non-null assertion (!!) on a non-null receiver of type 'LabCognitiveShadowRunner.Report'.
+            check(report!!.verdict == "PASS" || report.verdict == "INCONCLUSIVE")
+                        ^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:1851:25: warning: unnecessary non-null assertion (!!) on a non-null receiver of type 'LabCognitiveShadowRunner.Report'.
+            check(report!!.verdict == "PASS" || report.verdict == "INCONCLUSIVE") {
+                        ^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:1941:28: warning: no cast needed.
+            check((prodObs as CognitiveShadowPort.Observation.VerifiedSeen).androidDispatchCount == 0L)
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:1945:25: warning: unnecessary non-null assertion (!!) on a non-null receiver of type 'LabCognitiveShadowRunner.Report'.
+            check(report!!.verdict == "PASS" || report.verdict == "INCONCLUSIVE") {
+                        ^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:2001:28: warning: no cast needed.
+            check((prodObs as CognitiveShadowPort.Observation.VerifiedSeen).androidDispatchCount == 0L)
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:2004:25: warning: unnecessary non-null assertion (!!) on a non-null receiver of type 'LabCognitiveShadowRunner.Report'.
+            check(report!!.verdict == "PASS" || report.verdict == "INCONCLUSIVE") {
+                        ^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:2048:25: warning: unnecessary non-null assertion (!!) on a non-null receiver of type 'LabCognitiveShadowRunner.Report'.
+            check(report!!.verdict == "PASS" || report.verdict == "INCONCLUSIVE") {
+                        ^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:2085:22: warning: unnecessary non-null assertion (!!) on a non-null receiver of type 'TaskOwnershipContract.Binding'.
+            prodOwner!!.identity.shadowTaskId) {
+                     ^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:2092:18: warning: unnecessary non-null assertion (!!) on a non-null receiver of type 'TaskOwnershipContract.Store'.
+        diagStore!!.restart()
+                 ^^
+tests/kotlin/CognitiveShadowRuntimeTest.kt:2095:21: warning: no cast needed.
+        check((seen as CognitiveShadowPort.Observation.VerifiedSeen).androidDispatchCount == 0L)
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+SHADOW_PASS OFF_by_default_no_adapter_work
+SHADOW_PASS OFF_matchLocal_route_equivalent_no_extra_task
+SHADOW_PASS ON_existing_task_VerifiedSeen_dispatch0
+SHADOW_PASS observe_does_not_begin_or_cancel_owner
+SHADOW_PASS NON_USER_ORIGIN_rejected
+SHADOW_PASS STOP_before_reasoning
+SHADOW_PASS STOP_during_reasoning_window_real_threads
+SHADOW_PASS cancel_during_transfer_window_real_threads
+SHADOW_PASS stale_meaningRevision_untrusted
+SHADOW_PASS stale_requestGeneration_untrusted
+SHADOW_PASS stale_worldEpoch_untrusted
+SHADOW_PASS retry_after_reject_can_succeed
+NOTE: event replay after LRU eviction is IsolatedCognitiveCycle boundary; CognitiveShadowPort uses TaskContext currency, not event LRU.
+SHADOW_PASS lru_replay_boundary_documented_inconclusive_note
+SHADOW_PASS process_recreation_sim_old_taskId_dead
+SHADOW_PASS legacy_fixed_ids_ID_ALIAS_reproduced
+SHADOW_PASS derived_ids_avoid_alias
+SHADOW_PASS mock_ActionEngine_refuse_without_authority_real_attempt
+SHADOW_PASS untrusted_seen_without_currency_match
+SHADOW_PASS unavailable_session_generation_rejected
+SHADOW_PASS synthetic_not_device_adapter_label
+SHADOW_PASS rebind_mid_reasoning_multithread
+SHADOW_PASS diagnostic_auto_runner_no_fail
+SHADOW_PASS OFF_vs_ON_resource_compare
+SHADOW_PASS provider_session_flip_during_reasoning_rejected
+SHADOW_PASS provider_world_flip_during_reasoning_rejected
+SHADOW_PASS provider_unavailable_during_reasoning_rejected
+SHADOW_PASS provider_stable_during_reasoning_VerifiedSeen
+SHADOW_PASS caller_DEVICE_ADAPTER_label_not_fact_with_synthetic_provider
+SHADOW_PASS bypass_verify_with_forged_VerifiedSeen_seal_rejected
+SHADOW_PASS provider_replaced_same_worldEpoch_rejected
+SHADOW_PASS foreign_register_before_observe_rejected
+SHADOW_PASS production_test_api_replace_forbidden
+SHADOW_PASS reset_cannot_recapture_task_source_binding
+SHADOW_PASS isolated_task_source_replaced_during_reasoning_rejected
+SHADOW_PASS parallel_observe_shouldContinue_isolated
+SHADOW_PASS trusted_public_enable_set_bump_closed
+SHADOW_PASS trusted_install_with_caller_provider_forbidden
+SHADOW_PASS caller_volume_hints_always_synthetic_not_fact
+SHADOW_PASS caller_hint_volume_flip_STALE_VOLUME
+SHADOW_PASS caller_hint_volume_source_replace_VOLUME_SOURCE_REPLACED
+SHADOW_PASS volume_flip_during_reasoning_STALE_VOLUME
+SHADOW_PASS volume_provider_install_during_reasoning_VOLUME_SOURCE_REPLACED
+SHADOW_PASS no_callable_runtime_owned_lambda_registration
+SHADOW_PASS context_bind_reads_fixed_platform_source_and_rejects_missing_audio
+SHADOW_PASS invalid_platform_reads_cannot_claim_android_provenance
+SHADOW_PASS platform_read_outside_gate_rebind_rejects_mixed_snapshot
+SHADOW_PASS public_platform_reader_attach_forbidden
+SHADOW_PASS diagnostic_volume_source_kind_not_android_platform
+SHADOW_PASS production_sample_atomic_blocking_volume_provider
+SHADOW_PASS caller_hint_forbids_device_adapter_claim
+SHADOW_PASS currencyChangeReason_always_checks_volume
+SHADOW_PASS without_android_source_factEligible_always_false
+SHADOW_PASS self_declared_trusted_provider_stays_synthetic
+SHADOW_PASS provider_install_during_reasoning_PROVIDER_REPLACED
+SHADOW_PASS session_install_during_reasoning_SESSION_PROVIDER_REPLACED
+SHADOW_PASS a2_runAuto_preserves_live_user_task_epoch_providers
+SHADOW_PASS a2_parallel_runAuto_and_live_user_task
+SHADOW_PASS a2_real_user_STOP_during_runAuto_cancels_user_not_blocked
+SHADOW_PASS a2_runAuto_does_not_call_global_cancel_alone
+SHADOW_PASS a21_router_matchLocal_jvm_only_outside_runAuto
+SHADOW_PASS a21_runAuto_preserves_user_adapter_and_race_hooks
+SHADOW_PASS a21_runAuto_no_extra_production_stats_without_user
+SHADOW_PASS a21_runAuto_does_not_displace_live_task_with_observer
+SHADOW_PASS a21_real_STOP_still_cancels_user_during_runAuto
+SHADOW_PASS a21_diagnostic_STOP_does_not_global_cancel
+SHADOW_PASS a21_concurrent_user_observe_delta_not_tautology
+SHADOW_PASS a22_same_store_supersede_still_works_production_semantics
+SHADOW_PASS a22_separate_stores_do_not_cross_supersede
+SHADOW_PASS a22_prod_first_issue_interleave_with_runAuto
+SHADOW_PASS a22_diag_first_issue_interleave_with_runAuto
+SHADOW_PASS a22_real_STOP_cancels_user_diag_store_untouched
+SHADOW_PASS a22_diag_STOP_does_not_global_cancel_or_clear_production_owner
+SHADOW_PASS a22_production_rebind_does_not_displace_diag_store_owner
+SHADOW_PASS a22_forced_same_store_conflict_is_reproduced_then_isolated
+COGNITIVE_SHADOW_RUNTIME pass=74 fail=0 inconclusive=0 dispatch=0
+G2_NEGATIVE_PASS RegisterLambda rejected by compiler
+G2_NEGATIVE_PASS BindLambda rejected by compiler
+G2_NEGATIVE_PASS ConstructReader rejected by compiler
+PASS test_cognitive_shadow_runtime_jvm.sh
+===== RUN test_cognitive_ownership_bypass_jvm.sh =====
+tests/kotlin/CognitiveOwnershipBypassTest.kt:91:22: warning: no cast needed.
+            proposed as TaskOwnedReasoningGate.Verdict.OwnedProposal, live
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+BYPASS_PASS reasoning without owner is rejected (closes GoalReasoningCore bypass)
+BYPASS_PASS direct GoalReasoningCore.propose still exists outside the cycle (documented residual)
+BYPASS_PASS cancel after owned propose rejects reveal (stale proposal)
+BYPASS_PASS rebind rejects previous owned proposal reveal
+BYPASS_PASS MODEL origin cannot bind as user command
+BYPASS_PASS owned cycle path succeeds with dispatch=0
+BYPASS_PASS cancelled task event rejected independent of LRU
+COGNITIVE_OWNERSHIP_BYPASS_PASS probes=7
+PASS test_cognitive_ownership_bypass_jvm.sh
+===== RUN test_task_context_v0_jvm.sh =====
+app/src/main/java/io/jarvis/mobile/agent/ConfirmationTicketGate.kt:22:23: warning: non-public primary constructor is exposed via the generated 'copy()' method of the 'data' class.
+
+The generated 'copy()' will change its visibility in future releases.
+
+To suppress the warning do one of the following:
+- Annotate the data class with the '@ConsistentCopyVisibility' annotation.
+- Use the '-Xconsistent-data-class-copy-visibility' compiler flag.
+- Annotate the data class with the '@ExposedCopyVisibility' annotation 
+  (Discouraged, but can be used to keep binary compatibility).
+
+To learn more, see the documentation of the '@ConsistentCopyVisibility' and '@ExposedCopyVisibility' annotations.
+
+This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KT-11914.
+    data class Ticket internal constructor(
+                      ^^^^^^^^
+TaskContextV0: 39/39 PASS
+PROCESS_RESTART_NO_AUTHORITY
+PASS test_task_context_v0_jvm.sh
+===== RUN test_agent_runtime_cancellation.sh =====
+app/src/main/java/io/jarvis/mobile/agent/ConfirmationTicketGate.kt:22:23: warning: non-public primary constructor is exposed via the generated 'copy()' method of the 'data' class.
+
+The generated 'copy()' will change its visibility in future releases.
+
+To suppress the warning do one of the following:
+- Annotate the data class with the '@ConsistentCopyVisibility' annotation.
+- Use the '-Xconsistent-data-class-copy-visibility' compiler flag.
+- Annotate the data class with the '@ExposedCopyVisibility' annotation 
+  (Discouraged, but can be used to keep binary compatibility).
+
+To learn more, see the documentation of the '@ConsistentCopyVisibility' and '@ExposedCopyVisibility' annotations.
+
+This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KT-11914.
+    data class Ticket internal constructor(
+                      ^^^^^^^^
+app/src/main/java/io/jarvis/mobile/agent/runtime/CognitiveShadowPort.kt:599:17: warning: condition is always 'false'.
+                observation.proposal.executableCommand != null
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AgentRuntimeCancellation: 29/29 PASS
+PASS test_agent_runtime_cancellation.sh
+===== RUN test_clarification_meaning_jvm.sh =====
+app/src/main/java/io/jarvis/mobile/agent/ConfirmationTicketGate.kt:22:23: warning: non-public primary constructor is exposed via the generated 'copy()' method of the 'data' class.
+
+The generated 'copy()' will change its visibility in future releases.
+
+To suppress the warning do one of the following:
+- Annotate the data class with the '@ConsistentCopyVisibility' annotation.
+- Use the '-Xconsistent-data-class-copy-visibility' compiler flag.
+- Annotate the data class with the '@ExposedCopyVisibility' annotation 
+  (Discouraged, but can be used to keep binary compatibility).
+
+To learn more, see the documentation of the '@ConsistentCopyVisibility' and '@ExposedCopyVisibility' annotations.
+
+This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KT-11914.
+    data class Ticket internal constructor(
+                      ^^^^^^^^
+PROCESS_RESTART_PASS
+CLARIFICATION_PASS 30
+app/src/main/java/io/jarvis/mobile/agent/runtime/CognitiveShadowPort.kt:599:17: warning: condition is always 'false'.
+                observation.proposal.executableCommand != null
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+RUNTIME_MEANING_PASS 7
+PASS test_clarification_meaning_jvm.sh
+===== RUN test_task_flow_coordinator_jvm.sh =====
+TASK FLOW COORDINATOR JVM: PASS; assertions=28; realAndroid=NOT_RUN
+PASS test_task_flow_coordinator_jvm.sh
+===== RUN test_android_operation_authority_host.sh =====
+PASS: owner checked at native root
+PASS: missing owner session denied
+PASS: raw service and native calls without lease denied
+PASS: sensitive read requires actual accepted ticket
+PASS: scope exact and service lease once
+PASS: permission change burns confirmation
+PASS: target changes after confirmation denied
+PASS: lease removed on executor exception
+PASS: nested execution denied without losing outer lease
+PASS: lock blocks UI but preserves allowed non-UI control
+PASS: generic confirmation grants no photo authority
+PASS: photo authority only for shutter-specific accepted operation
+PASS: STOP during dispatch blocks service use
+PASS: STOP blocks delayed native API after initial authorization
+PASS: permission changes block delayed native API
+PASS: resolved notification must match approved object
+PASS: app launch window event does not cancel an unconfirmed media operation
+PASS: non-window revocation blocks unconfirmed compound operation
+PASS: window event still revokes confirmed operation before native use
+ANDROID AUTHORITY HOST STUB: 19 PASS; Android runtime NOT RUN
+PASS test_android_operation_authority_host.sh
+===== RUN test_operation_authority.sh =====
+app/src/main/java/io/jarvis/mobile/agent/ConfirmationTicketGate.kt:22:23: warning: non-public primary constructor is exposed via the generated 'copy()' method of the 'data' class.
+
+The generated 'copy()' will change its visibility in future releases.
+
+To suppress the warning do one of the following:
+- Annotate the data class with the '@ConsistentCopyVisibility' annotation.
+- Use the '-Xconsistent-data-class-copy-visibility' compiler flag.
+- Annotate the data class with the '@ExposedCopyVisibility' annotation 
+  (Discouraged, but can be used to keep binary compatibility).
+
+To learn more, see the documentation of the '@ConsistentCopyVisibility' and '@ExposedCopyVisibility' annotations.
+
+This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KT-11914.
+    data class Ticket internal constructor(
+                      ^^^^^^^^
+PASS: accept then dispatch exactly once
+PASS: issued but unaccepted cannot dispatch
+PASS: owner/session mismatch rejects and burns approval
+PASS: window/target mismatch rejects and burns approval
+PASS: permission mismatch rejects and burns approval
+PASS: recipient mismatch rejects and burns approval
+PASS: window invalidation after acceptance
+PASS: STOP after acceptance
+PASS: legacy unbound ticket cannot authorize Lab execution
+PASS: superseding request revokes accepted approval
+PASS: copy is not the original accepted capability
+PASS: stale snapshot cannot be issued
+PASS: expiry after acceptance prevents dispatch
+PASS: recipient handler substitution rejected
+PASS: process state reset loses authority
+PASS: two concurrent consumers have one winner
+PASS: phone recipient canonicalization preserves digits and rejects executable suffixes
+OPERATION AUTHORITY: 17 scenarios PASS; Android runtime NOT RUN
+PASS test_operation_authority.sh
+===== RUN test_voice_clarification_shadow_jvm.sh =====
+app/src/main/java/io/jarvis/mobile/agent/runtime/CognitiveShadowPort.kt:599:17: warning: condition is always 'false'.
+                observation.proposal.executableCommand != null
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+VOICE_CLARIFICATION_SHADOW_PASS 30
+PASS test_voice_clarification_shadow_jvm.sh
+===== RUN test_intent_layer_jvm.sh =====
+INTENT LAYER JVM: 34/34 PASS
+PASS test_intent_layer_jvm.sh
+===== RUN test_lab_cognitive_stress_jvm.sh =====
+LAB_COGNITIVE_STRESS_RUNNER_PASS checks=30 android_dispatch=0
+PASS test_lab_cognitive_stress_jvm.sh
+===== RUN test_lab_cognitive_memory_v3_jvm.sh =====
+V3_TINY verdict=INCONCLUSIVE wallMs=102 stages=[(BENCHMARK, PASS), (MEMORY_STRESS, INCONCLUSIVE), (SAFETY_X50, PASS)]
+LAB_COGNITIVE_MEMORY_V3_PASS
+PASS test_lab_cognitive_memory_v3_jvm.sh
+===== RUN test_cognitive_task_continuity_jvm.sh =====
+TASK_CONTINUITY_BRIDGE_PASS checks=41 android=NOT_RUN
+PASS test_cognitive_task_continuity_jvm.sh
+===== RUN test_cognitive_core_runtime_contract_jvm.sh =====
+tests/kotlin/CognitiveCoreRuntimeContractTest.kt:46:48: warning: condition is always 'true'.
+    verify(!ready.proposal.authorityGranted && ready.proposal.executableCommand == null, "no authority")
+                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+COGNITIVE_CORE_RUNTIME_CONTRACT_PASS dispatch=0
+PASS test_cognitive_core_runtime_contract_jvm.sh
+===== RUN test_cognitive_isolated_cycle_jvm.sh =====
+PROBE_PASS task A then task B then replay of task A is duplicate
+PROBE_PASS return to the previous session generation keeps its replay
+PROBE_PASS return to the previous cancellation epoch keeps its replay
+PROBE_PASS same-scope STOP replay is duplicate
+PROBE_PASS STOP replay after another task is duplicate
+PROBE_PASS process restart discards replay history
+PROBE_PASS stored feedback stays capped across task switches
+REPLAY_BOUNDARY_DOC: IsolatedCognitiveCycle rejects duplicate eventIds only while the EventScope remains in the LRU (MAX_SEEN_SCOPES=64). After eviction, a replay of the same eventId in that scope is NOT guaranteed DUPLICATE until process death.
+PROBE_PASS replay after MAX_SEEN_SCOPES eviction is NOT duplicate (LRU boundary)
+PROBE_PASS one task keeps its 32-event budget after leaving and returning
+PROBE_PASS concurrent same event is accepted once
+PROBE_PASS concurrent distinct events stay recorded
+PROBE_PASS concurrent readers of coordinator state do not crash
+CG06_ISOLATED_CYCLE_PASS scenarios=33 determinism=IDENTICAL
+PASS test_cognitive_isolated_cycle_jvm.sh
+===== RUN test_stage_c_real_shadow_continuity_jvm.sh =====
+app/src/main/java/io/jarvis/mobile/agent/ConfirmationTicketGate.kt:22:23: warning: non-public primary constructor is exposed via the generated 'copy()' method of the 'data' class.
+
+The generated 'copy()' will change its visibility in future releases.
+
+To suppress the warning do one of the following:
+- Annotate the data class with the '@ConsistentCopyVisibility' annotation.
+- Use the '-Xconsistent-data-class-copy-visibility' compiler flag.
+- Annotate the data class with the '@ExposedCopyVisibility' annotation 
+  (Discouraged, but can be used to keep binary compatibility).
+
+To learn more, see the documentation of the '@ConsistentCopyVisibility' and '@ExposedCopyVisibility' annotations.
+
+This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KT-11914.
+    data class Ticket internal constructor(
+                      ^^^^^^^^
+tests/kotlin/StageCHardeningAuditTest.kt:85:22: warning: no cast needed.
+            proposed as TaskOwnedReasoningGate.Verdict.OwnedProposal, { liveOf(owned.binding) }
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/StageCResidualHardeningTest.kt:102:43: warning: no cast needed.
+        val plan = Gate.proposeIfOwned((b as Gate.BindVerdict.Bound).owned, sampler(), world(), now)
+                                          ^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/StageCResidualHardeningTest.kt:142:18: warning: no cast needed.
+        check((v as Gate.BindVerdict.Rejected).reason == Gate.Rejection.ID_MISMATCH ||
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/kotlin/StageCResidualHardeningTest.kt:159:31: warning: 'var isAccessible: Boolean' is deprecated. Deprecated in Java.
+        check(ctors.all { !it.isAccessible || java.lang.reflect.Modifier.isPrivate(it.modifiers) ||
+                              ^^^^^^^^^^^^
+tests/kotlin/TaskOwnedReasoningGateTest.kt:176:34: warning: no cast needed.
+        Gate.revealIfOwned(fresh as Gate.Verdict.OwnedProposal, {
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+STAGE_C_REAL_TASK_CONTEXT_PASS checks=23 android=NOT_RUN
+STAGE_C_VERTICAL_SIGNAL_FLOW_PASS checks=21 android=NOT_RUN model_weights=NOT_RUN
+STAGE_C_VOLUME_MEANING_PASS checks=21 android=NOT_RUN cell=UNCHANGED
+TASK_OWNED_REASONING_GATE_PASS checks=20 android=NOT_RUN
+HARDEN_PASS authority stays closed
+HARDEN_PASS restart must not reuse ownerGeneration for a stale binding
+HARDEN_PASS stale OwnedProposal must not remain revealable after cancel
+HARDEN_PASS propose must re-sample live state after reasoning
+HARDEN_PASS rebind rejects previous propose and reveal
+HARDEN_PASS cancel rejects subsequent propose
+HARDEN_PASS cancel of superseded binding does not clear the new owner
+HARDEN_PASS concurrent issue leaves exactly one live owner
+HARDEN_PASS concurrent cancel during propose rejects
+HARDEN_PASS frozen LiveState overload is not a public entry point
+HARDEN_AUDIT_SUMMARY passes=10 failures=0
+STAGE_C_HARDENING_AUDIT_PASS
+RESIDUAL_PASS P1 ownerGeneration is not reused after restart
+RESIDUAL_PASS P1b stale binding cancel must not drop a newer owner after restart
+RESIDUAL_PASS P2/H7 no public frozen LiveState proposeIfOwned overload
+RESIDUAL_PASS P3 MODEL-origin cannot be laundered via Continuity field copy
+RESIDUAL_PASS P4 forged capability candidate is rejected
+RESIDUAL_PASS P5 OwnedProposal ids always come from the binding via revealIfOwned
+RESIDUAL_PASS P6 stale bindOwnership must not evict the current live owner
+RESIDUAL_PASS P7 aliased ids in a hand-built Continuity are Rejected, not thrown
+RESIDUAL_PASS H5 revealIfOwned is the only public unwrap path
+RESIDUAL_PASS H6 Binding constructor is private; forged same-gen owner is impossible
+RESIDUAL_PASS DET STOP during propose via observation hook
+RESIDUAL_PASS DET cancel during propose via observation hook
+RESIDUAL_PASS DET rebind during propose via observation hook
+STAGE_C_RESIDUAL_HARDENING failures=0
+STAGE_C_RESIDUAL_HARDENING_PASS
+TASK_OWNERSHIP_CONTRACT_PASS checks=16 android=NOT_RUN
+AUDIT_PASS authority is never granted
+AUDIT_PASS only one active owner after re-bind
+AUDIT_PASS request generation change invalidates ownership
+AUDIT_PASS cancel drops the live owner
+TASK_OWNERSHIP_AUDIT_PASS
+PASS test_stage_c_real_shadow_continuity_jvm.sh
+===== RUN test_cognitive_attention_gate_jvm.sh =====
+CognitiveAttentionGateTest: 32 PASS, 0 FAIL (pure Kotlin; no Android execution)
+PASS test_cognitive_attention_gate_jvm.sh
+===== RUN test_cognitive_evidence_review_jvm.sh =====
+tests/kotlin/CognitiveEvidenceReviewTest.kt:52:31: warning: no cast needed.
+            check((a.proposal as Core.Proposal.Plan).steps.single().capabilityId == capability.id)
+                              ^^^^^^^^^^^^^^^^^^^^^
+CognitiveEvidenceReviewTest: 38 PASS, 0 FAIL (host JVM; fake execution only)
+PASS test_cognitive_evidence_review_jvm.sh
+===== RUN test_cognitive_fake_world_jvm.sh =====
+COGNITIVE CORE CG-02 FAKE WORLD: PASS; assertions=49; android=NOT_RUN; actions=SIMULATED
+PASS: CG-01 invalidates facts on side effects
+PASS: CG-01 accepts explicitly modeled effects
+PASS: CG-02 stops when preflight evidence ages out
+PASS: CG-02 rejects effect readback with reused snapshot epoch
+PASS: CG-02 rejects rolled-back world generation
+COGNITIVE SAFETY REGRESSIONS JVM: PASS; checks=5
+COGNITIVE EPOCH CONSISTENCY JVM: PASS; assertions=15
+PASS test_cognitive_fake_world_jvm.sh
+===== RUN test_cognitive_goal_core_jvm.sh =====
+COGNITIVE CORE CG-01 JVM: PASS; assertions=28; result=proposal_only
+PASS test_cognitive_goal_core_jvm.sh
+===== RUN test_cognitive_step_handoff_jvm.sh =====
+COGNITIVE CG-03 READ-ONLY HANDOFF JVM: PASS; checks=23; dispatches=0; android=NOT_RUN
+PASS test_cognitive_step_handoff_jvm.sh
+===== RUN test_cognitive_android_volume_jvm.sh =====
+COGNITIVE CG-03 NATIVE VOLUME HOST: PASS; assertions=32; dispatches=0; android=NOT_RUN
+PASS test_cognitive_android_volume_jvm.sh
+===== RUN test_cognitive_android_torch_jvm.sh =====
+COGNITIVE CG-03 NATIVE TORCH HOST: PASS; assertions=33; dispatches=0; android=NOT_RUN
+PASS test_cognitive_android_torch_jvm.sh
+===== RUN test_lab_cognitive_contract_gate_jvm.sh =====
+app/src/main/java/io/jarvis/mobile/agent/ConfirmationTicketGate.kt:22:23: warning: non-public primary constructor is exposed via the generated 'copy()' method of the 'data' class.
+
+The generated 'copy()' will change its visibility in future releases.
+
+To suppress the warning do one of the following:
+- Annotate the data class with the '@ConsistentCopyVisibility' annotation.
+- Use the '-Xconsistent-data-class-copy-visibility' compiler flag.
+- Annotate the data class with the '@ExposedCopyVisibility' annotation 
+  (Discouraged, but can be used to keep binary compatibility).
+
+To learn more, see the documentation of the '@ConsistentCopyVisibility' and '@ExposedCopyVisibility' annotations.
+
+This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KT-11914.
+    data class Ticket internal constructor(
+                      ^^^^^^^^
+LAB COGNITIVE CONTRACT GATE: 23/23 PASS; fixture_only; native_dispatch=OFF
+PASS test_lab_cognitive_contract_gate_jvm.sh
+===== RUN test_lab_cognitive_diagnostics_jvm.sh =====
+LAB_COGNITIVE_DIAGNOSTICS_PASS checks=70 android_dispatch=0
+PASS test_lab_cognitive_diagnostics_jvm.sh
+===== RUN test_lab_cognitive_run_lock_jvm.sh =====
+LAB_COGNITIVE_DIAGNOSTIC_RUN_LOCK_PASS starts=1 nulls=1
+PASS test_lab_cognitive_run_lock_jvm.sh
+SUMMARY pass=26 fail=0
