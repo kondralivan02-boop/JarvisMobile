@@ -1,0 +1,111 @@
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/9.6.0/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+> Task :app:preBuild UP-TO-DATE
+
+> Task :app:prepareHearingModels
+Hearing official dependencies: SHA-256 PASS
+
+> Task :app:preLabBuild
+> Task :app:generateLabBuildConfig
+> Task :app:generateLabResources
+> Task :app:packageLabResources
+> Task :cell-contract:preBuild UP-TO-DATE
+> Task :cell-contract:preDebugBuild UP-TO-DATE
+> Task :cell-contract:processDebugNavigationResources
+> Task :app:processLabNavigationResources
+> Task :cell-contract:generateDebugResources
+> Task :cell-contract:packageDebugResources
+> Task :cell-contract:javaPreCompileDebug
+> Task :app:preDiagnosticsLabBuild
+> Task :app:generateDiagnosticsLabBuildConfig
+> Task :app:generateDiagnosticsLabResources
+> Task :cell-contract:parseDebugLocalResources
+> Task :app:packageDiagnosticsLabResources
+> Task :app:parseLabLocalResources
+> Task :app:processDiagnosticsLabNavigationResources
+> Task :app:parseDiagnosticsLabLocalResources
+> Task :app:generateLabRFile
+> Task :cell-contract:generateDebugRFile
+> Task :app:generateDiagnosticsLabRFile
+> Task :cell-contract:compileDebugKotlin
+> Task :cell-contract:compileDebugJavaWithJavac NO-SOURCE
+> Task :cell-contract:bundleLibCompileToJarDebug
+
+> Task :app:compileLabKotlin
+w: file:///home/ubuntu/worktrees/a2-stabilize/app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/CognitiveShadowLabAdapter.kt:224:15 Check for instance is always 'true'.
+w: file:///home/ubuntu/worktrees/a2-stabilize/app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/CognitiveShadowLabAdapter.kt:407:13 Condition is always 'false'.
+w: file:///home/ubuntu/worktrees/a2-stabilize/app/src/lab/java/io/jarvis/mobile/localbrain/LocalBrainContract.kt:12:25 Non-public primary constructor is exposed via the generated 'copy()' method of the 'data' class.
+
+The generated 'copy()' will change its visibility in future releases.
+
+To suppress the warning do one of the following:
+- Annotate the data class with the '@ConsistentCopyVisibility' annotation.
+- Use the '-Xconsistent-data-class-copy-visibility' compiler flag.
+- Annotate the data class with the '@ExposedCopyVisibility' annotation 
+  (Discouraged, but can be used to keep binary compatibility).
+
+To learn more, see the documentation of the '@ConsistentCopyVisibility' and '@ExposedCopyVisibility' annotations.
+
+This will become an error in language version 2.3.
+w: file:///home/ubuntu/worktrees/a2-stabilize/app/src/main/java/io/jarvis/mobile/MainActivity.kt:1907:62 'fun onBackPressed(): Unit' is deprecated. Deprecated in Java.
+w: file:///home/ubuntu/worktrees/a2-stabilize/app/src/main/java/io/jarvis/mobile/agent/ConfirmationTicketGate.kt:22:23 Non-public primary constructor is exposed via the generated 'copy()' method of the 'data' class.
+
+The generated 'copy()' will change its visibility in future releases.
+
+To suppress the warning do one of the following:
+- Annotate the data class with the '@ConsistentCopyVisibility' annotation.
+- Use the '-Xconsistent-data-class-copy-visibility' compiler flag.
+- Annotate the data class with the '@ExposedCopyVisibility' annotation 
+  (Discouraged, but can be used to keep binary compatibility).
+
+To learn more, see the documentation of the '@ConsistentCopyVisibility' and '@ExposedCopyVisibility' annotations.
+
+This will become an error in language version 2.3.
+w: file:///home/ubuntu/worktrees/a2-stabilize/app/src/main/java/io/jarvis/mobile/agent/runtime/CognitiveShadowPort.kt:599:17 Condition is always 'false'.
+w: file:///home/ubuntu/worktrees/a2-stabilize/app/src/main/java/io/jarvis/mobile/voice/VoiceController.kt:161:28 'constructor(p0: String!, p1: String!): Locale' is deprecated. Deprecated in Java.
+w: file:///home/ubuntu/worktrees/a2-stabilize/app/src/main/java/io/jarvis/mobile/voice/VoiceForegroundService.kt:391:28 'constructor(p0: String!, p1: String!): Locale' is deprecated. Deprecated in Java.
+
+> Task :app:compileDiagnosticsLabKotlin
+w: file:///home/ubuntu/worktrees/a2-stabilize/app/src/diagnosticsLab/java/io/jarvis/mobile/agent/runtime/cognitive/CognitiveShadowLabAdapter.kt:224:15 Check for instance is always 'true'.
+w: file:///home/ubuntu/worktrees/a2-stabilize/app/src/diagnosticsLab/java/io/jarvis/mobile/agent/runtime/cognitive/CognitiveShadowLabAdapter.kt:407:13 Condition is always 'false'.
+w: file:///home/ubuntu/worktrees/a2-stabilize/app/src/diagnosticsLab/java/io/jarvis/mobile/localbrain/LocalBrainContract.kt:12:25 Non-public primary constructor is exposed via the generated 'copy()' method of the 'data' class.
+
+The generated 'copy()' will change its visibility in future releases.
+
+To suppress the warning do one of the following:
+- Annotate the data class with the '@ConsistentCopyVisibility' annotation.
+- Use the '-Xconsistent-data-class-copy-visibility' compiler flag.
+- Annotate the data class with the '@ExposedCopyVisibility' annotation 
+  (Discouraged, but can be used to keep binary compatibility).
+
+To learn more, see the documentation of the '@ConsistentCopyVisibility' and '@ExposedCopyVisibility' annotations.
+
+This will become an error in language version 2.3.
+w: file:///home/ubuntu/worktrees/a2-stabilize/app/src/main/java/io/jarvis/mobile/MainActivity.kt:1907:62 'fun onBackPressed(): Unit' is deprecated. Deprecated in Java.
+w: file:///home/ubuntu/worktrees/a2-stabilize/app/src/main/java/io/jarvis/mobile/agent/ConfirmationTicketGate.kt:22:23 Non-public primary constructor is exposed via the generated 'copy()' method of the 'data' class.
+
+The generated 'copy()' will change its visibility in future releases.
+
+To suppress the warning do one of the following:
+- Annotate the data class with the '@ConsistentCopyVisibility' annotation.
+- Use the '-Xconsistent-data-class-copy-visibility' compiler flag.
+- Annotate the data class with the '@ExposedCopyVisibility' annotation 
+  (Discouraged, but can be used to keep binary compatibility).
+
+To learn more, see the documentation of the '@ConsistentCopyVisibility' and '@ExposedCopyVisibility' annotations.
+
+This will become an error in language version 2.3.
+w: file:///home/ubuntu/worktrees/a2-stabilize/app/src/main/java/io/jarvis/mobile/agent/runtime/CognitiveShadowPort.kt:599:17 Condition is always 'false'.
+w: file:///home/ubuntu/worktrees/a2-stabilize/app/src/main/java/io/jarvis/mobile/voice/VoiceController.kt:161:28 'constructor(p0: String!, p1: String!): Locale' is deprecated. Deprecated in Java.
+w: file:///home/ubuntu/worktrees/a2-stabilize/app/src/main/java/io/jarvis/mobile/voice/VoiceForegroundService.kt:391:28 'constructor(p0: String!, p1: String!): Locale' is deprecated. Deprecated in Java.
+
+[Incubating] Problems report is available at: file:///home/ubuntu/worktrees/a2-stabilize/build/reports/problems/problems-report.html
+
+Deprecated Gradle features were used in this build, making it incompatible with Gradle 10.
+
+You can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.
+
+For more on this, please refer to https://docs.gradle.org/9.6.0/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
+
+BUILD SUCCESSFUL in 19s
+23 actionable tasks: 23 executed

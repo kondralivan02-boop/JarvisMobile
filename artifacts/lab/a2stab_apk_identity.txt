@@ -1,0 +1,7 @@
+BUILD_SANITY_ONLY=1
+applicationId=io.jarvis.mobile.lab
+versionCode=7
+versionName=0.7.0-dev-lab
+signer=Android Debug C=US,O=Android,CN=Android Debug
+signer_cert_sha256=4709a531824daf411fcce0cda88fc20a036a9335949dc4d54b2356b4c9472687
+NOTE=VM debug key; owner builds signed APK on D:\JarvisBuild

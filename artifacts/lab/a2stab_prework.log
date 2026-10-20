@@ -1,0 +1,8 @@
+=== A2 STABILIZATION pre-work ===
+Tue Oct 20 03:57:04 AM UTC 2026
+worktree=/home/ubuntu/worktrees/a2-stabilize HEAD=459f5c9f3ecdb82399569c9fc558503f1e465963 branch=fix/lab-a2-stabilization-apk-20261020
+## fix/lab-a2-stabilization-apk-20261020
+459f5c9f docs(lab): correct A2.2 tip SHA in handoff
+cdfb9cac docs(lab): record A2.2 final SHAs in handoff
+26feb9dd docs(lab): A2.2 handoff + regression and Android compile logs
+HEAD_OK
