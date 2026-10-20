@@ -6,20 +6,20 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Lab-only adapter for [CognitiveShadowPort]. Uses owned Stage C volume path.
- * Never calls ActionEngine. OFF until [CognitiveShadowPort.install] from a
- * diagnostic/Lab entry point.
+ * Lab-only Cognitive Shadow adapter (A2.1).
  *
  * World observations are always [GoalReasoningCore.Source.SYNTHETIC_DIAGNOSTIC]
- * — never presented as trusted DEVICE_ADAPTER reads.
+ * — never presented as trusted DEVICE_ADAPTER reads. Provenance on Seen is always
+ * [CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC] (never production
+ * [CognitiveShadowPort.worldProvenance]).
+ *
+ * Race latches / timeout live on the **instance**. [runAuto] must install its own
+ * [CognitiveShadowDiagAdapter] on Isolated and must never mutate the singleton
+ * [CognitiveShadowLabAdapter] hooks used by a production install.
  *
  * Cognitive/ledger ids are derived from the live shadow taskId (no fixed 7000/901).
  */
-object CognitiveShadowLabAdapter : CognitiveShadowPort.Adapter {
-    /** Legacy fixed ids — used only by the negative ID_ALIAS collision probe. */
-    const val LEGACY_DEMO_COGNITIVE_TASK_ID = 7000L
-    const val LEGACY_DEMO_LEDGER_TASK_ID = 901L
-
+class CognitiveShadowDiagAdapter : CognitiveShadowPort.Adapter {
     /** Test/diagnostic sync points inside reasoning / before reveal. */
     @Volatile var enteredReasoningLatch: CountDownLatch? = null
     @Volatile var continueReasoningLatch: CountDownLatch? = null
@@ -32,52 +32,6 @@ object CognitiveShadowLabAdapter : CognitiveShadowPort.Adapter {
         continueReasoningLatch = null
         enteredTransferLatch = null
         continueTransferLatch = null
-    }
-
-    /** Distinct cognitive/ledger ids that cannot alias the shadow taskId. */
-    fun derivedCognitiveIds(shadowTaskId: Long): Pair<Long, Long> {
-        require(shadowTaskId > 0L)
-        val cognitive = shadowTaskId + 1_000_000_000_000L
-        val ledger = shadowTaskId + 2_000_000_000_000L
-        require(cognitive != shadowTaskId && ledger != shadowTaskId && cognitive != ledger) {
-            "ID_DERIVATION_COLLISION"
-        }
-        return cognitive to ledger
-    }
-
-    /**
-     * Reproduces the Э2 defect: fixed 901/7000 collide when shadowTaskId equals
-     * either, and TaskContinuityBridge must reject ID_ALIAS.
-     */
-    fun continuityWithLegacyFixedIds(
-        shadowTaskId: Long,
-        requestGeneration: Long,
-        cancellationEpoch: Long,
-        meaningRevision: Long,
-        sessionGeneration: Long,
-        worldEpoch: Long
-    ): TaskContinuityBridge.Verdict {
-        return TaskContinuityBridge.inspect(
-            TaskContinuityBridge.Input(
-                TaskContinuityBridge.ShadowRef(
-                    shadowTaskId, requestGeneration, cancellationEpoch, meaningRevision,
-                    TaskContinuityBridge.MeaningOrigin.USER_TURN
-                ),
-                TaskContinuityBridge.CognitiveRef(
-                    LEGACY_DEMO_COGNITIVE_TASK_ID,
-                    LEGACY_DEMO_LEDGER_TASK_ID,
-                    sessionGeneration,
-                    cancellationEpoch,
-                    worldEpoch
-                ),
-                cancellationEpoch,
-                sessionGeneration,
-                requestGeneration,
-                meaningRevision,
-                TaskContinuityBridge.ResultRef(null, null, false),
-                true
-            )
-        )
     }
 
     override fun observe(
@@ -120,7 +74,7 @@ object CognitiveShadowLabAdapter : CognitiveShadowPort.Adapter {
             )
         )
 
-        val (cognitiveId, ledgerId) = derivedCognitiveIds(c.taskId)
+        val (cognitiveId, ledgerId) = CognitiveShadowLabAdapter.derivedCognitiveIds(c.taskId)
         val continuity = TaskContinuityBridge.inspect(
             TaskContinuityBridge.Input(
                 TaskContinuityBridge.ShadowRef(
@@ -167,7 +121,7 @@ object CognitiveShadowLabAdapter : CognitiveShadowPort.Adapter {
             )
         }
 
-        // --- reasoning window hooks (real threads) ---
+        // --- reasoning window hooks (instance-scoped) ---
         enteredReasoningLatch?.countDown()
         val contReason = continueReasoningLatch
         if (contReason != null && !contReason.await(windowAwaitMs, TimeUnit.MILLISECONDS)) {
@@ -219,8 +173,8 @@ object CognitiveShadowLabAdapter : CognitiveShadowPort.Adapter {
                             worldEpoch = outcome.proposal.worldEpoch
                         ),
                         claimedCurrency = c,
-                        // Label is informational; verifySeen overwrites from WorldEpochProvider.
-                        provenance = CognitiveShadowPort.worldProvenance()
+                        // Isolated diagnostic provenance — never production worldProvenance().
+                        provenance = CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC
                     )
                 }
             }
@@ -267,8 +221,94 @@ object CognitiveShadowLabAdapter : CognitiveShadowPort.Adapter {
 }
 
 /**
+ * Singleton facade for JVM harnesses that intentionally drive the **production**
+ * [CognitiveShadowPort]. Race hooks on this object are distinct from any
+ * [CognitiveShadowDiagAdapter] instance used by [LabCognitiveShadowRunner.runAuto].
+ */
+object CognitiveShadowLabAdapter : CognitiveShadowPort.Adapter {
+    /** Legacy fixed ids — used only by the negative ID_ALIAS collision probe. */
+    const val LEGACY_DEMO_COGNITIVE_TASK_ID = 7000L
+    const val LEGACY_DEMO_LEDGER_TASK_ID = 901L
+
+    private val shared = CognitiveShadowDiagAdapter()
+
+    var enteredReasoningLatch: CountDownLatch?
+        get() = shared.enteredReasoningLatch
+        set(value) { shared.enteredReasoningLatch = value }
+    var continueReasoningLatch: CountDownLatch?
+        get() = shared.continueReasoningLatch
+        set(value) { shared.continueReasoningLatch = value }
+    var enteredTransferLatch: CountDownLatch?
+        get() = shared.enteredTransferLatch
+        set(value) { shared.enteredTransferLatch = value }
+    var continueTransferLatch: CountDownLatch?
+        get() = shared.continueTransferLatch
+        set(value) { shared.continueTransferLatch = value }
+    var windowAwaitMs: Long
+        get() = shared.windowAwaitMs
+        set(value) { shared.windowAwaitMs = value }
+
+    fun clearRaceHooks() = shared.clearRaceHooks()
+
+    /** Distinct cognitive/ledger ids that cannot alias the shadow taskId. */
+    fun derivedCognitiveIds(shadowTaskId: Long): Pair<Long, Long> {
+        require(shadowTaskId > 0L)
+        val cognitive = shadowTaskId + 1_000_000_000_000L
+        val ledger = shadowTaskId + 2_000_000_000_000L
+        require(cognitive != shadowTaskId && ledger != shadowTaskId && cognitive != ledger) {
+            "ID_DERIVATION_COLLISION"
+        }
+        return cognitive to ledger
+    }
+
+    /**
+     * Reproduces the Э2 defect: fixed 901/7000 collide when shadowTaskId equals
+     * either, and TaskContinuityBridge must reject ID_ALIAS.
+     */
+    fun continuityWithLegacyFixedIds(
+        shadowTaskId: Long,
+        requestGeneration: Long,
+        cancellationEpoch: Long,
+        meaningRevision: Long,
+        sessionGeneration: Long,
+        worldEpoch: Long
+    ): TaskContinuityBridge.Verdict {
+        return TaskContinuityBridge.inspect(
+            TaskContinuityBridge.Input(
+                TaskContinuityBridge.ShadowRef(
+                    shadowTaskId, requestGeneration, cancellationEpoch, meaningRevision,
+                    TaskContinuityBridge.MeaningOrigin.USER_TURN
+                ),
+                TaskContinuityBridge.CognitiveRef(
+                    LEGACY_DEMO_COGNITIVE_TASK_ID,
+                    LEGACY_DEMO_LEDGER_TASK_ID,
+                    sessionGeneration,
+                    cancellationEpoch,
+                    worldEpoch
+                ),
+                cancellationEpoch,
+                sessionGeneration,
+                requestGeneration,
+                meaningRevision,
+                TaskContinuityBridge.ResultRef(null, null, false),
+                true
+            )
+        )
+    }
+
+    override fun observe(
+        request: CognitiveShadowPort.Request,
+        stillActive: () -> Boolean
+    ): CognitiveShadowPort.Observation = shared.observe(request, stillActive)
+
+    fun rejectUnauditedDirectPropose(): CognitiveShadowPort.Observation =
+        shared.rejectUnauditedDirectPropose()
+}
+
+/**
  * Diagnostic-only session/world providers. Not device-trusted.
- * Installed only for Lab auto-run / JVM tests; production leaves UNAVAILABLE.
+ * Installed only for JVM tests that intentionally own production providers;
+ * [LabCognitiveShadowRunner.runAuto] must never call [install] (uses Isolated).
  */
 object CognitiveShadowDiagnosticProviders {
     private val session = AtomicLong(1L)
@@ -312,10 +352,11 @@ object CognitiveShadowDiagnosticProviders {
 }
 
 /**
- * Mock ActionEngine-style consumer: records a real dispatch attempt and always
- * refuses without OwnerGate / AndroidOperationAuthority. Not a second executor.
+ * Per-session mock ActionEngine-style consumer. [LabCognitiveShadowRunner.runAuto]
+ * must use a **local** session and must not reset the shared [MockShadowActionConsumer]
+ * singleton (which JVM harnesses / parallel probes may observe).
  */
-object MockShadowActionConsumer {
+class MockShadowSession {
     @Volatile var attempts: Long = 0
     @Volatile var refusals: Long = 0
     @Volatile var lastReason: String? = null
@@ -365,4 +406,28 @@ object MockShadowActionConsumer {
         lastReason = "SHADOW_NOT_EXECUTABLE"
         return Result.failure(SecurityException("SHADOW_NOT_EXECUTABLE"))
     }
+}
+
+/**
+ * Shared mock for JVM unit harnesses only. Not used by [LabCognitiveShadowRunner.runAuto].
+ */
+object MockShadowActionConsumer {
+    private val session = MockShadowSession()
+
+    var attempts: Long
+        get() = session.attempts
+        set(value) { session.attempts = value }
+    var refusals: Long
+        get() = session.refusals
+        set(value) { session.refusals = value }
+    var lastReason: String?
+        get() = session.lastReason
+        set(value) { session.lastReason = value }
+
+    fun reset() = session.reset()
+
+    fun tryDispatch(
+        observation: CognitiveShadowPort.Observation,
+        allowAndroidActions: Boolean
+    ): Result<String> = session.tryDispatch(observation, allowAndroidActions)
 }

@@ -63,11 +63,11 @@ fun main() {
     fun withPrepared(downSteps: Int = 2, body: (TaskContext.Task) -> Unit) {
         CognitiveShadowDiagnosticProviders.install()
         CognitiveShadowPort.install(CognitiveShadowLabAdapter)
-        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(downSteps)
+        val (task, _) = CognitiveShadowJvmFixtures.prepareExistingVolumeMeaning(downSteps)
         try {
             body(task)
         } finally {
-            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+            CognitiveShadowJvmFixtures.cleanupPreparedTask(task)
         }
     }
 
@@ -132,7 +132,7 @@ fun main() {
         val cont = CountDownLatch(1)
         CognitiveShadowLabAdapter.enteredReasoningLatch = entered
         CognitiveShadowLabAdapter.continueReasoningLatch = cont
-        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        val (task, _) = CognitiveShadowJvmFixtures.prepareExistingVolumeMeaning(2)
         val live = AtomicBoolean(true)
         val pool = Executors.newSingleThreadExecutor()
         val result = AtomicInteger(0) // 1=rejected, 2=seen, 3=other
@@ -161,7 +161,7 @@ fun main() {
         } finally {
             cont.countDown()
             pool.shutdownNow()
-            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+            CognitiveShadowJvmFixtures.cleanupPreparedTask(task)
         }
     }
 
@@ -172,7 +172,7 @@ fun main() {
         val cont = CountDownLatch(1)
         CognitiveShadowLabAdapter.enteredTransferLatch = entered
         CognitiveShadowLabAdapter.continueTransferLatch = cont
-        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        val (task, _) = CognitiveShadowJvmFixtures.prepareExistingVolumeMeaning(2)
         val live = AtomicBoolean(true)
         val pool = Executors.newSingleThreadExecutor()
         val result = AtomicInteger(0)
@@ -201,7 +201,7 @@ fun main() {
         } finally {
             cont.countDown()
             pool.shutdownNow()
-            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+            CognitiveShadowJvmFixtures.cleanupPreparedTask(task)
         }
     }
 
@@ -382,13 +382,13 @@ fun main() {
         })
         CognitiveShadowPort.installVolumeFactsProvider { 6 to 15 }
         // session provider intentionally missing
-        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        val (task, _) = CognitiveShadowJvmFixtures.prepareExistingVolumeMeaning(2)
         try {
             val obs = AgentRuntime.observeCognitiveVolumeShadow(volume)
             check(obs is CognitiveShadowPort.Observation.Rejected)
             check((obs as CognitiveShadowPort.Observation.Rejected).reason == "UNAVAILABLE_SESSION_GENERATION")
         } finally {
-            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+            CognitiveShadowJvmFixtures.cleanupPreparedTask(task)
         }
     }
 
@@ -412,7 +412,7 @@ fun main() {
         val cont = CountDownLatch(1)
         CognitiveShadowLabAdapter.enteredReasoningLatch = entered
         CognitiveShadowLabAdapter.continueReasoningLatch = cont
-        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        val (task, _) = CognitiveShadowJvmFixtures.prepareExistingVolumeMeaning(2)
         val results = arrayOfNulls<CognitiveShadowPort.Observation>(2)
         val windowHit = AtomicBoolean(false)
         val pool = Executors.newFixedThreadPool(3)
@@ -449,7 +449,7 @@ fun main() {
         } finally {
             cont.countDown()
             pool.shutdownNow()
-            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+            CognitiveShadowJvmFixtures.cleanupPreparedTask(task)
         }
     }
 
@@ -484,7 +484,7 @@ fun main() {
         val cont = CountDownLatch(1)
         CognitiveShadowLabAdapter.enteredReasoningLatch = entered
         CognitiveShadowLabAdapter.continueReasoningLatch = cont
-        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        val (task, _) = CognitiveShadowJvmFixtures.prepareExistingVolumeMeaning(2)
         val pool = Executors.newSingleThreadExecutor()
         val box = java.util.concurrent.atomic.AtomicReference<CognitiveShadowPort.Observation?>(null)
         try {
@@ -504,7 +504,7 @@ fun main() {
         } finally {
             cont.countDown()
             pool.shutdownNow()
-            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+            CognitiveShadowJvmFixtures.cleanupPreparedTask(task)
         }
     }
 
@@ -515,7 +515,7 @@ fun main() {
         val cont = CountDownLatch(1)
         CognitiveShadowLabAdapter.enteredReasoningLatch = entered
         CognitiveShadowLabAdapter.continueReasoningLatch = cont
-        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        val (task, _) = CognitiveShadowJvmFixtures.prepareExistingVolumeMeaning(2)
         val pool = Executors.newSingleThreadExecutor()
         val box = java.util.concurrent.atomic.AtomicReference<CognitiveShadowPort.Observation?>(null)
         try {
@@ -535,7 +535,7 @@ fun main() {
         } finally {
             cont.countDown()
             pool.shutdownNow()
-            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+            CognitiveShadowJvmFixtures.cleanupPreparedTask(task)
         }
     }
 
@@ -553,7 +553,7 @@ fun main() {
         val cont = CountDownLatch(1)
         CognitiveShadowLabAdapter.enteredReasoningLatch = entered
         CognitiveShadowLabAdapter.continueReasoningLatch = cont
-        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        val (task, _) = CognitiveShadowJvmFixtures.prepareExistingVolumeMeaning(2)
         val pool = Executors.newSingleThreadExecutor()
         val box = java.util.concurrent.atomic.AtomicReference<CognitiveShadowPort.Observation?>(null)
         try {
@@ -573,7 +573,7 @@ fun main() {
         } finally {
             cont.countDown()
             pool.shutdownNow()
-            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+            CognitiveShadowJvmFixtures.cleanupPreparedTask(task)
         }
     }
 
@@ -584,7 +584,7 @@ fun main() {
         val cont = CountDownLatch(1)
         CognitiveShadowLabAdapter.enteredReasoningLatch = entered
         CognitiveShadowLabAdapter.continueReasoningLatch = cont
-        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        val (task, _) = CognitiveShadowJvmFixtures.prepareExistingVolumeMeaning(2)
         val pool = Executors.newSingleThreadExecutor()
         val box = java.util.concurrent.atomic.AtomicReference<CognitiveShadowPort.Observation?>(null)
         try {
@@ -604,7 +604,7 @@ fun main() {
         } finally {
             cont.countDown()
             pool.shutdownNow()
-            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+            CognitiveShadowJvmFixtures.cleanupPreparedTask(task)
         }
     }
 
@@ -618,7 +618,7 @@ fun main() {
         })
         CognitiveShadowPort.installVolumeFactsProvider { 6 to 15 }
         CognitiveShadowPort.install(CognitiveShadowLabAdapter)
-        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        val (task, _) = CognitiveShadowJvmFixtures.prepareExistingVolumeMeaning(2)
         try {
             val v = AgentRuntime.observeCognitiveVolumeShadow(volume)
             check(v is CognitiveShadowPort.Observation.VerifiedSeen) { "got $v" }
@@ -631,7 +631,7 @@ fun main() {
             check(refused.isFailure)
             check(MockShadowActionConsumer.lastReason == "SYNTHETIC_NOT_FACT")
         } finally {
-            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+            CognitiveShadowJvmFixtures.cleanupPreparedTask(task)
         }
     }
 
@@ -664,7 +664,7 @@ fun main() {
         val cont = CountDownLatch(1)
         CognitiveShadowLabAdapter.enteredReasoningLatch = entered
         CognitiveShadowLabAdapter.continueReasoningLatch = cont
-        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        val (task, _) = CognitiveShadowJvmFixtures.prepareExistingVolumeMeaning(2)
         val pool = Executors.newSingleThreadExecutor()
         val box = java.util.concurrent.atomic.AtomicReference<CognitiveShadowPort.Observation?>(null)
         try {
@@ -688,7 +688,7 @@ fun main() {
         } finally {
             cont.countDown()
             pool.shutdownNow()
-            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+            CognitiveShadowJvmFixtures.cleanupPreparedTask(task)
         }
     }
 
@@ -783,7 +783,7 @@ fun main() {
         val cont = CountDownLatch(1)
         CognitiveShadowLabAdapter.enteredReasoningLatch = entered
         CognitiveShadowLabAdapter.continueReasoningLatch = cont
-        val (task, snap) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        val (task, snap) = CognitiveShadowJvmFixtures.prepareExistingVolumeMeaning(2)
         val pool = Executors.newSingleThreadExecutor()
         val box = AtomicReference<CognitiveShadowPort.Observation?>(null)
         try {
@@ -836,7 +836,7 @@ fun main() {
             cont.countDown()
             pool.shutdownNow()
             iso.restoreRuntimeTaskStateSourceForTests()
-            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+            CognitiveShadowJvmFixtures.cleanupPreparedTask(task)
             CognitiveShadowLabAdapter.clearRaceHooks()
         }
     }
@@ -848,7 +848,7 @@ fun main() {
         val cont = CountDownLatch(1)
         CognitiveShadowLabAdapter.enteredReasoningLatch = entered
         CognitiveShadowLabAdapter.continueReasoningLatch = cont
-        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        val (task, _) = CognitiveShadowJvmFixtures.prepareExistingVolumeMeaning(2)
         val liveA = AtomicBoolean(true)
         val liveB = AtomicBoolean(true)
         val boxA = AtomicReference<CognitiveShadowPort.Observation?>(null)
@@ -878,7 +878,7 @@ fun main() {
         } finally {
             cont.countDown()
             pool.shutdownNow()
-            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+            CognitiveShadowJvmFixtures.cleanupPreparedTask(task)
         }
     }
 
@@ -926,7 +926,7 @@ fun main() {
         // Mid-flight volume bypass removed (G1); see caller_hint_volume_flip_STALE_VOLUME.
         CognitiveShadowDiagnosticProviders.install()
         CognitiveShadowPort.install(CognitiveShadowLabAdapter)
-        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        val (task, _) = CognitiveShadowJvmFixtures.prepareExistingVolumeMeaning(2)
         try {
             val obs = AgentRuntime.observeCognitiveVolumeShadow(
                 CognitiveShadowPort.VolumeHint(2, 9, 20)
@@ -944,7 +944,7 @@ fun main() {
             check(MockShadowActionConsumer.tryDispatch(v, allowAndroidActions = true).isFailure)
             check(MockShadowActionConsumer.lastReason == "SYNTHETIC_NOT_FACT")
         } finally {
-            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+            CognitiveShadowJvmFixtures.cleanupPreparedTask(task)
         }
     }
 
@@ -957,7 +957,7 @@ fun main() {
         val cont = CountDownLatch(1)
         CognitiveShadowLabAdapter.enteredReasoningLatch = entered
         CognitiveShadowLabAdapter.continueReasoningLatch = cont
-        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        val (task, _) = CognitiveShadowJvmFixtures.prepareExistingVolumeMeaning(2)
         val pool = Executors.newSingleThreadExecutor()
         val box = AtomicReference<CognitiveShadowPort.Observation?>(null)
         try {
@@ -981,7 +981,7 @@ fun main() {
         } finally {
             cont.countDown()
             pool.shutdownNow()
-            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+            CognitiveShadowJvmFixtures.cleanupPreparedTask(task)
         }
     }
 
@@ -993,7 +993,7 @@ fun main() {
         val cont = CountDownLatch(1)
         CognitiveShadowLabAdapter.enteredReasoningLatch = entered
         CognitiveShadowLabAdapter.continueReasoningLatch = cont
-        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        val (task, _) = CognitiveShadowJvmFixtures.prepareExistingVolumeMeaning(2)
         val pool = Executors.newSingleThreadExecutor()
         val box = AtomicReference<CognitiveShadowPort.Observation?>(null)
         try {
@@ -1017,7 +1017,7 @@ fun main() {
         } finally {
             cont.countDown()
             pool.shutdownNow()
-            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+            CognitiveShadowJvmFixtures.cleanupPreparedTask(task)
         }
     }
 
@@ -1029,7 +1029,7 @@ fun main() {
         val cont = CountDownLatch(1)
         CognitiveShadowLabAdapter.enteredReasoningLatch = entered
         CognitiveShadowLabAdapter.continueReasoningLatch = cont
-        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        val (task, _) = CognitiveShadowJvmFixtures.prepareExistingVolumeMeaning(2)
         val pool = Executors.newSingleThreadExecutor()
         val box = AtomicReference<CognitiveShadowPort.Observation?>(null)
         try {
@@ -1054,7 +1054,7 @@ fun main() {
         } finally {
             cont.countDown()
             pool.shutdownNow()
-            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+            CognitiveShadowJvmFixtures.cleanupPreparedTask(task)
         }
     }
 
@@ -1065,7 +1065,7 @@ fun main() {
         val cont = CountDownLatch(1)
         CognitiveShadowLabAdapter.enteredReasoningLatch = entered
         CognitiveShadowLabAdapter.continueReasoningLatch = cont
-        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        val (task, _) = CognitiveShadowJvmFixtures.prepareExistingVolumeMeaning(2)
         val pool = Executors.newSingleThreadExecutor()
         val box = AtomicReference<CognitiveShadowPort.Observation?>(null)
         try {
@@ -1087,7 +1087,7 @@ fun main() {
         } finally {
             cont.countDown()
             pool.shutdownNow()
-            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+            CognitiveShadowJvmFixtures.cleanupPreparedTask(task)
         }
     }
 
@@ -1101,7 +1101,7 @@ fun main() {
 
     probe("context_bind_reads_fixed_platform_source_and_rejects_missing_audio") {
         CognitiveShadowDiagnosticProviders.install()
-        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        val (task, _) = CognitiveShadowJvmFixtures.prepareExistingVolumeMeaning(2)
         var reads = 0
         val audio = object : android.media.AudioManager() {
             override fun getStreamVolume(stream: Int): Int { reads++; return 4 }
@@ -1143,13 +1143,13 @@ fun main() {
                 CognitiveShadowPort.VolumeSourceKind.DIAGNOSTIC)
         } finally {
             CognitiveShadowPort.RuntimePlatformVolumeBind.detach()
-            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+            CognitiveShadowJvmFixtures.cleanupPreparedTask(task)
         }
     }
 
     probe("invalid_platform_reads_cannot_claim_android_provenance") {
         CognitiveShadowDiagnosticProviders.install()
-        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        val (task, _) = CognitiveShadowJvmFixtures.prepareExistingVolumeMeaning(2)
         try {
             for ((first, maximum, second) in listOf(Triple(4, 0, 4), Triple(16, 15, 16), Triple(4, 15, 5))) {
                 var calls = 0
@@ -1166,13 +1166,13 @@ fun main() {
             }
         } finally {
             CognitiveShadowPort.RuntimePlatformVolumeBind.detach()
-            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+            CognitiveShadowJvmFixtures.cleanupPreparedTask(task)
         }
     }
 
     probe("platform_read_outside_gate_rebind_rejects_mixed_snapshot") {
         CognitiveShadowDiagnosticProviders.install()
-        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        val (task, _) = CognitiveShadowJvmFixtures.prepareExistingVolumeMeaning(2)
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
         val pool = Executors.newFixedThreadPool(2)
@@ -1201,7 +1201,7 @@ fun main() {
             release.countDown()
             pool.shutdownNow()
             CognitiveShadowPort.RuntimePlatformVolumeBind.detach()
-            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+            CognitiveShadowJvmFixtures.cleanupPreparedTask(task)
         }
     }
 
@@ -1233,7 +1233,7 @@ fun main() {
         // G3: diagnostic provider must label DIAGNOSTIC, never ANDROID_PLATFORM.
         CognitiveShadowDiagnosticProviders.install()
         CognitiveShadowPort.install(CognitiveShadowLabAdapter)
-        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        val (task, _) = CognitiveShadowJvmFixtures.prepareExistingVolumeMeaning(2)
         try {
             val currency = CognitiveShadowPort.sampleTrustedCurrency()
             check(currency != null)
@@ -1248,7 +1248,7 @@ fun main() {
             check(v.provenance == CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC)
             check(!v.factEligible)
         } finally {
-            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+            CognitiveShadowJvmFixtures.cleanupPreparedTask(task)
         }
     }
 
@@ -1269,7 +1269,7 @@ fun main() {
             override fun currentWorldEpoch() = 1L
             override fun provenance() = CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC
         })
-        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        val (task, _) = CognitiveShadowJvmFixtures.prepareExistingVolumeMeaning(2)
         val pool = Executors.newFixedThreadPool(2)
         val sampleBox = AtomicReference<CognitiveShadowPort.CurrencySample?>(null)
         val sampleDone = AtomicBoolean(false)
@@ -1304,7 +1304,7 @@ fun main() {
         } finally {
             contRead.countDown()
             pool.shutdownNow()
-            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+            CognitiveShadowJvmFixtures.cleanupPreparedTask(task)
             CognitiveShadowPort.resetProvidersForTests()
             CognitiveShadowDiagnosticProviders.install()
         }
@@ -1326,7 +1326,7 @@ fun main() {
                 CognitiveShadowPort.Provenance.DEVICE_ADAPTER_CLAIM
             )
         }
-        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        val (task, _) = CognitiveShadowJvmFixtures.prepareExistingVolumeMeaning(2)
         try {
             val withHint = AgentRuntime.observeCognitiveVolumeShadow(
                 CognitiveShadowPort.VolumeHint(2, 9, 20)
@@ -1337,7 +1337,7 @@ fun main() {
                     "CALLER_HINT_FORBIDS_DEVICE_CLAIM"
             ) { "reason=${withHint.reason}" }
         } finally {
-            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+            CognitiveShadowJvmFixtures.cleanupPreparedTask(task)
         }
     }
 
@@ -1375,7 +1375,7 @@ fun main() {
             CognitiveShadowPort.RuntimeTrustedDeviceAccess.enable() ==
                 "TRUSTED_DEVICE_PATH_CLOSED"
         )
-        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        val (task, _) = CognitiveShadowJvmFixtures.prepareExistingVolumeMeaning(2)
         try {
             val obs = AgentRuntime.observeCognitiveVolumeShadow(volume)
             check(obs is CognitiveShadowPort.Observation.VerifiedSeen) { "got $obs" }
@@ -1384,7 +1384,7 @@ fun main() {
             check(v.provenance == CognitiveShadowPort.Provenance.SYNTHETIC_DIAGNOSTIC)
             check(!CognitiveShadowPort.isTrustedDeviceFactSource())
         } finally {
-            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+            CognitiveShadowJvmFixtures.cleanupPreparedTask(task)
         }
     }
 
@@ -1397,7 +1397,7 @@ fun main() {
         })
         CognitiveShadowPort.installVolumeFactsProvider { 6 to 15 }
         CognitiveShadowPort.install(CognitiveShadowLabAdapter)
-        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        val (task, _) = CognitiveShadowJvmFixtures.prepareExistingVolumeMeaning(2)
         try {
             val obs = AgentRuntime.observeCognitiveVolumeShadow(volume)
             check(obs is CognitiveShadowPort.Observation.VerifiedSeen) { "got $obs" }
@@ -1409,7 +1409,7 @@ fun main() {
             check(MockShadowActionConsumer.tryDispatch(v, allowAndroidActions = true).isFailure)
             check(MockShadowActionConsumer.lastReason == "SYNTHETIC_NOT_FACT")
         } finally {
-            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+            CognitiveShadowJvmFixtures.cleanupPreparedTask(task)
         }
     }
 
@@ -1420,7 +1420,7 @@ fun main() {
         val cont = CountDownLatch(1)
         CognitiveShadowLabAdapter.enteredReasoningLatch = entered
         CognitiveShadowLabAdapter.continueReasoningLatch = cont
-        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        val (task, _) = CognitiveShadowJvmFixtures.prepareExistingVolumeMeaning(2)
         val pool = Executors.newSingleThreadExecutor()
         val box = AtomicReference<CognitiveShadowPort.Observation?>(null)
         try {
@@ -1446,7 +1446,7 @@ fun main() {
         } finally {
             cont.countDown()
             pool.shutdownNow()
-            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+            CognitiveShadowJvmFixtures.cleanupPreparedTask(task)
         }
     }
 
@@ -1457,7 +1457,7 @@ fun main() {
         val cont = CountDownLatch(1)
         CognitiveShadowLabAdapter.enteredReasoningLatch = entered
         CognitiveShadowLabAdapter.continueReasoningLatch = cont
-        val (task, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        val (task, _) = CognitiveShadowJvmFixtures.prepareExistingVolumeMeaning(2)
         val pool = Executors.newSingleThreadExecutor()
         val box = AtomicReference<CognitiveShadowPort.Observation?>(null)
         try {
@@ -1480,7 +1480,7 @@ fun main() {
         } finally {
             cont.countDown()
             pool.shutdownNow()
-            LabCognitiveShadowRunner.cleanupPreparedTask(task)
+            CognitiveShadowJvmFixtures.cleanupPreparedTask(task)
         }
     }
 
@@ -1488,7 +1488,7 @@ fun main() {
 
     probe("a2_runAuto_preserves_live_user_task_epoch_providers") {
         val epochBefore = AgentCommandCancellation.snapshot()
-        val (userTask, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        val (userTask, _) = CognitiveShadowJvmFixtures.prepareExistingVolumeMeaning(2)
         check(TaskContext.isFresh(userTask))
         val sessionGen = CognitiveShadowPort.sessionProviderGeneration()
         val worldGen = CognitiveShadowPort.worldProviderGeneration()
@@ -1512,12 +1512,12 @@ fun main() {
         check(CognitiveShadowPort.volumeSourceGeneration() == volumeGen)
         check(CognitiveShadowPort.taskSourceGeneration() == taskSrcGen)
         check(CognitiveShadowPort.enabled() == enabledBefore)
-        LabCognitiveShadowRunner.cleanupPreparedTask(userTask)
+        CognitiveShadowJvmFixtures.cleanupPreparedTask(userTask)
     }
 
     probe("a2_parallel_runAuto_and_live_user_task") {
         val epochBefore = AgentCommandCancellation.snapshot()
-        val (userTask, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        val (userTask, _) = CognitiveShadowJvmFixtures.prepareExistingVolumeMeaning(2)
         val sessionGen = CognitiveShadowPort.sessionProviderGeneration()
         val reportBox = AtomicReference<LabCognitiveShadowRunner.Report?>(null)
         val pool = Executors.newSingleThreadExecutor()
@@ -1551,13 +1551,13 @@ fun main() {
             check(report.androidDispatchCount == 0L)
         } finally {
             pool.shutdownNow()
-            LabCognitiveShadowRunner.cleanupPreparedTask(userTask)
+            CognitiveShadowJvmFixtures.cleanupPreparedTask(userTask)
         }
     }
 
     probe("a2_real_user_STOP_during_runAuto_cancels_user_not_blocked") {
         val epochBefore = AgentCommandCancellation.snapshot()
-        val (userTask, _) = LabCognitiveShadowRunner.prepareExistingVolumeMeaning(2)
+        val (userTask, _) = CognitiveShadowJvmFixtures.prepareExistingVolumeMeaning(2)
         check(userTask.cancellationEpoch == epochBefore)
         val reportBox = AtomicReference<LabCognitiveShadowRunner.Report?>(null)
         val midFlightStop = AtomicBoolean(false)
@@ -1600,7 +1600,7 @@ fun main() {
             check(report.androidDispatchCount == 0L)
         } finally {
             pool.shutdownNow()
-            LabCognitiveShadowRunner.cleanupPreparedTask(userTask)
+            CognitiveShadowJvmFixtures.cleanupPreparedTask(userTask)
         }
     }
 
@@ -1617,6 +1617,259 @@ fun main() {
         check(TaskContext.current() == null)
         check(report.androidDispatchCount == 0L)
         check(report.probes.any { it.name.contains("diagnostic_STOP") && it.verdict != LabCognitiveShadowRunner.ProbeVerdict.FAIL })
+    }
+
+    // --- A2.1: residual isolation hardening ---
+
+    probe("a21_router_matchLocal_jvm_only_outside_runAuto") {
+        // Router check lives here — never inside runAuto (R2).
+        val home = AgentRuntime.matchLocal("домой", observeShadow = false)
+        check(home != null)
+        check(home == io.jarvis.mobile.agent.LocalCommandRouter.match("домой"))
+        check(TaskContext.current() == null)
+        check(CognitiveShadowPort.stats().observes == 0L)
+    }
+
+    probe("a21_runAuto_preserves_user_adapter_and_race_hooks") {
+        CognitiveShadowDiagnosticProviders.install()
+        val userHits = AtomicInteger(0)
+        val userEntered = CountDownLatch(1)
+        val userContinue = CountDownLatch(1)
+        val userAdapter = object : CognitiveShadowPort.Adapter {
+            @Volatile var enteredReasoningLatch: CountDownLatch? = userEntered
+            @Volatile var continueReasoningLatch: CountDownLatch? = userContinue
+            override fun observe(
+                request: CognitiveShadowPort.Request,
+                stillActive: () -> Boolean
+            ): CognitiveShadowPort.Observation {
+                userHits.incrementAndGet()
+                enteredReasoningLatch?.countDown()
+                continueReasoningLatch?.await(2, TimeUnit.SECONDS)
+                // Delegate body to lab adapter logic without sharing its race hooks.
+                return CognitiveShadowDiagAdapter().observe(request, stillActive)
+            }
+        }
+        CognitiveShadowPort.install(userAdapter)
+        val (userTask, _) = CognitiveShadowJvmFixtures.prepareExistingVolumeMeaning(2)
+        val statsBefore = CognitiveShadowPort.stats()
+        val lastBefore = CognitiveShadowPort.lastObservation()
+        val singletonLatch = CountDownLatch(1)
+        CognitiveShadowLabAdapter.enteredReasoningLatch = singletonLatch
+        val mockAttemptsBefore = MockShadowActionConsumer.attempts
+        try {
+            val report = LabCognitiveShadowRunner.runAuto()
+            check(report.verdict == "PASS" || report.verdict == "INCONCLUSIVE") {
+                "verdict=${report.verdict} fails=${report.probes.filter { it.verdict == LabCognitiveShadowRunner.ProbeVerdict.FAIL }}"
+            }
+            check(report.androidDispatchCount == 0L)
+            // Release user race hooks before the identity observe (must not block).
+            userAdapter.continueReasoningLatch = null
+            userContinue.countDown()
+            // Same adapter still installed: a production observe hits userHits.
+            val hitsBeforeObserve = userHits.get()
+            val obs = AgentRuntime.observeCognitiveVolumeShadow(
+                CognitiveShadowPort.VolumeHint(2, 6, 15)
+            )
+            check(obs is CognitiveShadowPort.Observation.VerifiedSeen ||
+                obs is CognitiveShadowPort.Observation.Rejected ||
+                obs is CognitiveShadowPort.Observation.Seen) { "got $obs" }
+            check(userHits.get() == hitsBeforeObserve + 1) {
+                "user adapter not preserved (hits ${userHits.get()} vs ${hitsBeforeObserve + 1})"
+            }
+            // runAuto must not clear singleton CognitiveShadowLabAdapter hooks.
+            check(CognitiveShadowLabAdapter.enteredReasoningLatch === singletonLatch) {
+                "singleton race hook cleared by runAuto"
+            }
+            check(MockShadowActionConsumer.attempts == mockAttemptsBefore) {
+                "shared MockShadowActionConsumer mutated by runAuto"
+            }
+            // After one deliberate user observe, production observes += 1 (diag contributed 0 before).
+            val statsAfter = CognitiveShadowPort.stats()
+            check(statsAfter.observes == statsBefore.observes + 1L) {
+                "expected +1 user observe; before=$statsBefore after=$statsAfter"
+            }
+            check(CognitiveShadowPort.lastObservation() !== lastBefore || lastBefore == null) {
+                "lastObservation should update after post-runAuto user observe when prior was non-null"
+            }
+            check(TaskContext.current()?.taskId == userTask.taskId)
+            check(TaskContext.isFresh(userTask))
+        } finally {
+            userContinue.countDown()
+            CognitiveShadowLabAdapter.clearRaceHooks()
+            CognitiveShadowJvmFixtures.cleanupPreparedTask(userTask)
+        }
+    }
+
+    probe("a21_runAuto_no_extra_production_stats_without_user") {
+        CognitiveShadowDiagnosticProviders.install()
+        val userHits = AtomicInteger(0)
+        val userAdapter = CognitiveShadowPort.Adapter { req, active ->
+            userHits.incrementAndGet()
+            CognitiveShadowDiagAdapter().observe(req, active)
+        }
+        CognitiveShadowPort.install(userAdapter)
+        val (userTask, _) = CognitiveShadowJvmFixtures.prepareExistingVolumeMeaning(2)
+        val statsBefore = CognitiveShadowPort.stats()
+        val lastBefore = CognitiveShadowPort.lastObservation()
+        try {
+            val report = LabCognitiveShadowRunner.runAuto()
+            check(report.verdict == "PASS" || report.verdict == "INCONCLUSIVE") {
+                "verdict=${report.verdict}"
+            }
+            check(userHits.get() == 0) { "diag must not call production user adapter" }
+            check(CognitiveShadowPort.stats() == statsBefore) {
+                "production stats changed by diag alone: ${CognitiveShadowPort.stats()} vs $statsBefore"
+            }
+            check(CognitiveShadowPort.lastObservation() === lastBefore) {
+                "lastObservation identity changed by diag alone"
+            }
+            check(CognitiveShadowPort.enabled())
+            check(TaskContext.current()?.taskId == userTask.taskId)
+            check(report.androidDispatchCount == 0L)
+        } finally {
+            CognitiveShadowJvmFixtures.cleanupPreparedTask(userTask)
+        }
+    }
+
+    probe("a21_runAuto_does_not_displace_live_task_with_observer") {
+        // install() invalidates TaskContext — sink first, then open the live user task.
+        val sinkHits = AtomicInteger(0)
+        LocalBrainShadowObserver.install { _, _, _ -> sinkHits.incrementAndGet() }
+        val epochBefore = AgentCommandCancellation.snapshot()
+        val (userTask, _) = CognitiveShadowJvmFixtures.prepareExistingVolumeMeaning(2)
+        val ownerId = userTask.taskId
+        val ownerReq = userTask.requestGeneration
+        try {
+            val report = LabCognitiveShadowRunner.runAuto()
+            check(report.verdict == "PASS" || report.verdict == "INCONCLUSIVE") {
+                "verdict=${report.verdict}"
+            }
+            check(AgentCommandCancellation.snapshot() == epochBefore)
+            check(sinkHits.get() == 0) { "runAuto must not invoke LocalBrainShadowObserver" }
+            check(TaskContext.current()?.taskId == ownerId) {
+                "task displaced: ${TaskContext.current()?.taskId} vs $ownerId"
+            }
+            check(TaskContext.current()?.requestGeneration == ownerReq)
+            check(TaskContext.isFresh(userTask))
+            check(report.androidDispatchCount == 0L)
+            // Contrast: matchLocal(observeShadow=true) with sink installed begins a new task.
+            AgentRuntime.matchLocal("домой", observeShadow = true)
+            check(sinkHits.get() >= 1) { "sink not live for contrast" }
+            val afterMatch = TaskContext.current()
+            check(afterMatch == null || afterMatch.taskId != ownerId) {
+                "contrast: matchLocal+observer should displace live task (got ${afterMatch?.taskId})"
+            }
+        } finally {
+            LocalBrainShadowObserver.install(null)
+            CognitiveShadowJvmFixtures.cleanupPreparedTask(userTask)
+        }
+    }
+
+    probe("a21_real_STOP_still_cancels_user_during_runAuto") {
+        val epochBefore = AgentCommandCancellation.snapshot()
+        val (userTask, _) = CognitiveShadowJvmFixtures.prepareExistingVolumeMeaning(2)
+        val reportBox = AtomicReference<LabCognitiveShadowRunner.Report?>(null)
+        val midFlightStop = AtomicBoolean(false)
+        val barrier = CyclicBarrier(2)
+        val pool = Executors.newFixedThreadPool(2)
+        try {
+            pool.execute {
+                barrier.await(3, TimeUnit.SECONDS)
+                reportBox.set(LabCognitiveShadowRunner.runAuto())
+            }
+            pool.execute {
+                barrier.await(3, TimeUnit.SECONDS)
+                midFlightStop.set(reportBox.get() == null)
+                if (midFlightStop.get()) AgentCommandCancellation.cancel()
+            }
+            pool.shutdown()
+            check(pool.awaitTermination(30, TimeUnit.SECONDS))
+            requireRaceWindow(midFlightStop.get(), "user STOP not issued mid-runAuto")
+            check(AgentCommandCancellation.snapshot() > epochBefore)
+            check(!AgentCommandCancellation.isActive(userTask.cancellationEpoch))
+            val report = reportBox.get()
+            check(report != null)
+            check(report!!.verdict == "PASS" || report.verdict == "INCONCLUSIVE")
+            check(report.androidDispatchCount == 0L)
+        } finally {
+            pool.shutdownNow()
+            CognitiveShadowJvmFixtures.cleanupPreparedTask(userTask)
+        }
+    }
+
+    probe("a21_diagnostic_STOP_does_not_global_cancel") {
+        val epochBefore = AgentCommandCancellation.snapshot()
+        val (userTask, _) = CognitiveShadowJvmFixtures.prepareExistingVolumeMeaning(2)
+        try {
+            val report = LabCognitiveShadowRunner.runAuto()
+            check(report.verdict == "PASS" || report.verdict == "INCONCLUSIVE")
+            check(AgentCommandCancellation.snapshot() == epochBefore) {
+                "diagnostic STOP must not bump global epoch"
+            }
+            check(AgentCommandCancellation.isActive(epochBefore))
+            check(TaskContext.isFresh(userTask))
+            check(report.androidDispatchCount == 0L)
+            check(report.probes.any {
+                it.name.contains("diagnostic_STOP") && it.verdict != LabCognitiveShadowRunner.ProbeVerdict.FAIL
+            })
+        } finally {
+            CognitiveShadowJvmFixtures.cleanupPreparedTask(userTask)
+        }
+    }
+
+    probe("a21_concurrent_user_observe_delta_not_tautology") {
+        CognitiveShadowDiagnosticProviders.install()
+        val userHits = AtomicInteger(0)
+        // Noop counting adapter: must NOT call CognitiveShadowDiagAdapter / TaskOwnershipContract
+        // (process-wide ownership supersede would cancel Isolated mid-reasoning — residual risk).
+        val userAdapter = CognitiveShadowPort.Adapter { _, _ ->
+            userHits.incrementAndGet()
+            CognitiveShadowPort.Observation.Rejected("USER_PROBE_NOOP")
+        }
+        CognitiveShadowPort.install(userAdapter)
+        val (userTask, _) = CognitiveShadowJvmFixtures.prepareExistingVolumeMeaning(2)
+        val statsBefore = CognitiveShadowPort.stats()
+        val reportBox = AtomicReference<LabCognitiveShadowRunner.Report?>(null)
+        val pool = Executors.newSingleThreadExecutor()
+        try {
+            pool.execute { reportBox.set(LabCognitiveShadowRunner.runAuto()) }
+            var userObs = 0
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4)
+            while (System.nanoTime() < deadline && reportBox.get() == null) {
+                AgentRuntime.observeCognitiveVolumeShadow(
+                    CognitiveShadowPort.VolumeHint(2, 6, 15)
+                )
+                userObs++
+                Thread.yield()
+            }
+            pool.shutdown()
+            check(pool.awaitTermination(30, TimeUnit.SECONDS))
+            requireRaceWindow(userObs > 0 && userHits.get() > 0, "no concurrent user adapter hit during runAuto")
+            val report = reportBox.get()
+            check(report != null) { "runAuto did not complete" }
+            // Concurrent user may make runAuto's stats gate INCONCLUSIVE — not FAIL.
+            check(report!!.verdict == "PASS" || report.verdict == "INCONCLUSIVE") {
+                "verdict=${report.verdict} fails=${report.probes.filter { it.verdict == LabCognitiveShadowRunner.ProbeVerdict.FAIL }}"
+            }
+            check(report.probes.none { it.verdict == LabCognitiveShadowRunner.ProbeVerdict.FAIL }) {
+                "hard isolation FAIL under concurrent user: ${report.probes.filter { it.verdict == LabCognitiveShadowRunner.ProbeVerdict.FAIL }}"
+            }
+            // Independent userHits must equal production observes delta (diag contributes 0).
+            val statsAfter = CognitiveShadowPort.stats()
+            val delta = statsAfter.observes - statsBefore.observes
+            check(userHits.get().toLong() == delta) {
+                "userHits=${userHits.get()} != production observes delta=$delta (diag leak?)"
+            }
+            // userObs counts call attempts; some may Skipped before adapter — hits ≤ attempts.
+            check(userHits.get() <= userObs) {
+                "userHits=${userHits.get()} > userObs attempts=$userObs"
+            }
+            check(TaskContext.current()?.taskId == userTask.taskId)
+            check(report.androidDispatchCount == 0L)
+        } finally {
+            pool.shutdownNow()
+            CognitiveShadowJvmFixtures.cleanupPreparedTask(userTask)
+        }
     }
 
     println(

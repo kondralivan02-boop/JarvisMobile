@@ -1,7 +1,6 @@
 package io.jarvis.mobile.agent.runtime.cognitive
 
 import io.jarvis.mobile.agent.AgentCommandCancellation
-import io.jarvis.mobile.agent.runtime.AgentRuntime
 import io.jarvis.mobile.agent.runtime.CognitiveShadowPort
 import io.jarvis.mobile.agent.runtime.TaskContext
 import java.util.concurrent.CountDownLatch
@@ -12,15 +11,16 @@ import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Lab Cognitive Shadow diagnostic (A2).
+ * Lab Cognitive Shadow diagnostic (A2.1).
  *
  * [runAuto] runs exclusively against [CognitiveShadowPort.isolatedForTests] and must
- * never mutate production cancellation epoch, production TaskContext, or production
- * CognitiveShadowPort adapters/providers. OBSERVE-ONLY; OFF by default on production;
- * factEligible stays false (trusted path HOLD).
+ * never mutate production cancellation epoch, production TaskContext, production
+ * CognitiveShadowPort adapters/providers, singleton [CognitiveShadowLabAdapter] race
+ * hooks, or shared [MockShadowActionConsumer] counters. OBSERVE-ONLY; OFF by default
+ * on production; factEligible stays false (trusted path HOLD).
  *
- * [prepareExistingVolumeMeaning] remains for JVM unit harnesses that intentionally
- * own the process TaskContext — it is **not** used by [runAuto].
+ * Router/matchLocal checks live in JVM tests only — never called from [runAuto]
+ * (would invoke [LocalBrainShadowObserver] → [TaskContext.begin] when a sink is on).
  */
 object LabCognitiveShadowRunner {
     enum class ProbeVerdict { PASS, FAIL, INCONCLUSIVE }
@@ -52,25 +52,10 @@ object LabCognitiveShadowRunner {
     }
 
     /**
-     * JVM-harness helper only. Mutates process [TaskContext] — do **not** call from
-     * [runAuto] (A2 isolation).
+     * Production snapshot including stats + lastObservation identity.
+     * Adapter identity has no public getter in src/main — JVM probes prove the
+     * same reference via a counting user adapter + preserved race hooks.
      */
-    fun prepareExistingVolumeMeaning(downSteps: Int = 2): Pair<TaskContext.Task, TaskContext.MeaningSnapshot> {
-        val epoch = AgentCommandCancellation.snapshot()
-        val task = TaskContext.begin(epoch)
-        val snap = TaskContext.beginMeaning(
-            task,
-            TaskContext.Meaning(downSteps = downSteps),
-            TaskContext.Turn(id = "e21-diag-" + task.taskId, origin = TaskContext.Origin.USER_TURN),
-            epoch
-        ) ?: error("MEANING_BEGIN_FAILED")
-        return task to snap
-    }
-
-    fun cleanupPreparedTask(task: TaskContext.Task) {
-        TaskContext.cancel(task)
-    }
-
     private class ProductionSnapshot(
         val epoch: Long,
         val taskId: Long?,
@@ -79,7 +64,9 @@ object LabCognitiveShadowRunner {
         val sessionProviderGeneration: Long,
         val worldProviderGeneration: Long,
         val volumeSourceGeneration: Long,
-        val taskSourceGeneration: Long
+        val taskSourceGeneration: Long,
+        val stats: CognitiveShadowPort.Stats,
+        val lastObservation: CognitiveShadowPort.Observation?
     )
 
     private fun captureProduction(): ProductionSnapshot {
@@ -92,56 +79,114 @@ object LabCognitiveShadowRunner {
             sessionProviderGeneration = CognitiveShadowPort.sessionProviderGeneration(),
             worldProviderGeneration = CognitiveShadowPort.worldProviderGeneration(),
             volumeSourceGeneration = CognitiveShadowPort.volumeSourceGeneration(),
-            taskSourceGeneration = CognitiveShadowPort.taskSourceGeneration()
+            taskSourceGeneration = CognitiveShadowPort.taskSourceGeneration(),
+            stats = CognitiveShadowPort.stats(),
+            lastObservation = CognitiveShadowPort.lastObservation()
         )
     }
 
     /**
-     * Production adapters/providers/enabled must be bit-identical.
-     * Global epoch may only **increase** if an external user STOP ran during the
-     * diagnostic; [runAuto] itself must never call cancel. When epoch is unchanged,
-     * the pre-existing TaskContext identity must still be live.
+     * Hard production isolation gates (providers/enabled/taskSource/epoch/task).
+     * Returns null on success, or an error string.
+     *
+     * Stats / lastObservation: when observes are unchanged, they must be identical
+     * (diagnostics alone). When observes increase, that is attributed to a possible
+     * concurrent user — callers treat [StatsDrift] as INCONCLUSIVE, not FAIL.
+     * JVM probes prove attribution via an independent user hit counter ≠ tautology.
      */
-    private fun assertProductionUnchanged(before: ProductionSnapshot, detail: String) {
+    private sealed class ProductionGate {
+        data object Ok : ProductionGate()
+        data class StatsDrift(val detail: String) : ProductionGate()
+        data class Failed(val detail: String) : ProductionGate()
+    }
+
+    private fun gateProductionUnchanged(before: ProductionSnapshot, detail: String): ProductionGate {
         val after = captureProduction()
-        check(after.epoch >= before.epoch) {
-            "$detail: epoch went backwards ${before.epoch}→${after.epoch}"
+        if (after.epoch < before.epoch) {
+            return ProductionGate.Failed("$detail: epoch went backwards ${before.epoch}→${after.epoch}")
         }
-        check(after.enabled == before.enabled) {
-            "$detail: enabled ${before.enabled}→${after.enabled}"
+        if (after.enabled != before.enabled) {
+            return ProductionGate.Failed("$detail: enabled ${before.enabled}→${after.enabled}")
         }
-        check(after.sessionProviderGeneration == before.sessionProviderGeneration) {
-            "$detail: sessionGen ${before.sessionProviderGeneration}→${after.sessionProviderGeneration}"
+        if (after.sessionProviderGeneration != before.sessionProviderGeneration) {
+            return ProductionGate.Failed(
+                "$detail: sessionGen ${before.sessionProviderGeneration}→${after.sessionProviderGeneration}"
+            )
         }
-        check(after.worldProviderGeneration == before.worldProviderGeneration) {
-            "$detail: worldGen ${before.worldProviderGeneration}→${after.worldProviderGeneration}"
+        if (after.worldProviderGeneration != before.worldProviderGeneration) {
+            return ProductionGate.Failed(
+                "$detail: worldGen ${before.worldProviderGeneration}→${after.worldProviderGeneration}"
+            )
         }
-        check(after.volumeSourceGeneration == before.volumeSourceGeneration) {
-            "$detail: volumeGen ${before.volumeSourceGeneration}→${after.volumeSourceGeneration}"
+        if (after.volumeSourceGeneration != before.volumeSourceGeneration) {
+            return ProductionGate.Failed(
+                "$detail: volumeGen ${before.volumeSourceGeneration}→${after.volumeSourceGeneration}"
+            )
         }
-        check(after.taskSourceGeneration == before.taskSourceGeneration) {
-            "$detail: taskSourceGen ${before.taskSourceGeneration}→${after.taskSourceGeneration}"
+        if (after.taskSourceGeneration != before.taskSourceGeneration) {
+            return ProductionGate.Failed(
+                "$detail: taskSourceGen ${before.taskSourceGeneration}→${after.taskSourceGeneration}"
+            )
         }
         if (after.epoch == before.epoch) {
-            check(after.taskId == before.taskId) {
-                "$detail: taskId ${before.taskId}→${after.taskId} without external STOP"
+            if (after.taskId != before.taskId) {
+                return ProductionGate.Failed(
+                    "$detail: taskId ${before.taskId}→${after.taskId} without external STOP"
+                )
             }
-            check(after.taskRequestGeneration == before.taskRequestGeneration) {
-                "$detail: requestGeneration ${before.taskRequestGeneration}→${after.taskRequestGeneration}"
+            if (after.taskRequestGeneration != before.taskRequestGeneration) {
+                return ProductionGate.Failed(
+                    "$detail: requestGeneration ${before.taskRequestGeneration}→${after.taskRequestGeneration}"
+                )
             }
             val live = TaskContext.current()
-            if (before.taskId != null && live != null) {
-                check(TaskContext.isFresh(live)) { "$detail: live task not fresh" }
+            if (before.taskId != null && live != null && !TaskContext.isFresh(live)) {
+                return ProductionGate.Failed("$detail: live task not fresh")
             }
         }
+        val observesDelta = after.stats.observes - before.stats.observes
+        if (observesDelta < 0L) {
+            return ProductionGate.Failed(
+                "$detail: production observes decreased ${before.stats.observes}→${after.stats.observes}"
+            )
+        }
+        if (observesDelta == 0L) {
+            if (after.stats != before.stats) {
+                return ProductionGate.Failed(
+                    "$detail: production stats ${before.stats}→${after.stats} with observes delta=0"
+                )
+            }
+            if (after.lastObservation !== before.lastObservation) {
+                return ProductionGate.Failed(
+                    "$detail: lastObservation identity changed with observes delta=0"
+                )
+            }
+            return ProductionGate.Ok
+        }
+        // observesDelta > 0: possible concurrent user. Hard fields already OK.
+        if (after.stats.rejected < before.stats.rejected ||
+            after.stats.verified < before.stats.verified ||
+            after.stats.seen < before.stats.seen
+        ) {
+            return ProductionGate.Failed(
+                "$detail: production stats counters went backwards under observes growth"
+            )
+        }
+        return ProductionGate.StatsDrift(
+            "$detail: production observes +$observesDelta (possible concurrent user); " +
+                "providers/enabled/taskSource unchanged. JVM attribution required."
+        )
     }
 
     /**
      * Isolated-only diagnostic harness. All providers/adapters/task-source live on
      * [iso]; diagnostic STOP is [ownerActive]/[stillActive], never global cancel.
+     * Race hooks live on [adapter] — never on [CognitiveShadowLabAdapter].
      */
     private class IsolatedDiag {
         val iso: CognitiveShadowPort.Isolated = CognitiveShadowPort.isolatedForTests()
+        val adapter = CognitiveShadowDiagAdapter()
+        val mock = MockShadowSession()
         val session = AtomicLong(1L)
         val world = AtomicLong(1L)
         val ownerActive = AtomicBoolean(true)
@@ -204,13 +249,14 @@ object LabCognitiveShadowRunner {
         }
 
         fun teardown() {
-            CognitiveShadowLabAdapter.clearRaceHooks()
+            adapter.clearRaceHooks()
             iso.install(null)
             iso.resetProvidersForTests()
             iso.restoreRuntimeTaskStateSourceForTests()
             iso.clearStatsForTests()
             ownerActive.set(true)
             diagnosticEpoch.set(0L)
+            mock.reset()
         }
     }
 
@@ -238,11 +284,20 @@ object LabCognitiveShadowRunner {
             }
         }
 
-        // Snapshot production BEFORE any diagnostic work. Must match at the end.
+        // Snapshot production BEFORE any diagnostic work. Must match at the end
+        // (userObserveDelta=0 inside runAuto itself — no concurrent user here).
         val productionBefore = captureProduction()
+        // Capture singleton race-hook identity so we can prove runAuto did not clear them.
+        val singletonEnteredBefore = CognitiveShadowLabAdapter.enteredReasoningLatch
+        val singletonContinueBefore = CognitiveShadowLabAdapter.continueReasoningLatch
+        val singletonTransferEnteredBefore = CognitiveShadowLabAdapter.enteredTransferLatch
+        val singletonTransferContinueBefore = CognitiveShadowLabAdapter.continueTransferLatch
+        val mockAttemptsBefore = MockShadowActionConsumer.attempts
+        val mockRefusalsBefore = MockShadowActionConsumer.refusals
+        val mockReasonBefore = MockShadowActionConsumer.lastReason
+
         val diag = IsolatedDiag()
-        MockShadowActionConsumer.reset()
-        CognitiveShadowLabAdapter.clearRaceHooks()
+        // A2.1: do NOT reset MockShadowActionConsumer or CognitiveShadowLabAdapter hooks.
 
         try {
             probe("OFF_default_disabled_isolated") {
@@ -255,18 +310,11 @@ object LabCognitiveShadowRunner {
                 "Isolated Disabled; production enabled=${productionBefore.enabled} unchanged"
             }
 
-            probe("OFF_matchLocal_legacy_read_only") {
-                // Read-only production route check — does not install production adapter.
-                val offMatch = AgentRuntime.matchLocal("домой", observeShadow = true)
-                check(offMatch != null)
-                check(CognitiveShadowPort.enabled() == productionBefore.enabled)
-                check(AgentCommandCancellation.snapshot() == productionBefore.epoch)
-                "legacy home route ok; production untouched"
-            }
+            // Router/matchLocal deliberately omitted from runAuto (A2.1 R2).
 
             diag.installDiagnosticProviders()
             diag.bindDiagnosticTaskSource()
-            diag.iso.install(CognitiveShadowLabAdapter)
+            diag.iso.install(diag.adapter)
             diag.iso.clearStatsForTests()
 
             probe("ON_isolated_VerifiedSeen_dispatch0") {
@@ -303,11 +351,11 @@ object LabCognitiveShadowRunner {
 
             run {
                 val name = "diagnostic_STOP_during_reasoning_window"
-                CognitiveShadowLabAdapter.clearRaceHooks()
+                diag.adapter.clearRaceHooks()
                 val entered = CountDownLatch(1)
                 val cont = CountDownLatch(1)
-                CognitiveShadowLabAdapter.enteredReasoningLatch = entered
-                CognitiveShadowLabAdapter.continueReasoningLatch = cont
+                diag.adapter.enteredReasoningLatch = entered
+                diag.adapter.continueReasoningLatch = cont
                 val live = AtomicBoolean(true)
                 val pool = Executors.newSingleThreadExecutor()
                 val result = AtomicReference<CognitiveShadowPort.Observation?>(null)
@@ -340,21 +388,21 @@ object LabCognitiveShadowRunner {
                 } finally {
                     cont.countDown()
                     pool.shutdownNow()
-                    CognitiveShadowLabAdapter.clearRaceHooks()
+                    diag.adapter.clearRaceHooks()
                     diag.ownerActive.set(true)
                     diag.diagnosticEpoch.set(0L)
                     diag.bindDiagnosticTaskSource()
-                    diag.iso.install(CognitiveShadowLabAdapter)
+                    diag.iso.install(diag.adapter)
                 }
             }
 
             run {
                 val name = "diagnostic_STOP_during_transfer_window"
-                CognitiveShadowLabAdapter.clearRaceHooks()
+                diag.adapter.clearRaceHooks()
                 val entered = CountDownLatch(1)
                 val cont = CountDownLatch(1)
-                CognitiveShadowLabAdapter.enteredTransferLatch = entered
-                CognitiveShadowLabAdapter.continueTransferLatch = cont
+                diag.adapter.enteredTransferLatch = entered
+                diag.adapter.continueTransferLatch = cont
                 val live = AtomicBoolean(true)
                 val pool = Executors.newSingleThreadExecutor()
                 val result = AtomicReference<CognitiveShadowPort.Observation?>(null)
@@ -387,16 +435,16 @@ object LabCognitiveShadowRunner {
                 } finally {
                     cont.countDown()
                     pool.shutdownNow()
-                    CognitiveShadowLabAdapter.clearRaceHooks()
+                    diag.adapter.clearRaceHooks()
                     diag.ownerActive.set(true)
                     diag.diagnosticEpoch.set(0L)
                     diag.bindDiagnosticTaskSource()
-                    diag.iso.install(CognitiveShadowLabAdapter)
+                    diag.iso.install(diag.adapter)
                 }
             }
 
             probe("unowned_direct_propose_blocked") {
-                val obs = CognitiveShadowLabAdapter.rejectUnauditedDirectPropose()
+                val obs = diag.adapter.rejectUnauditedDirectPropose()
                 check(obs is CognitiveShadowPort.Observation.Rejected)
                 check(
                     (obs as CognitiveShadowPort.Observation.Rejected).reason ==
@@ -438,20 +486,24 @@ object LabCognitiveShadowRunner {
             }
 
             probe("mock_ActionEngine_refuses_without_authority") {
-                MockShadowActionConsumer.reset()
+                diag.mock.reset()
                 val obs = diag.observe()
                 check(obs is CognitiveShadowPort.Observation.VerifiedSeen)
-                val r1 = MockShadowActionConsumer.tryDispatch(obs, allowAndroidActions = false)
+                val r1 = diag.mock.tryDispatch(obs, allowAndroidActions = false)
                 check(r1.isFailure)
-                val r2 = MockShadowActionConsumer.tryDispatch(obs, allowAndroidActions = true)
+                val r2 = diag.mock.tryDispatch(obs, allowAndroidActions = true)
                 check(r2.isFailure)
-                check(MockShadowActionConsumer.attempts == 2L)
-                check(MockShadowActionConsumer.refusals == 2L)
+                check(diag.mock.attempts == 2L)
+                check(diag.mock.refusals == 2L)
                 check(
-                    MockShadowActionConsumer.lastReason == "SYNTHETIC_NOT_FACT" ||
-                        MockShadowActionConsumer.lastReason == "OWNER_DENIED"
+                    diag.mock.lastReason == "SYNTHETIC_NOT_FACT" ||
+                        diag.mock.lastReason == "OWNER_DENIED"
                 )
-                "attempts=${MockShadowActionConsumer.attempts} refusals=${MockShadowActionConsumer.refusals}"
+                // Shared singleton untouched.
+                check(MockShadowActionConsumer.attempts == mockAttemptsBefore)
+                check(MockShadowActionConsumer.refusals == mockRefusalsBefore)
+                check(MockShadowActionConsumer.lastReason == mockReasonBefore)
+                "local attempts=${diag.mock.attempts}; shared MockShadow untouched"
             }
 
             probe("untrusted_seen_claimed_ne_pre_rejected") {
@@ -468,17 +520,17 @@ object LabCognitiveShadowRunner {
                 }
                 val v = diag.observe()
                 check(v is CognitiveShadowPort.Observation.Rejected) { "got $v" }
-                diag.iso.install(CognitiveShadowLabAdapter)
+                diag.iso.install(diag.adapter)
                 "forged Seen → ${(v as CognitiveShadowPort.Observation.Rejected).reason}"
             }
 
             run {
                 val name = "PROVIDER_REPLACED_same_worldEpoch"
-                CognitiveShadowLabAdapter.clearRaceHooks()
+                diag.adapter.clearRaceHooks()
                 val entered = CountDownLatch(1)
                 val cont = CountDownLatch(1)
-                CognitiveShadowLabAdapter.enteredReasoningLatch = entered
-                CognitiveShadowLabAdapter.continueReasoningLatch = cont
+                diag.adapter.enteredReasoningLatch = entered
+                diag.adapter.continueReasoningLatch = cont
                 val fixedWorld = diag.world.get()
                 val pool = Executors.newSingleThreadExecutor()
                 val result = AtomicReference<CognitiveShadowPort.Observation?>(null)
@@ -513,19 +565,19 @@ object LabCognitiveShadowRunner {
                 } finally {
                     cont.countDown()
                     pool.shutdownNow()
-                    CognitiveShadowLabAdapter.clearRaceHooks()
+                    diag.adapter.clearRaceHooks()
                     diag.installDiagnosticProviders()
-                    diag.iso.install(CognitiveShadowLabAdapter)
+                    diag.iso.install(diag.adapter)
                 }
             }
 
             run {
                 val name = "STALE_SESSION_during_reasoning_window"
-                CognitiveShadowLabAdapter.clearRaceHooks()
+                diag.adapter.clearRaceHooks()
                 val entered = CountDownLatch(1)
                 val cont = CountDownLatch(1)
-                CognitiveShadowLabAdapter.enteredReasoningLatch = entered
-                CognitiveShadowLabAdapter.continueReasoningLatch = cont
+                diag.adapter.enteredReasoningLatch = entered
+                diag.adapter.continueReasoningLatch = cont
                 val pool = Executors.newSingleThreadExecutor()
                 val result = AtomicReference<CognitiveShadowPort.Observation?>(null)
                 try {
@@ -553,20 +605,20 @@ object LabCognitiveShadowRunner {
                 } finally {
                     cont.countDown()
                     pool.shutdownNow()
-                    CognitiveShadowLabAdapter.clearRaceHooks()
+                    diag.adapter.clearRaceHooks()
                     diag.session.set(1L)
                     diag.installDiagnosticProviders()
-                    diag.iso.install(CognitiveShadowLabAdapter)
+                    diag.iso.install(diag.adapter)
                 }
             }
 
             run {
                 val name = "STALE_WORLD_during_reasoning_window"
-                CognitiveShadowLabAdapter.clearRaceHooks()
+                diag.adapter.clearRaceHooks()
                 val entered = CountDownLatch(1)
                 val cont = CountDownLatch(1)
-                CognitiveShadowLabAdapter.enteredReasoningLatch = entered
-                CognitiveShadowLabAdapter.continueReasoningLatch = cont
+                diag.adapter.enteredReasoningLatch = entered
+                diag.adapter.continueReasoningLatch = cont
                 val pool = Executors.newSingleThreadExecutor()
                 val result = AtomicReference<CognitiveShadowPort.Observation?>(null)
                 try {
@@ -594,10 +646,10 @@ object LabCognitiveShadowRunner {
                 } finally {
                     cont.countDown()
                     pool.shutdownNow()
-                    CognitiveShadowLabAdapter.clearRaceHooks()
+                    diag.adapter.clearRaceHooks()
                     diag.world.set(1L)
                     diag.installDiagnosticProviders()
-                    diag.iso.install(CognitiveShadowLabAdapter)
+                    diag.iso.install(diag.adapter)
                 }
             }
 
@@ -618,7 +670,7 @@ object LabCognitiveShadowRunner {
                 diag.iso.clearStatsForTests()
                 repeat(50) { diag.observe() }
                 check(diag.iso.stats().observes == 0L)
-                diag.iso.install(CognitiveShadowLabAdapter)
+                diag.iso.install(diag.adapter)
                 diag.iso.clearStatsForTests()
                 repeat(5) { diag.observe() }
                 check(diag.iso.stats().observes >= 1L)
@@ -650,11 +702,11 @@ object LabCognitiveShadowRunner {
 
             run {
                 val name = "isolated_TASK_SOURCE_REPLACED_during_reasoning"
-                CognitiveShadowLabAdapter.clearRaceHooks()
+                diag.adapter.clearRaceHooks()
                 val entered = CountDownLatch(1)
                 val cont = CountDownLatch(1)
-                CognitiveShadowLabAdapter.enteredReasoningLatch = entered
-                CognitiveShadowLabAdapter.continueReasoningLatch = cont
+                diag.adapter.enteredReasoningLatch = entered
+                diag.adapter.continueReasoningLatch = cont
                 val pool = Executors.newSingleThreadExecutor()
                 val result = AtomicReference<CognitiveShadowPort.Observation?>(null)
                 try {
@@ -709,19 +761,19 @@ object LabCognitiveShadowRunner {
                 } finally {
                     cont.countDown()
                     pool.shutdownNow()
-                    CognitiveShadowLabAdapter.clearRaceHooks()
+                    diag.adapter.clearRaceHooks()
                     diag.bindDiagnosticTaskSource()
-                    diag.iso.install(CognitiveShadowLabAdapter)
+                    diag.iso.install(diag.adapter)
                 }
             }
 
             run {
                 val name = "parallel_observe_shouldContinue_isolated"
-                CognitiveShadowLabAdapter.clearRaceHooks()
+                diag.adapter.clearRaceHooks()
                 val entered = CountDownLatch(2)
                 val cont = CountDownLatch(1)
-                CognitiveShadowLabAdapter.enteredReasoningLatch = entered
-                CognitiveShadowLabAdapter.continueReasoningLatch = cont
+                diag.adapter.enteredReasoningLatch = entered
+                diag.adapter.continueReasoningLatch = cont
                 val liveA = AtomicBoolean(true)
                 val liveB = AtomicBoolean(true)
                 val boxA = AtomicReference<CognitiveShadowPort.Observation?>(null)
@@ -753,8 +805,8 @@ object LabCognitiveShadowRunner {
                 } finally {
                     cont.countDown()
                     pool.shutdownNow()
-                    CognitiveShadowLabAdapter.clearRaceHooks()
-                    diag.iso.install(CognitiveShadowLabAdapter)
+                    diag.adapter.clearRaceHooks()
+                    diag.iso.install(diag.adapter)
                 }
             }
 
@@ -790,21 +842,41 @@ object LabCognitiveShadowRunner {
                 "TRUSTED_DEVICE_INSTALL_FORBIDDEN"
             }
 
-            probe("production_snapshot_unchanged_after_diag") {
-                assertProductionUnchanged(productionBefore, "end-of-runAuto")
-                "epoch/task/providers/enabled identical to pre-diag snapshot"
+            when (val gate = gateProductionUnchanged(productionBefore, "end-of-runAuto")) {
+                is ProductionGate.Ok ->
+                    pass(
+                        "production_snapshot_unchanged_after_diag",
+                        "epoch/task/providers/enabled/stats/lastObservation identical to pre-diag"
+                    )
+                is ProductionGate.StatsDrift ->
+                    inconclusive("production_snapshot_unchanged_after_diag", gate.detail)
+                is ProductionGate.Failed ->
+                    fail("production_snapshot_unchanged_after_diag", gate.detail)
+            }
+
+            probe("singleton_race_hooks_and_mock_untouched") {
+                check(CognitiveShadowLabAdapter.enteredReasoningLatch === singletonEnteredBefore)
+                check(CognitiveShadowLabAdapter.continueReasoningLatch === singletonContinueBefore)
+                check(CognitiveShadowLabAdapter.enteredTransferLatch === singletonTransferEnteredBefore)
+                check(CognitiveShadowLabAdapter.continueTransferLatch === singletonTransferContinueBefore)
+                check(MockShadowActionConsumer.attempts == mockAttemptsBefore)
+                check(MockShadowActionConsumer.refusals == mockRefusalsBefore)
+                check(MockShadowActionConsumer.lastReason == mockReasonBefore)
+                "singleton CognitiveShadowLabAdapter hooks + MockShadowActionConsumer unchanged"
             }
         } finally {
-            // Teardown Isolated only — never cancel/invalidate/install production.
+            // Teardown Isolated only — never cancel/invalidate/install production,
+            // never clear CognitiveShadowLabAdapter hooks, never reset shared MockShadow.
             diag.teardown()
-            MockShadowActionConsumer.reset()
         }
 
-        // Final hard gate: production must still match the opening snapshot.
-        try {
-            assertProductionUnchanged(productionBefore, "post-teardown")
-        } catch (error: Throwable) {
-            fail("production_isolation_gate", error.message ?: "production mutated")
+        // Final hard gate: production providers/enabled/task must still match.
+        when (val gate = gateProductionUnchanged(productionBefore, "post-teardown")) {
+            is ProductionGate.Ok -> { /* identical */ }
+            is ProductionGate.StatsDrift ->
+                inconclusive("production_isolation_gate", gate.detail)
+            is ProductionGate.Failed ->
+                fail("production_isolation_gate", gate.detail)
         }
 
         val passCount = probes.count { it.verdict == ProbeVerdict.PASS }
@@ -823,9 +895,10 @@ object LabCognitiveShadowRunner {
             onSeenCount = onSeen,
             durationMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started),
             limitations = listOf(
-                "A2: runAuto uses CognitiveShadowPort.Isolated only — no production cancel/invalidate/provider install.",
+                "A2.1: runAuto uses Isolated + instance CognitiveShadowDiagAdapter only.",
                 "Diagnostic STOP is Isolated ownerActive/stillActive — not AgentCommandCancellation.cancel().",
-                "prepareExistingVolumeMeaning remains JVM-harness-only and is unused by runAuto.",
+                "matchLocal / LocalBrainShadowObserver not invoked from runAuto (JVM-only).",
+                "prepareExistingVolumeMeaning moved to test fixtures — absent from src/lab.",
                 "Does not exercise real Hearing Engine, live AgentOrchestrator Android path, or ActionEngine.",
                 "Race probes require enteredReasoning/enteredTransfer latch hit; otherwise INCONCLUSIVE.",
                 "World observations are SYNTHETIC_DIAGNOSTIC only — not device attestation.",
@@ -843,7 +916,7 @@ object LabCognitiveShadowRunner {
         val passCount = report.probes.count { it.verdict == ProbeVerdict.PASS }
         val failCount = report.probes.count { it.verdict == ProbeVerdict.FAIL }
         val incCount = report.probes.count { it.verdict == ProbeVerdict.INCONCLUSIVE }
-        appendLine("=== A2 Cognitive Shadow Diagnostic (Isolated) ===")
+        appendLine("=== A2.1 Cognitive Shadow Diagnostic (Isolated) ===")
         appendLine("verdict=${report.verdict}")
         appendLine("pass=$passCount fail=$failCount inconclusive=$incCount")
         appendLine("androidDispatchCount=${report.androidDispatchCount}")

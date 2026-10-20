@@ -1,0 +1,32 @@
+=== A2.1 pre-work verification ===
+pwd=/home/ubuntu/worktrees/a2-hardening
+worktree=/home/ubuntu/worktrees/a2-hardening
+Tue Oct 20 03:03:39 AM UTC 2026
+HEAD=86bd2dcff69bd6fa2661bdfb842e901e7c9046ce
+branch=fix/lab-cognitive-shadow-a2-hardening-20261020
+remote=none
+## fix/lab-cognitive-shadow-a2-hardening-20261020
+--- recent commits ---
+86bd2dcf docs(lab): A2 handoff + JVM regress and Android compile logs
+c24871f2 fix(lab): A2 isolate Cognitive Shadow runAuto from production runtime
+26ea3a7c test(hearing): track guarded startup callbacks in source contract [skip ci]
+aa259813 fix(hearing): bound and cancel backend acquisition without holding microphone [skip ci]
+6bb84791 fix(lab): keep latest voice events visible in bounded trace panel
+--- worktree list ---
+/workspace                            60ab273e [experiment/lab-cognitive-stress-20261019]
+/home/ubuntu/worktrees/a2-hardening   86bd2dcf [fix/lab-cognitive-shadow-a2-hardening-20261020]
+/home/ubuntu/worktrees/a2-shadow-iso  86bd2dcf [fix/lab-cognitive-shadow-a2-20261020]
+/home/ubuntu/worktrees/e1-hardening   2ae7d23b [experiment/lab-cognitive-e1-hardening-20261019]
+/home/ubuntu/worktrees/e2-1-fix       9ca415d3 [experiment/lab-cognitive-e2-1-runtime-shadow-fix-20261019]
+/home/ubuntu/worktrees/e2-2-currency  2da71ad5 [experiment/lab-cognitive-e2-2-currency-recheck-20261019]
+/home/ubuntu/worktrees/e2-3-port      9469bb20 [experiment/lab-cognitive-e2-3-port-owned-verify-20261019]
+/home/ubuntu/worktrees/e2-4-task      9dd98154 [experiment/lab-cognitive-e2-4-task-source-pin-20261019]
+/home/ubuntu/worktrees/e2-5-binding   71b01edf [experiment/lab-cognitive-e2-5-runtime-binding-20261019]
+/home/ubuntu/worktrees/e2-runtime     ab9829c7 [experiment/lab-cognitive-e2-runtime-shadow-20261019]
+/home/ubuntu/worktrees/e3-1-trust     9b0a2196 [experiment/lab-cognitive-e3-1-trusted-device-state-20261019]
+/home/ubuntu/worktrees/e3-1b-sampler  1a5cdeab [experiment/lab-cognitive-e3-1b-android-sampler-20261019]
+/home/ubuntu/worktrees/memory-v3      e70e804c [experiment/lab-cognitive-memory-v3-20261019]
+--- dirty? ---
+--- expected SHA ---
+86bd2dcff69bd6fa2661bdfb842e901e7c9046ce
+HEAD_OK
