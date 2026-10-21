@@ -10,7 +10,7 @@ class OwnerGate(context: Context) {
 
     // Lab relies on Android permissions and operation-specific consent, not phone/account binding.
     private val localApp = BuildConfig.APPLICATION_ID == "io.jarvis.mobile.lab"
-    private val deviceIdentity = DeviceIdentity(context)
+    private val deviceIdentity = if (localApp) null else DeviceIdentity(context)
 
     val mode: Mode
         get() = if (localApp) Mode.LOCAL_APP else if (
@@ -23,10 +23,10 @@ class OwnerGate(context: Context) {
         }
 
     fun deviceFingerprint(): String =
-        if (localApp) "NOT_BOUND" else deviceIdentity.combinedFingerprint()
+        if (localApp) "NOT_BOUND" else checkNotNull(deviceIdentity).combinedFingerprint()
 
     fun deviceKeyFingerprint(): String =
-        if (localApp) "NOT_BOUND" else deviceIdentity.publicKeyFingerprint()
+        if (localApp) "NOT_BOUND" else checkNotNull(deviceIdentity).publicKeyFingerprint()
 
     fun accountFingerprint(session: OpenAiSession): String =
         sha256(session.subject)

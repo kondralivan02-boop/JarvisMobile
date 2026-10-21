@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+[[ -n "${JARVIS_LAB_PREVIOUS_APK:-}" ]] || {
+    echo "RELEASE BLOCKED: JARVIS_LAB_PREVIOUS_APK is required; use assembleLab only for an intermediate build" >&2
+    exit 3
+}
+
 # Independent Android package, never install or overwrite the stable app.
 SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/workspaces/.android-sdk}}"
 export ANDROID_SDK_ROOT="$SDK_ROOT"
@@ -25,6 +30,7 @@ python3 scripts/validate_voice_lifecycle.py
 python3 scripts/validate_user_wake_name.py
 python3 scripts/validate_hearing_integration.py
 python3 scripts/validate_voice_startup.py
+python3 tests/test_lab_release_gate.py
 
 # Cancellation integration checks are mandatory even on hosts without kotlinc.
 # Their optional JVM scenario set reports SKIP explicitly if kotlinc is missing.
@@ -66,28 +72,13 @@ echo "== Build isolated Jarvis Lab (does not assemble stable debug app) =="
 
 APK="app/build/outputs/apk/lab/app-lab.apk"
 test -f "$APK"
-APKSIGNER="$(find "$SDK_ROOT/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
-test -n "$APKSIGNER"
-"$APKSIGNER" verify --verbose --print-certs "$APK"
-
-# When upgrading an installed Lab, do not silently switch signing keys.
-# Pass the previously published Lab APK through JARVIS_LAB_PREVIOUS_APK.
-if [[ -n "${JARVIS_LAB_PREVIOUS_APK:-}" ]]; then
-    bash scripts/verify_lab_update.sh "$JARVIS_LAB_PREVIOUS_APK" "$APK"
-fi
-
-APK_ANALYZER="$(find "$SDK_ROOT" -type f -name apkanalyzer | head -n 1)"
-test -n "$APK_ANALYZER"
-PACKAGE_ID="$("$APK_ANALYZER" manifest application-id "$APK" | tr -d '\r\n')"
-[[ "$PACKAGE_ID" == "io.jarvis.mobile.lab" ]] || {
-    echo "Wrong Lab applicationId: $PACKAGE_ID" >&2
-    exit 1
-}
-
-OUT="${JARVIS_LAB_ARTIFACT_DIR:-artifacts/lab}"
+OUT="${JARVIS_LAB_ARTIFACT_DIR:-.local/releases/$JARVIS_BUILD_REF}"
 mkdir -p "$OUT"
-cp "$APK" "$OUT/JarvisLab.apk"
-sha256sum "$OUT/JarvisLab.apk" | tee "$OUT/JarvisLab.sha256"
-echo "LAB PACKAGE: $PACKAGE_ID"
-echo "LAB APK: $OUT/JarvisLab.apk"
+FINAL_APK="$OUT/JarvisLab-$JARVIS_BUILD_REF.apk"
+python3 scripts/sign_lab_apk.py --apk "$APK" --previous "$JARVIS_LAB_PREVIOUS_APK" \
+    --output "$FINAL_APK" --input-sha256 "$(sha256sum "$APK" | cut -d' ' -f1)" \
+    --build-ref "$JARVIS_BUILD_REF"
+sha256sum "$FINAL_APK"
+echo "LAB PACKAGE: io.jarvis.mobile.lab"
+echo "LAB APK: $FINAL_APK"
 echo "LAB MODE: LOCAL_APP; no device fingerprint or OpenAI account binding"

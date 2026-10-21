@@ -15,6 +15,9 @@ fun main() {
     BuildConfig.OWNER_DEVICE_SHA256 = "deadbeef"
     BuildConfig.OWNER_ACCOUNT_SHA256 = "deadbeef"
     val lab = OwnerGate(Context())
+    test("Lab does not construct device identity") {
+        check(DeviceIdentity.constructions == 0)
+    }
     test("Lab has no phone/account binding") {
         check(lab.mode == OwnerGate.Mode.LOCAL_APP)
         check(lab.authorizationStatus(null) == "LOCAL_APP")
@@ -31,6 +34,9 @@ fun main() {
     BuildConfig.OWNER_DEVICE_SHA256 = ""
     BuildConfig.OWNER_ACCOUNT_SHA256 = ""
     val diagnostic = OwnerGate(Context())
+    test("Non-Lab still constructs identity eagerly") {
+        check(DeviceIdentity.constructions == 1)
+    }
     test("DiagnosticsLab cannot inherit local action authority") {
         check(diagnostic.mode == OwnerGate.Mode.ENROLLMENT_ONLY)
         check(!diagnostic.canExecuteAndroidActions(null))

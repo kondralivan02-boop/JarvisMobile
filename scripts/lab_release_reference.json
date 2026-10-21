@@ -1,0 +1,8 @@
+{
+  "applicationId": "io.jarvis.mobile.lab",
+  "certificateSha256": "297a3d23843cc7314f6b0337cf953456c96535081ca05d3ac2d9fe651e132d8b",
+  "minimumPreviousVersionCode": 9,
+  "referenceApkSha256": "efd3a6bd77b9e608101f8cd2df3497b3733a05f0c2e1b9bd168a8777b15558da",
+  "referenceSourceCommit": "258f7609fa3296560a14f353c6b3ea23337e7ab2",
+  "evidence": "Certificate extracted with apksigner from published Lab v9; physical installed APK has not been read. Old v7 Android Debug certificate is not the release identity."
+}
