@@ -11,8 +11,8 @@ def require(ok: bool, message: str) -> None:
     if not ok:
         errors.append(message)
 
-require("MAX_ANDROID_ACTIONS = 4" in orch,
-        "Android action budget must stay capped at four actions")
+require("MAX_ANDROID_ACTIONS = 6" in orch,
+        "Android action budget must stay capped at six actions")
 require("MAX_PLANNER_ROUNDS" in orch and "MAX_ANDROID_ACTIONS + 1" in orch,
         "Planner must reserve one extra round for final completion verification")
 require("var executedActions = 0" in orch,
