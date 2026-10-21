@@ -7,7 +7,8 @@ import android.media.AudioManager
 open class Context(
     var audio: AudioManager?,
     var camera: CameraManager? = null,
-    var keyguard: KeyguardManager? = null
+    var keyguard: KeyguardManager? = null,
+    open var packageName: String = "io.jarvis.mobile.lab"
 ) {
     companion object {
         const val AUDIO_SERVICE = "audio"
