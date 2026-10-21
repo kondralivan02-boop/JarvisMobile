@@ -191,6 +191,14 @@ fun main() {
     AndroidOperationAuthority.onCheck = null
     AndroidOperationAuthority.principal = initialOwner
 
+    // An inspection-only candidate must not survive STOP in its last owner callback.
+    AndroidOperationAuthority.ownerChecks = 0
+    AndroidOperationAuthority.onCheck = {
+        if (AndroidOperationAuthority.ownerChecks == 3) AgentCommandCancellation.cancel()
+    }
+    verify(inspect().isFailure, "STOP in final inspection owner callback must reject candidate")
+    AndroidOperationAuthority.onCheck = null
+
     // STOP fired by the final owner callback must reject the entire diagnostic.
     AndroidOperationAuthority.ownerChecks = 0
     AndroidOperationAuthority.onCheck = {
