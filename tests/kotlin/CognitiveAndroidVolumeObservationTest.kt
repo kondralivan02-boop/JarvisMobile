@@ -47,24 +47,26 @@ fun main() {
     verify(CognitiveAndroidVolumeObservation.evidenceRuntimeEntry() ==
         CognitiveAndroidVolumeObservation.EvidenceVerdict.Disabled,
         "CG-04 production evidence entry must remain disabled")
-    verify(CognitiveAndroidVolumeObservation.classifyReadback(preview, beforeRead) ==
-        CognitiveAndroidVolumeObservation.EvidenceVerdict.TargetNotObserved,
-        "Unchanged device state cannot satisfy CG-04 target")
-    verify(CognitiveAndroidVolumeObservation.classifyReadback(preview, after) ==
+    verify(CognitiveAndroidVolumeObservation.observeEvidenceReadOnly(context, preview).getOrThrow() ==
         CognitiveAndroidVolumeObservation.EvidenceVerdict.TargetObservedUnattributed,
-        "Matching state is not proof of action causality")
-    val forgedOlder = after.copy(captureId = preview.captureId)
-    verify(CognitiveAndroidVolumeObservation.classifyReadback(preview, forgedOlder) ==
+        "Native observation of matching target must not claim action causality")
+    audio.index = 4
+    verify(CognitiveAndroidVolumeObservation.observeEvidenceReadOnly(context, preview).getOrThrow() ==
         CognitiveAndroidVolumeObservation.EvidenceVerdict.TargetNotObserved,
-        "Replay capture must not satisfy evidence classification")
-    val forgedLate = after.copy(capturedAtMs = preview.capturedAtMs + 5_001L)
-    verify(CognitiveAndroidVolumeObservation.classifyReadback(preview, forgedLate) ==
-        CognitiveAndroidVolumeObservation.EvidenceVerdict.TargetNotObserved,
-        "Expired capture must not satisfy evidence classification")
-    val forgedRange = after.copy(maximum = preview.maximum + 1)
-    verify(CognitiveAndroidVolumeObservation.classifyReadback(preview, forgedRange) ==
-        CognitiveAndroidVolumeObservation.EvidenceVerdict.TargetNotObserved,
-        "Changed volume range must not satisfy evidence classification")
+        "Native observation of unchanged state must reject target")
+    audio.index = 8
+    context.packageName = "io.jarvis.mobile.diagnostics.lab"
+    verify(CognitiveAndroidVolumeObservation.observeEvidenceReadOnly(context, preview).isFailure,
+        "Foreign context cannot create CG-04 evidence")
+    context.packageName = BuildConfig.APPLICATION_ID
+    AndroidOperationAuthority.authorized = false
+    verify(CognitiveAndroidVolumeObservation.observeEvidenceReadOnly(context, preview).isFailure,
+        "Owner denial blocks CG-04 evidence")
+    AndroidOperationAuthority.authorized = true
+    SystemClock.clockMs = preview.capturedAtMs + 5_001L
+    verify(CognitiveAndroidVolumeObservation.observeEvidenceReadOnly(context, preview).isFailure,
+        "Expired readback cannot create CG-04 evidence")
+    SystemClock.clockMs = 1200
 
     SystemClock.clockMs = 8000
     verify(CognitiveAndroidVolumeObservation.readback(context, preview).isFailure,
