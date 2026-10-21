@@ -898,7 +898,7 @@ class AgentOrchestrator(
         private val SCREEN_SUMMARY_PACKAGE_PATTERN =
             Regex("""(?:^|[\s|])pkg=([A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+)(?=$|[\s|])""")
 
-        private const val MAX_ANDROID_ACTIONS = 4
+        private const val MAX_ANDROID_ACTIONS = 6
         private const val MAX_PLANNER_ROUNDS =
             MAX_ANDROID_ACTIONS + 1
         private const val UI_SETTLE_DELAY_MS = 300L
