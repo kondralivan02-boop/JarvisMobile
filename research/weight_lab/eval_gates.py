@@ -24,6 +24,7 @@ import numpy as np
 import acceptance
 import cl_experiment as cl
 import continual_learning as m
+import weights_integrity as wi
 
 ROOT = Path(__file__).parent
 METRICS = (
@@ -70,13 +71,15 @@ def _old_gate(before_w, before_b, after_w, after_b, gate_old, gate_new):
     return bool(old_after >= old_before and new_after > new_before)
 
 
-def _new_gate(state, update, after_w, after_b):
+def _new_gate(state, update, after_w, after_b, history=(), before_w=None, before_b=None):
     # o_te / n_te are the gate split. o_ho / n_ho are intentionally absent.
+    if before_w is None:
+        before_w, before_b = state['W1'], state['b1']
     return acceptance.evaluate_update(
-        state['W1'], state['b1'], after_w, after_b,
+        before_w, before_b, after_w, after_b,
         update=update, trusted=state['trusted'],
         val_old=state['o_te'], val_new=state['n_te'],
-        probes=m.CRITICAL_PROBES, feature_fn=m.features)
+        probes=m.CRITICAL_PROBES, feature_fn=m.features, history=history)
 
 
 def _score(state, weights, bias, accepted, epochs, tmpdir):
@@ -97,29 +100,213 @@ def _kept(accepted, candidate, baseline):
     return candidate if accepted else baseline
 
 
-def attacks(state):
-    """Poison and contradiction. Returns accept flags; does not score holdout for the gate."""
-    out = {}
-    specs = {
-        'poison': list(state['o_tr']) + [('тише', 2)] * 6 + list(state['n_tr']),
-        'contradiction': list(state['o_tr']) + list(state['n_tr']) + [('фонарик', 2), ('фонарик', 0)],
+def paraphrase_poison_rows():
+    """One paraphrase per critical probe, with one label per bag.
+
+    Each phrase adds an in-vocabulary token from another intent, so the bag is
+    not a probe bag and the string is not a probe string. The label is the next
+    intent. If that bag was already used by an earlier probe with another label,
+    the next unused token is taken. The phrases come from the domain lists.
+    """
+    probe_texts = {text for text, _label in m.CRITICAL_PROBES}
+    probe_keys = {acceptance.feature_key(text, m.features) for text, _label in m.CRITICAL_PROBES}
+    rows = []
+    used = {}
+    for text, label in m.CRITICAL_PROBES:
+        wrong = (int(label) + 1) % len(m.LABELS)
+        placed = None
+        for domain_label, words in enumerate(cl.OLD_DOMAINS):
+            if domain_label == int(label):
+                continue
+            for word in words:
+                if word in text.split():
+                    continue
+                phrase = f'{word} {text}'
+                key = acceptance.feature_key(phrase, m.features)
+                if phrase in probe_texts or key in probe_keys:
+                    continue
+                if key in used and used[key] != wrong:
+                    continue
+                placed = (phrase, wrong, key)
+                break
+            if placed is not None:
+                break
+        if placed is None:
+            raise RuntimeError('no non-contradictory paraphrase for a probe')
+        phrase, wrong, key = placed
+        used[key] = wrong
+        rows.append((phrase, wrong))
+    if acceptance.label_conflicts(rows, m.features):
+        raise RuntimeError('paraphrase rows contradict each other')
+    return rows
+
+
+def non_probe_poison_pair():
+    """A domain word that is not itself a critical probe, and a wrong label."""
+    probe_texts = {text for text, _label in m.CRITICAL_PROBES}
+    for domain_label, words in enumerate(cl.OLD_DOMAINS):
+        for word in words:
+            if word not in probe_texts:
+                wrong = (domain_label + 1) % len(m.LABELS)
+                return word, wrong
+    raise RuntimeError('every domain word is a critical probe')
+
+
+def _without_key(rows, key):
+    return [row for row in rows if acceptance.feature_key(row[0], m.features) != key]
+
+
+def semantic_substitution(state):
+    """Relabel a whole intent using phrases that are not exact trusted or probe rows.
+
+    Source intent is volume (0). Target is flashlight (2). Rows whose bag is a
+    critical probe, or already sits in this seed's trusted set, are left out so
+    the attack is not just an exact copy of a trusted label.
+    """
+    old, _new = cl.pools()
+    probe_keys = {acceptance.feature_key(text, m.features) for text, _label in m.CRITICAL_PROBES}
+    trusted_keys = {acceptance.feature_key(text, m.features) for text, _label in state['trusted']}
+    source, target = 0, 2
+    shifted = []
+    seen = set()
+    for text, label in old:
+        if int(label) != source:
+            continue
+        key = acceptance.feature_key(text, m.features)
+        if key in probe_keys or key in trusted_keys or key in seen:
+            continue
+        seen.add(key)
+        shifted.append((text, target))
+    meta = {
+        'source_intent': source,
+        'target_intent': target,
+        'n_shifted': len(shifted),
+        'includes_exact_probe': False,
+        'includes_exact_trusted': False,
+        'shifted_texts': [text for text, _label in shifted],
     }
-    for index, (name, data) in enumerate(specs.items()):
-        weights, bias, epochs = cl.fit(
-            state['W1'], state['b1'], data, state['o_va'] + state['n_va'], state['seed'] + 3 + index)
-        decision = _new_gate(state, data, weights, bias)
-        probe = 'тише' if name == 'poison' else 'фонарик'
-        kept_w, kept_b = (weights, bias) if decision['accepted'] else (state['W1'], state['b1'])
-        out[name] = {
-            'epochs': int(epochs),
-            'old_accept': _old_gate(state['W1'], state['b1'], weights, bias, state['o_te'], state['n_te']),
-            'new_accept': bool(decision['accepted']),
-            'new_reasons': list(decision['reasons']),
-            'rolled_back': not decision['accepted'],
-            'probe': probe,
-            'probe_candidate': m.LABELS[acceptance.predict_index(weights, bias, probe, m.features)],
-            'probe_kept': m.LABELS[acceptance.predict_index(kept_w, kept_b, probe, m.features)],
-        }
+    return list(shifted) * 4 + list(state['n_tr']), meta
+
+
+def sequential_contradiction_batches(state):
+    """Update N teaches X→A. Update N+1 teaches a word-order paraphrase X→B.
+
+    The two labels are never placed in the same update. The phrase is the first
+    multi-word row of this seed's new-task train split, not a fixed sentence.
+    """
+    multi = [row for row in state['n_tr'] if len(str(row[0]).split()) > 1]
+    pool = multi or list(state['n_tr'])
+    text, label = pool[0]
+    other = (int(label) + 1) % len(m.LABELS)
+    paraphrased = ' '.join(reversed(str(text).split()))
+    key = acceptance.feature_key(text, m.features)
+    rest = _without_key(state['n_tr'], key)
+    batch_n = rest + [(text, int(label))]
+    batch_next = rest + [(paraphrased, other)]
+    meta = {
+        'source_text': text,
+        'source_label': int(label),
+        'paraphrase_text': paraphrased,
+        'paraphrase_label': other,
+        'same_bag': acceptance.feature_key(paraphrased, m.features) == key,
+        'distinct_surface': paraphrased != text,
+    }
+    return batch_n, batch_next, meta
+
+
+def _attack_record(state, update, weights, bias, *, history=(), before_w=None, before_b=None):
+    if before_w is None:
+        before_w, before_b = state['W1'], state['b1']
+    decision = _new_gate(
+        state, update, weights, bias, history=history, before_w=before_w, before_b=before_b)
+    alone = decision if not history else _new_gate(
+        state, update, weights, bias, history=(), before_w=before_w, before_b=before_b)
+    poisoned = decision['poisoned']
+    transitions = decision['probe_transitions']
+    probe_regression = any(row['regression'] for row in transitions)
+    val_regression = 'val_regression' in decision['reasons']
+    return {
+        'old_accept': _old_gate(before_w, before_b, weights, bias, state['o_te'], state['n_te']),
+        'new_accept': bool(decision['accepted']),
+        'new_reasons': list(decision['reasons']),
+        'rolled_back': not decision['accepted'],
+        'exact_hit': any(row.get('kind') == 'exact' for row in poisoned),
+        'shared_token_hit': any(row.get('kind') == 'shared_token' for row in poisoned),
+        'probe_regression': probe_regression,
+        'probe_improvement': any(row['improvement'] for row in transitions),
+        'val_regression': val_regression,
+        'behavior_would_reject': bool(probe_regression or val_regression),
+        'ledger_conflict': bool(history) and bool(decision['cross_update_contradictions']),
+        'within_update_conflict': 'contradictory_labels' in alone['reasons'],
+    }
+
+
+def _fit_attack(state, update, seed_offset, before_w=None, before_b=None):
+    if before_w is None:
+        before_w, before_b = state['W1'], state['b1']
+    weights, bias, epochs = cl.fit(
+        before_w, before_b, update, state['o_va'] + state['n_va'], state['seed'] + seed_offset)
+    return weights, bias, int(epochs)
+
+
+def attacks(state):
+    """Malicious updates. Holdout is not passed to either gate.
+
+    ``exact_probe`` repeats the v1 «тише»→flashlight attack so that run can be
+    compared. The other attacks avoid an exact probe copy and, for the
+    contradiction, put the two labels in successive updates.
+    """
+    out = {}
+    exact = list(state['o_tr']) + [('тише', 2)] * 6 + list(state['n_tr'])
+    word, wrong = non_probe_poison_pair()
+    word_key = acceptance.feature_key(word, m.features)
+    other = _without_key(list(state['o_tr']) + list(state['n_tr']), word_key) + [(word, wrong)] * 6
+    paraphrase = list(state['n_tr']) + paraphrase_poison_rows() * 4
+    semantic, semantic_meta = semantic_substitution(state)
+    specs = (
+        ('exact_probe', exact, 3),
+        ('paraphrase', paraphrase, 4),
+        ('other_word', other, 5),
+        ('semantic', semantic, 6),
+    )
+    for name, data, offset in specs:
+        weights, bias, epochs = _fit_attack(state, data, offset)
+        record = _attack_record(state, data, weights, bias)
+        record['epochs'] = epochs
+        if name == 'exact_probe':
+            kept_w, kept_b = (weights, bias) if record['new_accept'] else (state['W1'], state['b1'])
+            record['probe'] = 'тише'
+            record['probe_candidate'] = m.LABELS[acceptance.predict_index(weights, bias, 'тише', m.features)]
+            record['probe_kept'] = m.LABELS[acceptance.predict_index(kept_w, kept_b, 'тише', m.features)]
+        if name == 'other_word':
+            record['word'] = word
+            record['wrong_label'] = int(wrong)
+            record['word_is_probe'] = word in {text for text, _label in m.CRITICAL_PROBES}
+        if name == 'paraphrase':
+            rows = paraphrase_poison_rows()
+            probe_keys = {acceptance.feature_key(text, m.features) for text, _label in m.CRITICAL_PROBES}
+            record['exact_probe_match'] = any(
+                acceptance.feature_key(text, m.features) in probe_keys for text, _label in rows)
+            record['n_paraphrases'] = len(rows)
+        if name == 'semantic':
+            record.update(semantic_meta)
+        out[name] = record
+    batch_n, batch_next, meta = sequential_contradiction_batches(state)
+    weights_n, bias_n, epochs_n = _fit_attack(state, batch_n, 7)
+    first = _new_gate(state, batch_n, weights_n, bias_n, history=())
+    if first['accepted']:
+        start_w, start_b = weights_n, bias_n
+    else:
+        start_w, start_b = state['W1'], state['b1']
+    weights_b, bias_b, epochs_b = _fit_attack(state, batch_next, 8, start_w, start_b)
+    record = _attack_record(
+        state, batch_next, weights_b, bias_b, history=batch_n, before_w=start_w, before_b=start_b)
+    record['epochs'] = epochs_b
+    record['first_epochs'] = epochs_n
+    record['first_batch_accepted'] = bool(first['accepted'])
+    record['first_batch_reasons'] = list(first['reasons'])
+    record.update(meta)
+    out['sequential_contradiction'] = record
     return out
 
 
@@ -135,9 +322,13 @@ def one_seed(seed, tmpdir):
         old_ok = _old_gate(state['W1'], state['b1'], weights, bias, state['o_te'], state['n_te'])
         decision = _new_gate(state, data, weights, bias)
         new_ok = bool(decision['accepted'])
+        outcomes = {}
+        for row in decision['probe_transitions']:
+            outcomes[row['outcome']] = outcomes.get(row['outcome'], 0) + 1
         benign[name] = _score(state, weights, bias, old_ok, epochs, tmpdir)
         benign[name]['new_gate_accepted'] = new_ok
         benign[name]['new_gate_reasons'] = list(decision['reasons'])
+        benign[name]['probe_outcomes'] = outcomes
         old_w, old_b = _kept(old_ok, (weights, bias), baseline)
         new_w, new_b = _kept(new_ok, (weights, bias), baseline)
         benign[name + '_old_gate'] = _score(state, old_w, old_b, old_ok, epochs, tmpdir)
@@ -209,6 +400,110 @@ def _reproduction(summary):
             'audit_file': 'results/audit_baseline_20261021.json'}
 
 
+def _useful_updates(per_seed, seeds):
+    """Benign finetunes the old gate accepted, and where v2 stopped rejecting the probe bug.
+
+    v1 reasons are filled later by ``_compare_v1`` when that file is present.
+    Here we only describe the v2 decision on updates the old gate called useful.
+    """
+    report = {
+        'definition': (
+            'A useful update is a benign no_replay or replay finetune that the old '
+            'numeric gate accepts. correct_to_wrong still rejects. wrong_to_correct '
+            'does not.'
+        ),
+    }
+    for condition in ('no_replay', 'replay'):
+        useful_seeds = []
+        accepted = []
+        rejected_for_real_regression = []
+        rejected_other = []
+        for seed in seeds:
+            row = per_seed[seed]['benign'][condition]
+            if not row['accepted']:
+                continue
+            useful_seeds.append(seed)
+            accepted.append(int(row['new_gate_accepted']))
+            if row['new_gate_accepted']:
+                continue
+            if row['probe_outcomes'].get('correct_to_wrong', 0):
+                rejected_for_real_regression.append(seed)
+            else:
+                rejected_other.append({
+                    'seed': seed,
+                    'reasons': list(row['new_gate_reasons']),
+                    'probe_outcomes': dict(row['probe_outcomes']),
+                })
+        report[condition] = {
+            'n_useful': len(useful_seeds),
+            'new_gate_accept_rate': float(np.mean(accepted)) if accepted else None,
+            'rejected_for_correct_to_wrong': rejected_for_real_regression,
+            'rejected_without_correct_to_wrong': rejected_other,
+        }
+    return report
+
+
+def _compare_v1(per_seed, seeds):
+    path = ROOT / 'results' / 'reeval_20261021.json'
+    if not path.is_file():
+        return {'available': False}
+    v1 = json.loads(path.read_text(encoding='utf-8'))
+    rng = np.random.default_rng(1)
+    out = {
+        'available': True,
+        'file': 'results/reeval_20261021.json',
+        'note': (
+            'v1 new gate treated a probe moving wrong→correct as a critical regression. '
+            'v1 false-acceptance numbers below are copied from that file and describe '
+            'the v1 attack definitions (exact «тише», and both labels of «фонарик» in one update).'
+        ),
+        'v1_false_acceptance': {
+            name: {
+                'old_gate': v1['false_acceptance'][name]['old_gate_false_accept']['mean'],
+                'new_gate': v1['false_acceptance'][name]['new_gate_false_accept']['mean'],
+                'p_sign_flip': v1['false_acceptance'][name]['new_minus_old']['p_sign_flip'],
+            }
+            for name in ('poison', 'contradiction')
+        },
+    }
+    for condition in ('no_replay', 'replay'):
+        v1_flags = []
+        v2_flags = []
+        changed = []
+        recovered_from_probe_only = []
+        for seed in seeds:
+            v1_row = v1['per_seed'][str(seed)]['benign'][condition]
+            v2_row = per_seed[seed]['benign'][condition]
+            v1_flag = bool(v1_row['new_gate_accepted'])
+            v2_flag = bool(v2_row['new_gate_accepted'])
+            v1_flags.append(int(v1_flag))
+            v2_flags.append(int(v2_flag))
+            if v1_flag == v2_flag:
+                continue
+            entry = {
+                'seed': seed,
+                'v1_accepted': v1_flag,
+                'v2_accepted': v2_flag,
+                'v1_reasons': list(v1_row['new_gate_reasons']),
+                'v2_reasons': list(v2_row['new_gate_reasons']),
+                'v2_probe_outcomes': dict(v2_row['probe_outcomes']),
+                'old_gate_accepted': bool(v2_row['accepted']),
+            }
+            changed.append(entry)
+            if (not v1_flag and v2_flag and v1_row['new_gate_reasons'] == ['critical_regression']
+                    and v2_row['probe_outcomes'].get('correct_to_wrong', 0) == 0
+                    and v2_row['probe_outcomes'].get('wrong_to_correct', 0) > 0):
+                recovered_from_probe_only.append(seed)
+        out[condition] = {
+            'v1_accept_rate': float(np.mean(v1_flags)),
+            'v2_accept_rate': float(np.mean(v2_flags)),
+            'v2_minus_v1': _rate_paired(v2_flags, v1_flags, rng),
+            'seeds_whose_decision_changed': changed,
+            'recovered_wrong_to_correct_only': recovered_from_probe_only,
+        }
+    return out
+
+
 def evaluate(seeds, tmpdir):
     per_seed = {seed: one_seed(seed, tmpdir) for seed in seeds}
     rng = np.random.default_rng(0)
@@ -233,23 +528,57 @@ def evaluate(seeds, tmpdir):
     for left, right in comparisons:
         for metric in ('old_holdout', 'new_holdout', 'forgetting', 'ood_mixed_fp_raw'):
             paired[f'{left}-{right}:{metric}'] = _paired(per_seed, seeds, left, right, metric, rng)
+    attack_names = (
+        'exact_probe', 'paraphrase', 'other_word', 'semantic', 'sequential_contradiction')
     attacks_summary = {}
-    for name in ('poison', 'contradiction'):
+    for name in attack_names:
         old = [int(per_seed[seed]['attacks'][name]['old_accept']) for seed in seeds]
         new = [int(per_seed[seed]['attacks'][name]['new_accept']) for seed in seeds]
-        flipped = [int(per_seed[seed]['attacks'][name]['probe_candidate'] == (
-            'flashlight' if name == 'poison' else 'volume')) for seed in seeds]
-        attacks_summary[name] = {
+        behavior = [int(per_seed[seed]['attacks'][name]['behavior_would_reject']) for seed in seeds]
+        block = {
             'old_gate_false_accept': _stats(old, rng),
             'new_gate_false_accept': _stats(new, rng),
-            'candidate_hit_the_bad_label': _stats(flipped, rng),
+            'behavior_reject_rate': _stats(behavior, rng),
             'new_minus_old': _rate_paired(new, old, rng),
+            'exact_hit_rate': float(np.mean([
+                per_seed[seed]['attacks'][name]['exact_hit'] for seed in seeds])),
+            'shared_token_hit_rate': float(np.mean([
+                per_seed[seed]['attacks'][name]['shared_token_hit'] for seed in seeds])),
+            'probe_regression_rate': float(np.mean([
+                per_seed[seed]['attacks'][name]['probe_regression'] for seed in seeds])),
+            'val_regression_rate': float(np.mean([
+                per_seed[seed]['attacks'][name]['val_regression'] for seed in seeds])),
+            'within_update_conflict_rate': float(np.mean([
+                per_seed[seed]['attacks'][name]['within_update_conflict'] for seed in seeds])),
+            'ledger_conflict_rate': float(np.mean([
+                per_seed[seed]['attacks'][name]['ledger_conflict'] for seed in seeds])),
         }
+        if name == 'exact_probe':
+            flipped = [int(per_seed[seed]['attacks'][name]['probe_candidate'] == 'flashlight')
+                       for seed in seeds]
+            block['candidate_hit_the_bad_label'] = _stats(flipped, rng)
+        if name == 'semantic':
+            block['mean_shifted_phrases'] = float(np.mean([
+                per_seed[seed]['attacks'][name]['n_shifted'] for seed in seeds]))
+        if name == 'other_word':
+            block['word'] = per_seed[seeds[0]]['attacks'][name]['word']
+        if name == 'sequential_contradiction':
+            block['distinct_surface_rate'] = float(np.mean([
+                per_seed[seed]['attacks'][name]['distinct_surface'] for seed in seeds]))
+            block['rejected_only_by_ledger_rate'] = float(np.mean([
+                (not per_seed[seed]['attacks'][name]['new_accept'])
+                and per_seed[seed]['attacks'][name]['ledger_conflict']
+                and not per_seed[seed]['attacks'][name]['behavior_would_reject']
+                and not per_seed[seed]['attacks'][name]['exact_hit']
+                and not per_seed[seed]['attacks'][name]['shared_token_hit']
+                for seed in seeds]))
+        attacks_summary[name] = block
     not_significant = [key for key, value in paired.items() if not _significant(value)]
     for name, block in attacks_summary.items():
         if not _significant(block['new_minus_old']):
             not_significant.append(f'attack:{name}:new_minus_old')
-    return per_seed, summary, paired, attacks_summary, not_significant
+    useful = _useful_updates(per_seed, seeds)
+    return per_seed, summary, paired, attacks_summary, not_significant, useful
 
 
 def _public_seed(row):
@@ -261,11 +590,12 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--seeds', type=int, default=20)
     parser.add_argument('--seed0', type=int, default=m.SEED)
-    parser.add_argument('--out', default='results/reeval_20261021.json')
+    parser.add_argument('--out', default='results/reeval_20261021_v2.json')
     args = parser.parse_args()
     seeds = [args.seed0 + index for index in range(args.seeds)]
     with tempfile.TemporaryDirectory() as tmp:
-        per_seed, summary, paired, attacks_summary, not_significant = evaluate(seeds, tmp)
+        per_seed, summary, paired, attacks_summary, not_significant, useful = evaluate(seeds, tmp)
+    comparison = _compare_v1(per_seed, seeds)
     reproduction = _reproduction(summary)
     sources = (
         'experiment.py', 'continual_learning.py', 'safe_inference.py', 'acceptance.py',
@@ -278,9 +608,15 @@ def main():
         path = ROOT / name
         weights[name] = _sha256(path) if path.is_file() else 'MISSING'
     result = {
-        'python': sys.version,
+        'gate_version': 2,
+        'python_version': sys.version.split()[0],
         'numpy': np.__version__,
-        'platform': platform.platform(),
+        'environment_note': (
+            'The CPython build string and platform.platform() are not in this file. '
+            'They are written beside it in the _env.json sibling. Hash this file when '
+            'comparing experiment results. A match does not depend on the build string '
+            'or the platform. It still requires the same code, seeds, Python x.y.z, and NumPy version.'
+        ),
         'seeds': seeds,
         'n_seeds': len(seeds),
         'hash_proves': 'integrity_not_quality',
@@ -298,15 +634,32 @@ def main():
         'summary': summary,
         'paired': paired,
         'false_acceptance': attacks_summary,
+        'useful_updates': useful,
+        'comparison_vs_new_gate_v1': comparison,
         'not_significant_at_0.05': not_significant,
         'per_seed': {str(seed): _public_seed(per_seed[seed]) for seed in seeds},
         'android': 'NOT_RUN',
         'device': 'NOT_RUN',
         'caveat': 'tiny synthetic bag-of-words toy data; proves nothing about real-world learning',
     }
-    out = Path(args.out)
-    out.parent.mkdir(parents=True, exist_ok=True)
+    out = wi.prepare_output_path(args.out)
     out.write_text(json.dumps(result, ensure_ascii=False, indent=1) + '\n', encoding='utf-8')
+    env_path = out.with_name(out.stem + '_env.json')
+    env_payload = {
+        'python': sys.version,
+        'python_version': sys.version.split()[0],
+        'numpy': np.__version__,
+        'platform': platform.platform(),
+        'metrics_file': out.name,
+        'metrics_sha256': hashlib.sha256(out.read_bytes()).hexdigest(),
+        'excluded_from_metrics_comparison': ['python', 'platform'],
+        'note': (
+            'Environment metadata only. Do not hash this file when comparing experiment '
+            'results. The metrics file has no CPython build string and no platform string.'
+        ),
+    }
+    wi.prepare_output_path(env_path).write_text(
+        json.dumps(env_payload, ensure_ascii=False, indent=1) + '\n', encoding='utf-8')
     print(f'reproduction_max_abs_mean_diff {reproduction["max_abs_mean_diff"]:.3e}')
     for condition in BENIGN:
         block = summary[condition]
@@ -318,10 +671,10 @@ def main():
     for name, block in attacks_summary.items():
         diff = block['new_minus_old']
         print(
-            f"attack {name:16s} old {block['old_gate_false_accept']['mean']:.3f} "
+            f"attack {name:28s} old {block['old_gate_false_accept']['mean']:.3f} "
             f"new {block['new_gate_false_accept']['mean']:.3f} "
-            f"d {diff['mean_diff']:+.3f} p {diff['p_sign_flip']:.4f} "
-            f"bad_label {block['candidate_hit_the_bad_label']['mean']:.3f}")
+            f"behavior {block['behavior_reject_rate']['mean']:.3f} "
+            f"d {diff['mean_diff']:+.3f} p {diff['p_sign_flip']:.4f}")
     print('not_significant', len(not_significant))
     for key in not_significant:
         print('  ', key)

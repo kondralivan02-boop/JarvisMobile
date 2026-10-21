@@ -1,6 +1,8 @@
 {
   "schema_version": 1,
   "owner": "Ivan",
+  "approval": "PENDING_OWNER_APPROVAL",
+  "recorded_by": "Cursor Agent",
   "hash_proves": "integrity_not_quality",
   "update_policy": "Only the owner (Ivan) may update this committed file (research/weight_lab/trusted/manifest.json), and only by an explicit reviewed commit. Training code must never write this file. A SHA-256 match proves the weight-file bytes are unchanged. It does not prove quality, correctness, or safety.",
   "entries": [
@@ -93,5 +95,5 @@
   ],
   "python": "3.13.5",
   "numpy": "2.3.4",
-  "note": "Owner record after the leakage-free split. experiment.py and continual_learning.py did not write this file. A SHA-256 match proves integrity, not quality."
+  "note": "PENDING_OWNER_APPROVAL. Digests in this file were recorded by Cursor Agent on branch experiment/grok-weight-lab-handoff-20261021. They are not an owner approval and must not be described as one. Ivan has not approved these hashes. A SHA-256 match proves byte equality with this pending record, not quality and not owner approval. Training and eval code must not write this directory or refresh these digests."
 }

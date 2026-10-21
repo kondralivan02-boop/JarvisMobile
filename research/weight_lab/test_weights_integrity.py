@@ -69,6 +69,9 @@ class Integrity(unittest.TestCase):
         self.assertIn('does not prove quality', policy)
         self.assertEqual(document['hash_proves'], 'integrity_not_quality')
         self.assertEqual(document['owner'], 'Ivan')
+        self.assertEqual(document['approval'], 'PENDING_OWNER_APPROVAL')
+        self.assertEqual(document['recorded_by'], 'Cursor Agent')
+        self.assertNotIn('owner-approved', document['note'])
 
     def test_training_sources_do_not_write_the_owner_manifest(self):
         for name in ('experiment.py', 'continual_learning.py', 'cl_experiment.py',
@@ -218,8 +221,90 @@ class Integrity(unittest.TestCase):
         self.assertEqual(caught.exception.reason, 'integrity_hash_mismatch')
         self.assertEqual(target.read_bytes(), b'keep-me')
 
+    def test_refuse_absolute_path_into_trusted(self):
+        target = (ROOT / 'trusted' / 'manifest.json').resolve()
+        before = OWNER_MANIFEST.read_bytes()
+        with self.assertRaises(wi.WeightsIntegrityError) as caught:
+            wi.prepare_output_path(target)
+        self.assertEqual(caught.exception.reason, 'trusted_output_forbidden')
+        self.assertEqual(OWNER_MANIFEST.read_bytes(), before)
+
+    def test_refuse_parent_traversal_into_trusted(self):
+        target = ROOT / 'results' / '..' / 'trusted' / 'manifest.json'
+        with self.assertRaises(wi.WeightsIntegrityError) as caught:
+            wi.refuse_trusted_output(target)
+        self.assertEqual(caught.exception.reason, 'trusted_output_forbidden')
+        escaped = ROOT / 'results' / '..' / '..' / 'weight_lab' / 'trusted' / 'new.json'
+        with self.assertRaises(wi.WeightsIntegrityError) as caught:
+            wi.refuse_trusted_output(escaped)
+        self.assertEqual(caught.exception.reason, 'trusted_output_forbidden')
+
+    def test_refuse_symlink_into_trusted(self):
+        directory_link = self.dir / 'alias'
+        directory_link.symlink_to(ROOT / 'trusted')
+        with self.assertRaises(wi.WeightsIntegrityError) as caught:
+            wi.refuse_trusted_output(directory_link / 'manifest.json')
+        self.assertEqual(caught.exception.reason, 'trusted_output_forbidden')
+        file_link = self.dir / 'linked.json'
+        file_link.symlink_to(ROOT / 'trusted' / 'manifest.json')
+        before = OWNER_MANIFEST.read_bytes()
+        with self.assertRaises(wi.WeightsIntegrityError) as caught:
+            wi.prepare_output_path(file_link)
+        self.assertEqual(caught.exception.reason, 'trusted_output_forbidden')
+        self.assertEqual(OWNER_MANIFEST.read_bytes(), before)
+
+    def test_refuse_trusted_case_variants(self):
+        paths = (
+            ROOT / 'Trusted' / 'manifest.json',
+            ROOT / 'TRUSTED' / 'x.json',
+            ROOT / 'results' / '..' / 'TrUsTeD' / 'x.json',
+        )
+        for path in paths:
+            with self.subTest(path=str(path)):
+                with self.assertRaises(wi.WeightsIntegrityError) as caught:
+                    wi.refuse_trusted_output(path)
+                self.assertEqual(caught.exception.reason, 'trusted_output_forbidden')
+
+    def test_refuse_trusted_trailing_slash(self):
+        paths = (
+            Path(str(ROOT / 'trusted') + '/'),
+            Path(str(ROOT / 'trusted' / 'manifest.json') + '/'),
+            Path(str(ROOT / 'Trusted') + '/'),
+        )
+        for path in paths:
+            with self.subTest(path=str(path)):
+                with self.assertRaises(wi.WeightsIntegrityError) as caught:
+                    wi.refuse_trusted_output(path)
+                self.assertEqual(caught.exception.reason, 'trusted_output_forbidden')
+
+    def test_output_outside_trusted_is_allowed(self):
+        allowed = wi.refuse_trusted_output(self.dir / 'out.json')
+        self.assertFalse(wi.output_targets_trusted(allowed))
+        self.assertFalse(wi.output_targets_trusted(Path('/tmp/trusted/manifest.json')))
+        self.assertFalse(wi.output_targets_trusted(ROOT / 'results' / 'reeval_20261021_v2.json'))
+        collapsed = wi.refuse_trusted_output(ROOT / 'trusted' / '..' / 'results' / 'ok.json')
+        self.assertFalse(wi.output_targets_trusted(collapsed))
+
+    def test_rollback_refuses_to_replace_the_trusted_manifest(self):
+        before = OWNER_MANIFEST.read_bytes()
+        wi.record_verified_checkpoint(self.good, self.dir / 'ckpt', self.manifest, **self.kwargs)
+        with self.assertRaises(wi.WeightsIntegrityError) as caught:
+            wi.rollback_to_last_verified(ROOT / 'trusted' / 'manifest.json', self.dir / 'ckpt', self.manifest)
+        self.assertEqual(caught.exception.reason, 'trusted_output_forbidden')
+        with self.assertRaises(wi.WeightsIntegrityError) as caught:
+            wi.record_verified_checkpoint(self.good, ROOT / 'trusted', self.manifest, **self.kwargs)
+        self.assertEqual(caught.exception.reason, 'trusted_output_forbidden')
+        self.assertEqual(OWNER_MANIFEST.read_bytes(), before)
+        self.assertEqual(json.loads(before)['approval'], 'PENDING_OWNER_APPROVAL')
+
+    def test_training_and_eval_call_the_output_guard(self):
+        for name in ('experiment.py', 'continual_learning.py', 'cl_experiment.py', 'eval_gates.py'):
+            text = (ROOT / name).read_text(encoding='utf-8')
+            self.assertIn('prepare_output_path', text)
+
     def test_owner_manifest_matches_regenerated_scripts(self):
-        document = json.loads(OWNER_MANIFEST.read_text(encoding='utf-8'))
+        before = OWNER_MANIFEST.read_bytes()
+        document = json.loads(before)
         by_name = {entry['name']: entry for entry in document['entries']}
         stdout = io.StringIO()
         with contextlib.redirect_stdout(stdout):
@@ -232,3 +317,5 @@ class Integrity(unittest.TestCase):
             loaded = wi.load_verified(path, OWNER_MANIFEST)
             self.assertEqual(loaded['hash_proves'], 'integrity_not_quality')
             self.assertEqual(tuple(loaded['labels']), tuple(by_name[name]['labels']))
+        self.assertEqual(OWNER_MANIFEST.read_bytes(), before)
+        self.assertEqual(document['approval'], 'PENDING_OWNER_APPROVAL')

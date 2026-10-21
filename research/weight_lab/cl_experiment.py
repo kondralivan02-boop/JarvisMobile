@@ -86,10 +86,10 @@ def fit(W, b, train, val, seed):
 
 
 def ood_rates(W, b, plain, mixed, tmpdir):
-    path = Path(tmpdir) / 'w.npz'
+    path = wi.prepare_output_path(Path(tmpdir) / 'w.npz')
     np.savez(path, W=W, b=b, vocabulary=np.array(m.VOCAB), labels=np.array(m.LABELS))
     # Private manifest for this ephemeral file only. It is not the owner manifest.
-    private = Path(tmpdir) / 'ephemeral_manifest.json'
+    private = wi.prepare_output_path(Path(tmpdir) / 'ephemeral_manifest.json')
     private.write_text(json.dumps(
         {'schema_version': 1, 'entries': [wi.describe_trusted_entry(path)],
          'note': 'Ephemeral manifest for this measurement only. Does not update the owner manifest.'},
@@ -190,7 +190,8 @@ def main():
               'per_seed': {str(k): v for k, v in per.items()},
               'summary': summary, 'paired': paired,
               'caveat': 'tiny synthetic bag-of-words toy data; proves nothing about real-world learning'}
-    Path(a.out).write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding='utf-8')
+    out = wi.prepare_output_path(a.out)
+    out.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding='utf-8')
     for c in conds:
         sm = summary[c]
         print(f"{c:16s} old {sm['old_holdout']['mean']:.3f}±{sm['old_holdout']['std']:.3f} "

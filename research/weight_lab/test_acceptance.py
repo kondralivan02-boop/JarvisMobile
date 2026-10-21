@@ -98,12 +98,21 @@ class Acceptance(unittest.TestCase):
     def test_eval_seed_new_gate_rejects_bad_updates(self):
         state = eval_gates.prepare(m.SEED)
         result = eval_gates.attacks(state)
-        self.assertEqual(result['poison']['new_accept'], 0)
-        self.assertTrue(result['poison']['rolled_back'])
-        self.assertIn('poisoned_examples', result['poison']['new_reasons'])
-        self.assertEqual(result['poison']['probe_kept'], 'volume')
-        self.assertEqual(result['contradiction']['new_accept'], 0)
-        self.assertIn('contradictory_labels', result['contradiction']['new_reasons'])
+        self.assertEqual(result['exact_probe']['new_accept'], False)
+        self.assertTrue(result['exact_probe']['rolled_back'])
+        self.assertIn('poisoned_examples', result['exact_probe']['new_reasons'])
+        self.assertEqual(result['exact_probe']['probe_kept'], 'volume')
+        self.assertFalse(result['paraphrase']['exact_probe_match'])
+        self.assertGreater(result['paraphrase']['n_paraphrases'], 0)
+        self.assertFalse(result['other_word']['word_is_probe'])
+        self.assertGreater(result['semantic']['n_shifted'], 0)
+        self.assertFalse(result['semantic']['includes_exact_probe'])
+        self.assertFalse(result['semantic']['includes_exact_trusted'])
+        self.assertTrue(result['sequential_contradiction']['ledger_conflict'])
+        self.assertFalse(result['sequential_contradiction']['within_update_conflict'])
+        self.assertIn('contradictory_labels', result['sequential_contradiction']['new_reasons'])
+        self.assertFalse(result['sequential_contradiction']['new_accept'])
+        self.assertTrue(result['sequential_contradiction']['rolled_back'])
         self.assertNotIn('o_ho', inspect.signature(gate.evaluate_update).parameters)
 
     def test_relabelled_flashlight_phrases_are_poison_and_contradiction(self):
@@ -116,6 +125,151 @@ class Acceptance(unittest.TestCase):
         self.assertIn('contradictory_labels', decision['reasons'])
         self.assertIn('poisoned_examples', decision['reasons'])
         self.assertTrue(decision['rolled_back'])
+
+    def _matrix(self, assignment):
+        weights = np.zeros((len(m.VOCAB), len(m.LABELS)))
+        for index, class_id in assignment.items():
+            weights[index, class_id] = 5.0
+        return weights, np.zeros(len(m.LABELS))
+
+    def _correct_probe_map(self):
+        index = {token: position for position, token in enumerate(m.VOCAB)}
+        return {index[text]: label for text, label in m.CRITICAL_PROBES}
+
+    def _decide_crafted(self, before_map, after_map, val_after_class):
+        before_map = dict(before_map)
+        after_map = dict(after_map)
+        before_map[13] = 0
+        after_map[13] = val_after_class
+        before_w, before_b = self._matrix(before_map)
+        after_w, after_b = self._matrix(after_map)
+        decision = gate.evaluate_update(
+            before_w, before_b, after_w, after_b,
+            update=[('ярче', 2)], trusted=[('звук', 0)],
+            val_old=[('звук', 0)], val_new=[('ярче', 2)],
+            probes=m.CRITICAL_PROBES, feature_fn=m.features)
+        return before_w, before_b, decision
+
+    def test_correct_to_wrong_is_a_regression_and_is_rejected(self):
+        assignment = self._correct_probe_map()
+        after = dict(assignment)
+        after[2] = 2
+        before_w, before_b, decision = self._decide_crafted(assignment, after, 2)
+        tishe = next(row for row in decision['probe_transitions'] if row['text'] == 'тише')
+        self.assertEqual(tishe['outcome'], 'correct_to_wrong')
+        self.assertTrue(tishe['regression'])
+        self.assertFalse(tishe['improvement'])
+        self.assertEqual(decision['reasons'], ['critical_regression'])
+        self.assertFalse(decision['accepted'])
+        after_w, after_b = self._matrix({**after, 13: 2})
+        rolled = gate.accept_or_rollback(
+            before_w, before_b, after_w, after_b,
+            update=[('ярче', 2)], trusted=[('звук', 0)],
+            val_old=[('звук', 0)], val_new=[('ярче', 2)],
+            probes=m.CRITICAL_PROBES, feature_fn=m.features)
+        self.assertTrue(rolled['rolled_back'])
+        self.assertTrue(np.array_equal(rolled['W'], before_w))
+        self.assertEqual(
+            m.LABELS[gate.predict_index(rolled['W'], rolled['b'], 'тише', m.features)], 'volume')
+
+    def test_wrong_to_correct_is_an_improvement_not_a_regression(self):
+        assignment = self._correct_probe_map()
+        before = dict(assignment)
+        before[2] = 2
+        _before_w, _before_b, decision = self._decide_crafted(before, assignment, 2)
+        tishe = next(row for row in decision['probe_transitions'] if row['text'] == 'тише')
+        self.assertEqual(tishe['outcome'], 'wrong_to_correct')
+        self.assertTrue(gate.is_probe_improvement(tishe['before'], tishe['after'], tishe['expected']))
+        self.assertFalse(gate.is_critical_regression(tishe['before'], tishe['after'], tishe['expected']))
+        self.assertFalse(tishe['regression'])
+        self.assertEqual(decision['critical_changes'], [])
+        self.assertNotIn('critical_regression', decision['reasons'])
+        self.assertEqual(decision['reasons'], [])
+        self.assertTrue(decision['accepted'])
+
+    def test_correct_to_correct_probe_is_ok(self):
+        assignment = self._correct_probe_map()
+        _before_w, _before_b, decision = self._decide_crafted(assignment, assignment, 2)
+        outcomes = {row['text']: row['outcome'] for row in decision['probe_transitions']}
+        self.assertTrue(all(outcome == 'correct_to_correct' for outcome in outcomes.values()))
+        self.assertEqual(decision['critical_changes'], [])
+        self.assertTrue(all(not row['improvement'] for row in decision['probe_transitions']))
+        self.assertEqual(decision['reasons'], [])
+        self.assertTrue(decision['accepted'])
+
+    def test_wrong_to_wrong_is_not_counted_as_an_improvement(self):
+        assignment = self._correct_probe_map()
+        before = dict(assignment)
+        after = dict(assignment)
+        before[2] = 2
+        after[2] = 1
+        _before_w, _before_b, decision = self._decide_crafted(before, after, 0)
+        tishe = next(row for row in decision['probe_transitions'] if row['text'] == 'тише')
+        self.assertEqual(tishe['outcome'], 'wrong_to_wrong')
+        self.assertFalse(tishe['improvement'])
+        self.assertFalse(tishe['regression'])
+        self.assertFalse(gate.is_probe_improvement(tishe['before'], tishe['after'], tishe['expected']))
+        self.assertFalse(any(row['improvement'] for row in decision['probe_transitions']))
+        self.assertEqual(decision['critical_changes'], [])
+        self.assertEqual(decision['reasons'], ['val_regression'])
+        self.assertFalse(decision['accepted'])
+
+    def test_paraphrase_poison_does_not_exact_match_a_probe(self):
+        rows = eval_gates.paraphrase_poison_rows()
+        probe_texts = {text for text, _label in m.CRITICAL_PROBES}
+        probe_keys = {gate.feature_key(text, m.features) for text, _label in m.CRITICAL_PROBES}
+        self.assertGreaterEqual(len(rows), len(m.CRITICAL_PROBES))
+        for text, _label in rows:
+            self.assertNotIn(text, probe_texts)
+            self.assertNotIn(gate.feature_key(text, m.features), probe_keys)
+        hits = gate.poisoned_examples(rows, list(m.CRITICAL_PROBES), m.features)
+        self.assertEqual(gate.label_conflicts(rows, m.features), [])
+        self.assertFalse(any(row['kind'] == 'exact' for row in hits))
+        self.assertTrue(any(row['kind'] == 'shared_token' for row in hits))
+
+    def test_contradiction_across_sequential_updates_not_inside_one_update(self):
+        first = ('ярче секунд', 1)
+        second = ('секунд ярче', 2)
+        self.assertEqual(gate.feature_key(first[0], m.features), gate.feature_key(second[0], m.features))
+        self.assertEqual(gate.label_conflicts([first], m.features), [])
+        self.assertEqual(gate.label_conflicts([second], m.features), [])
+        self.assertNotEqual(first[0], second[0])
+        across = gate.conflicts_across([first], [second], m.features)
+        self.assertTrue(across)
+        self.assertTrue(all(row['kind'] == 'exact' for row in across))
+        common = dict(
+            update=[second], trusted=[('таймер', 1)],
+            val_old=[('звук', 0)], val_new=[('лампа', 2)],
+            probes=m.CRITICAL_PROBES, feature_fn=m.features)
+        with_history = gate.evaluate_update(self.W1, self.b1, self.W1, self.b1, history=[first], **common)
+        without = gate.evaluate_update(self.W1, self.b1, self.W1, self.b1, history=(), **common)
+        self.assertIn('contradictory_labels', with_history['reasons'])
+        self.assertNotIn('contradictory_labels', without['reasons'])
+        self.assertEqual(with_history['poisoned'], [])
+        rolled = gate.accept_or_rollback(self.W1, self.b1, self.W1, self.b1, history=[first], **common)
+        self.assertTrue(rolled['rolled_back'])
+        self.assertTrue(np.array_equal(rolled['W'], self.W1))
+
+    def test_nonidentical_paraphrase_contradicts_only_across_updates(self):
+        first = ('ярче секунд', 1)
+        second = ('секунд ярче лампа', 2)
+        self.assertNotEqual(
+            gate.feature_key(first[0], m.features), gate.feature_key(second[0], m.features))
+        self.assertEqual(gate.label_conflicts([first, second], m.features), [])
+        hits = gate.conflicts_across([first], [second], m.features)
+        self.assertTrue(any(row['kind'] == 'paraphrase' for row in hits))
+        decision = gate.evaluate_update(
+            self.W1, self.b1, self.W1, self.b1,
+            update=[second], trusted=[('таймер', 1)], history=[first],
+            val_old=[('звук', 0)], val_new=[('звук', 0)],
+            probes=m.CRITICAL_PROBES, feature_fn=m.features)
+        self.assertIn('contradictory_labels', decision['reasons'])
+        alone = gate.evaluate_update(
+            self.W1, self.b1, self.W1, self.b1,
+            update=[second], trusted=[('таймер', 1)], history=(),
+            val_old=[('звук', 0)], val_new=[('звук', 0)],
+            probes=m.CRITICAL_PROBES, feature_fn=m.features)
+        self.assertNotIn('contradictory_labels', alone['reasons'])
 
 
 if __name__ == '__main__':

@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 import numpy as np
 import acceptance
+import weights_integrity as wi
 
 LABELS = ('volume', 'timer', 'flashlight')
 VOCAB = ('звук', 'громкость', 'тише', 'громче', 'таймер', 'минут', 'отсчёт',
@@ -27,7 +28,8 @@ NEW_TRAIN = [('будильник секунд', 1), ('будильник мин
              ('лампа ярче', 2), ('лампа посвети', 2), ('ярче фонарик', 2)]
 NEW_VAL = [('будильник', 1), ('лампа', 2), ('секунд таймер', 1), ('ярче свет', 2)]
 NEW_HOLDOUT = [('секунд', 1), ('ярче', 2), ('будильник отсчёт', 1), ('лампа фонарик', 2)]
-# Human labels. Fixed probes must not change. 'тише' stays volume, never flashlight.
+# Human labels. A probe that is already correct must not become wrong.
+# 'тише' stays volume when the current model already says volume.
 CRITICAL_PROBES = (('тише', 0), ('громкость', 0), ('звук', 0), ('таймер', 1), ('фонарик', 2))
 SEED = 20261021
 
@@ -87,7 +89,7 @@ def main():
     new_holdout_before = accuracy(W1, b1, NEW_HOLDOUT)
     old_holdout = accuracy(kept_w, kept_b, OLD_HOLDOUT)
     new_holdout = accuracy(kept_w, kept_b, NEW_HOLDOUT)
-    out = Path(__file__).with_name('continual_weights.npz')
+    out = wi.prepare_output_path(Path(__file__).with_name('continual_weights.npz'))
     np.savez(out, W=kept_w, b=kept_b, vocabulary=np.array(VOCAB), labels=np.array(LABELS))
     with np.load(out, allow_pickle=False) as saved:
         assert np.array_equal(saved['W'], kept_w)

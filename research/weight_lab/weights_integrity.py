@@ -1,16 +1,20 @@
 """Load-time integrity checks for Jarvis Weight Lab weight files.
 
-A SHA-256 match proves the file bytes are unchanged from an owner-recorded
-entry. It does not prove quality, accuracy, or safety.
+A SHA-256 match proves the file bytes equal the digest listed in the committed
+manifest. It does not prove quality, accuracy, safety, or owner approval.
 
-The committed reference is ``trusted/manifest.json``. Only the owner (Ivan)
-may update that file, in an explicit reviewed commit. Training code must
-never write it. ``manifest_document`` returns a dict and does not write a file.
+The committed reference is ``trusted/manifest.json``. Its current approval
+field is ``PENDING_OWNER_APPROVAL``: the digests were recorded by Cursor Agent,
+not approved by Ivan. Only the owner may replace that file, in an explicit
+reviewed commit. Training and eval code must not write anything under
+``trusted/`` and must not refresh those digests. ``manifest_document`` returns
+a dict and does not write a file.
 """
 from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 import zipfile
 from pathlib import Path
@@ -45,10 +49,16 @@ def file_sha256(path: Path) -> str:
 
 
 def manifest_document(entries: list) -> dict:
-    """Return a manifest dict. This function does not write any file."""
+    """Return a manifest dict. This function does not write any file.
+
+    The returned approval is ``PENDING_OWNER_APPROVAL``. Calling this function
+    is not an owner approval, and it does not update ``trusted/manifest.json``.
+    """
     return {
         'schema_version': 1,
         'owner': 'Ivan',
+        'approval': 'PENDING_OWNER_APPROVAL',
+        'recorded_by': 'manifest_document() caller, not an owner approval',
         'hash_proves': 'integrity_not_quality',
         'update_policy': POLICY_TEXT,
         'entries': list(entries),
@@ -271,12 +281,12 @@ def describe_trusted_entry(path, name=None) -> dict:
 
 def record_verified_checkpoint(source, checkpoint_dir, manifest_path, **kwargs) -> Path:
     """Copy ``source`` only after ``load_verified`` succeeds. Does not edit the manifest."""
+    dest = refuse_trusted_output(Path(checkpoint_dir) / 'last_verified.npz')
+    temporary = refuse_trusted_output(Path(checkpoint_dir) / 'last_verified.npz.tmp')
+    meta_path = refuse_trusted_output(Path(checkpoint_dir) / 'last_verified.json')
     source = Path(source)
     load_verified(source, manifest_path, **kwargs)
-    checkpoint_dir = Path(checkpoint_dir)
-    checkpoint_dir.mkdir(parents=True, exist_ok=True)
-    dest = checkpoint_dir / 'last_verified.npz'
-    temporary = checkpoint_dir / 'last_verified.npz.tmp'
+    dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(source, temporary)
     temporary.replace(dest)
     meta = {
@@ -285,18 +295,86 @@ def record_verified_checkpoint(source, checkpoint_dir, manifest_path, **kwargs) 
         'hash_proves': 'integrity_not_quality',
         'note': 'Copied only after load_verified. This does not modify the owner manifest.',
     }
-    (checkpoint_dir / 'last_verified.json').write_text(
-        json.dumps(meta, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     return dest
+
+
+def _absolute_lexical(path) -> Path:
+    raw = Path(os.path.expanduser(str(path)))
+    if not raw.is_absolute():
+        raw = Path.cwd() / raw
+    return Path(os.path.abspath(os.path.normpath(str(raw))))
+
+
+def output_targets_trusted(path) -> bool:
+    """True when ``path`` would land under ``research/weight_lab/trusted``.
+
+    Checks the lexical path and the symlink-resolved path. A directory component
+    named ``trusted`` in any letter case, a trailing slash, ``..`` that enters
+    that directory, and a symlink that points into it are all matches.
+    ``/tmp/trusted`` is not this directory.
+    """
+    root = Path(__file__).resolve().parent
+    trusted = root / 'trusted'
+
+    def named_component(candidate: Path) -> bool:
+        try:
+            relative = candidate.relative_to(root)
+        except ValueError:
+            return False
+        parts = [part.lower() for part in relative.parts]
+        if not parts:
+            return False
+        if parts == ['trusted']:
+            return True
+        return 'trusted' in parts[:-1]
+
+    lexical = _absolute_lexical(path)
+    resolved = Path(os.path.expanduser(str(path)))
+    if not resolved.is_absolute():
+        resolved = Path.cwd() / resolved
+    resolved = resolved.resolve()
+    if named_component(lexical) or named_component(resolved):
+        return True
+    real_trusted = trusted.resolve()
+    for candidate in (lexical, resolved):
+        if candidate == trusted or candidate == real_trusted:
+            return True
+        if candidate.is_relative_to(trusted) or candidate.is_relative_to(real_trusted):
+            return True
+    return False
+
+
+def refuse_trusted_output(path) -> Path:
+    """Return the resolved output path, or refuse a write under ``trusted/``."""
+    if output_targets_trusted(path):
+        raise WeightsIntegrityError(
+            'trusted_output_forbidden',
+            'refusing an output path inside the trusted reference directory')
+    raw = Path(os.path.expanduser(str(path)))
+    if not raw.is_absolute():
+        raw = Path.cwd() / raw
+    return raw.resolve()
+
+
+def prepare_output_path(path) -> Path:
+    """Create the parent of an allowed output path. Does not touch ``trusted/``."""
+    target = refuse_trusted_output(path)
+    if output_targets_trusted(target.parent):
+        raise WeightsIntegrityError(
+            'trusted_output_forbidden',
+            'refusing an output path inside the trusted reference directory')
+    target.parent.mkdir(parents=True, exist_ok=True)
+    return target
 
 
 def rollback_to_last_verified(target, checkpoint_dir, manifest_path, **kwargs) -> Path:
     """Replace ``target`` with the last checkpoint that still verifies. Does not edit the manifest."""
+    target = refuse_trusted_output(target)
     source = Path(checkpoint_dir) / 'last_verified.npz'
     if not source.is_file():
         raise WeightsIntegrityError('no_checkpoint', 'no verified checkpoint to roll back to')
     load_verified(source, manifest_path, **kwargs)
-    target = Path(target)
     if not target.parent.is_dir():
         raise WeightsIntegrityError(
             'missing_file', f'rollback target directory does not exist: {target.parent}')
