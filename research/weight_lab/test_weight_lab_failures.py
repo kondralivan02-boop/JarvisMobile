@@ -1,0 +1,236 @@
+"""Independent failure tests for Jarvis Weight Lab (isolated research, offline).
+
+Each test pins the ACTUAL observed behaviour of experiment.py / continual_learning.py /
+safe_inference.py. Tests whose name contains ``weakness`` document a limitation that
+still holds; they are not a claim that the behaviour is desirable.
+No network, no Android, no execution of model output. Weights are written only to a
+temporary directory; the committed scripts are imported, never modified.
+"""
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+import numpy as np
+
+import continual_learning as m
+import experiment as e
+import safe_inference as s
+
+SEED = m.SEED
+
+
+def stage1():
+    rng = np.random.default_rng(SEED)
+    W0 = rng.normal(0, 0.01, (len(m.VOCAB), len(m.LABELS)))
+    b0 = np.zeros(len(m.LABELS))
+    return m.train(W0, b0, m.OLD_TRAIN, 90, SEED)
+
+
+def gate(old_before, new_before, old_after, new_after):
+    # identical rule to continual_learning.main()
+    return old_after >= old_before and new_after > new_before
+
+
+def save(path, W, b, vocab=m.VOCAB, labels=m.LABELS, **extra):
+    arrays = dict(W=W, b=b, vocabulary=np.array(vocab), labels=np.array(labels))
+    arrays.update(extra)
+    np.savez(path, **arrays)
+    return path
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        self.W1, self.b1 = stage1()
+        self.W2, self.b2 = m.train(self.W1, self.b1, m.OLD_TRAIN + m.NEW_TRAIN, 90, SEED + 1)
+        self.good = save(self.dir / 'good.npz', self.W2, self.b2)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+
+class Reproduction(Base):
+    def test_weights_change_and_are_finite(self):
+        self.assertGreater(np.abs(self.W2 - self.W1).sum(), 0.1)
+        for a in (self.W1, self.b1, self.W2, self.b2):
+            self.assertTrue(np.isfinite(a).all())
+        self.assertEqual(self.W2.shape, (14, 3))
+
+    def test_reload_prediction_equivalence(self):
+        with np.load(self.good, allow_pickle=False) as z:
+            for text in ['звук', 'лампа ярче', 'будильник минут', 'xyz', '']:
+                x = m.features(text)
+                self.assertEqual(int(np.argmax(x @ z['W'] + z['b'])),
+                                 int(np.argmax(x @ self.W2 + self.b2)))
+
+    def test_weakness_heldout_overlaps_train_in_feature_space(self):
+        # bag-of-words sets: 'минут таймер' == 'таймер минут'
+        train = {tuple(m.features(t)) for t, _ in m.OLD_TRAIN}
+        dup = [t for t, _ in m.OLD_TEST if tuple(m.features(t)) in train]
+        self.assertEqual(len(dup), 4)
+        train_e = {tuple(e.features(t)) for t, _ in e.TRAIN}
+        self.assertEqual(sum(tuple(e.features(t)) in train_e for t, _ in e.TEST), 4)
+
+    def test_weakness_gate_uses_test_set_for_selection(self):
+        # accept/rollback in main() is decided on OLD_TEST/NEW_TEST, the same sets reported.
+        src = Path(m.__file__).read_text(encoding='utf-8')
+        self.assertIn('accuracy(W2, b2, OLD_TEST)', src)
+        self.assertIn('accepted = old_after >= old_before', src)
+
+
+class Forgetting(Base):
+    def test_new_only_finetune_no_replay(self):
+        ob, nb = m.accuracy(self.W1, self.b1, m.OLD_TEST), m.accuracy(self.W1, self.b1, m.NEW_TEST)
+        W, b = m.train(self.W1, self.b1, m.NEW_TRAIN, 90, SEED + 1)
+        oa, na = m.accuracy(W, b, m.OLD_TEST), m.accuracy(W, b, m.NEW_TEST)
+        self.assertEqual((ob, nb), (6, 0))
+        self.assertEqual(na, 4)
+        self.assertGreaterEqual(oa, 5)  # little forgetting on this toy set (observed 6/6)
+
+    def test_contradictory_labels_without_replay_forget_and_gate_rolls_back(self):
+        # relabel every old flashlight phrase as volume: direct contradiction
+        bad = [(t, 0) for t, y in m.OLD_TRAIN if y == 2] + m.NEW_TRAIN
+        W, b = m.train(self.W1, self.b1, bad, 90, SEED + 1)
+        oa, na = m.accuracy(W, b, m.OLD_TEST), m.accuracy(W, b, m.NEW_TEST)
+        self.assertLess(oa, 6)
+        self.assertFalse(gate(6, 0, oa, na))
+
+    def test_contradictory_labels_with_replay(self):
+        bad = m.OLD_TRAIN + [(t, 0) for t, y in m.OLD_TRAIN if y == 2] + m.NEW_TRAIN
+        W, b = m.train(self.W1, self.b1, bad, 90, SEED + 1)
+        oa, na = m.accuracy(W, b, m.OLD_TEST), m.accuracy(W, b, m.NEW_TEST)
+        self.observed = (oa, na, gate(6, 0, oa, na))
+        self.assertLess(oa, 6)
+        self.assertFalse(gate(6, 0, oa, na))
+
+    def test_weakness_gate_blind_to_harm_outside_test_set(self):
+        # poison: 'тише' (volume) relabelled as flashlight; OLD_TEST contains no 'тише'
+        bad = m.OLD_TRAIN + [('тише', 2)] * 6 + m.NEW_TRAIN
+        W, b = m.train(self.W1, self.b1, bad, 90, SEED + 1)
+        oa, na = m.accuracy(W, b, m.OLD_TEST), m.accuracy(W, b, m.NEW_TEST)
+        pred = m.LABELS[int(np.argmax(m.features('тише') @ W + b))]
+        self.assertEqual(pred, 'flashlight')
+        self.assertTrue(gate(6, 0, oa, na))  # gate accepts poisoned model
+
+
+class BadInput(Base):
+    def c(self, text):
+        return s.classify(text, self.good)
+
+    def test_empty_garbage_oov(self):
+        for t in ('', '   ', '!!!', '12345', 'музыка', 'позвони маме', 'qwerty', '\x00\n\t'):
+            with self.subTest(t=t):
+                self.assertEqual(self.c(t)['status'], 'REJECT')
+
+    def test_very_long(self):
+        self.assertEqual(self.c('фонарик ' * 100000)['intent'], 'flashlight')
+        self.assertEqual(self.c('бла ' * 100000)['reason'], 'unknown_vocabulary')
+
+    def test_mixed_language(self):
+        self.assertEqual(self.c('turn on фонарик please')['intent'], 'flashlight')
+        self.assertEqual(self.c('flashlight')['reason'], 'unknown_vocabulary')
+        # Latin 'a' homoglyph inside Cyrillic word
+        self.assertEqual(self.c('фон\u0061рик')['reason'], 'unknown_vocabulary')
+
+    def test_weakness_ё_and_inflections_not_recognised(self):
+        self.assertEqual(self.c('отсчет')['reason'], 'unknown_vocabulary')
+        self.assertEqual(self.c('фонарь')['reason'], 'unknown_vocabulary')
+
+    def test_weakness_raw_model_has_no_reject(self):
+        # without safe_inference rules the model labels empty/OOD input
+        x = m.features('позвони маме')
+        self.assertEqual(x.sum(), 0)
+        self.assertIn(m.LABELS[int(np.argmax(x @ self.W2 + self.b2))], m.LABELS)
+
+    def test_weakness_on_off_not_distinguished(self):
+        # 'выключи' is not a negation token and not in VOCAB: on/off collapse to one intent
+        self.assertEqual(self.c('выключи фонарик')['status'], 'CANDIDATE_ONLY')
+        self.assertEqual(self.c('не-включай фонарик')['reason'], 'negation_or_cancel')
+
+    def test_trained_weights_agree_with_rule_domain_untrained_do_not(self):
+        # trained weights: 14/14 single words match the rule domain; untrained W0: fewer
+        doms = [('звук', 'громкость', 'тише', 'громче'),
+                ('таймер', 'минут', 'отсчёт', 'будильник', 'секунд'),
+                ('фонарик', 'свет', 'посвети', 'лампа', 'ярче')]
+        agree = total = 0
+        for d, words in enumerate(doms):
+            for w in words:
+                r = self.c(w)
+                total += 1
+                agree += r['intent'] == m.LABELS[d]
+        self.assertEqual(agree, total)
+        rng = np.random.default_rng(SEED)
+        p0 = save(self.dir / 'w0.npz', rng.normal(0, 0.01, (14, 3)), np.zeros(3))
+        agree0 = sum(s.classify(w, p0)['intent'] == m.LABELS[d]
+                     for d, words in enumerate(doms) for w in words)
+        self.assertLess(agree0, total)  # observed 5/14
+
+
+class BadWeights(Base):
+    def reject(self, path):
+        return s.classify('фонарик', path)
+
+    def test_wrong_shape(self):
+        p = save(self.dir / 'shape.npz', np.zeros((10, 3)), np.zeros(3))
+        self.assertEqual(self.reject(p)['reason'], 'incompatible_weights')
+
+    def test_nan_inf(self):
+        for v in (np.nan, np.inf, -np.inf):
+            W = self.W2.copy(); W[0, 0] = v
+            p = save(self.dir / 'nan.npz', W, self.b2)
+            self.assertEqual(self.reject(p)['reason'], 'invalid_weights')
+        b = self.b2.copy(); b[1] = np.nan
+        self.assertEqual(self.reject(save(self.dir / 'bnan.npz', self.W2, b))['reason'], 'invalid_weights')
+
+    def test_schema_mismatch(self):
+        p = save(self.dir / 'lab.npz', self.W2, self.b2, labels=('timer', 'volume', 'flashlight'))
+        self.assertEqual(self.reject(p)['reason'], 'incompatible_schema')
+
+    def test_weakness_missing_key_raises_not_reject(self):
+        p = self.dir / 'miss.npz'
+        np.savez(p, W=self.W2, b=self.b2)
+        with self.assertRaises(KeyError):
+            self.reject(p)
+
+    def test_weakness_truncated_or_corrupt_raises(self):
+        raw = self.good.read_bytes()
+        (self.dir / 'trunc.npz').write_bytes(raw[: len(raw) // 2])
+        (self.dir / 'junk.npz').write_bytes(b'not a zip at all')
+        (self.dir / 'empty.npz').write_bytes(b'')
+        for name in ('trunc.npz', 'junk.npz', 'empty.npz'):
+            with self.subTest(name=name), self.assertRaises(Exception):
+                self.reject(self.dir / name)
+        with self.assertRaises(FileNotFoundError):
+            self.reject(self.dir / 'absent.npz')
+
+    def test_pickle_object_array_refused(self):
+        p = self.dir / 'obj.npz'
+        np.savez(p, W=np.array([object()] * 42, dtype=object).reshape(14, 3), b=self.b2,
+                 vocabulary=np.array(m.VOCAB), labels=np.array(m.LABELS))
+        with self.assertRaises(ValueError):  # allow_pickle=False
+            self.reject(p)
+
+    def test_weakness_wrong_dtype_raises(self):
+        p = save(self.dir / 'str.npz', np.full((14, 3), 'a'), self.b2)
+        with self.assertRaises(TypeError):
+            self.reject(p)
+
+    def test_weakness_extra_key_and_integer_weights_accepted(self):
+        p = save(self.dir / 'extra.npz', self.W2, self.b2, payload=np.arange(3))
+        self.assertEqual(self.reject(p)['status'], 'CANDIDATE_ONLY')
+        p = save(self.dir / 'int.npz', np.zeros((14, 3), dtype=np.int64), np.zeros(3, dtype=np.int64))
+        self.assertEqual(self.reject(p)['status'], 'CANDIDATE_ONLY')
+
+    def test_weakness_tampered_finite_weights_not_detected(self):
+        # no integrity check (hash/signature): finite but flipped weights pass every check
+        W = self.W2.copy(); W[:, [0, 2]] = W[:, [2, 0]]
+        b = self.b2.copy(); b[[0, 2]] = b[[2, 0]]
+        r = self.reject(save(self.dir / 'swap.npz', W, b))
+        self.assertEqual(r['status'], 'CANDIDATE_ONLY')
+        self.assertEqual(r['intent'], 'volume')
+
+
+if __name__ == '__main__':
+    unittest.main()
