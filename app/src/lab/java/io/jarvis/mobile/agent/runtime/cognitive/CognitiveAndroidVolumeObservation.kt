@@ -83,6 +83,44 @@ object CognitiveAndroidVolumeObservation {
             else EvidenceVerdict.TargetNotObserved
         }
 
+    /**
+     * CG-04 offline diagnostic: execute a complete, read-only cognitive cycle.
+     * It can propose an action and independently inspect current Android state,
+     * but deliberately NEVER calls ActionEngine or grants a confirmation ticket.
+     * The second sample is not evidence that any action was executed.
+     */
+    data class DiagnosticCycle(
+        val taskId: Long,
+        val initialCaptureId: Long,
+        val finalCaptureId: Long,
+        val proposedAction: Action?,
+        val evidence: EvidenceVerdict,
+        val actionExecuted: Boolean = false,
+        val effectAttributedToAction: Boolean = false,
+        val authorityGranted: Boolean = false
+    )
+
+    fun diagnosticCycleReadOnly(
+        context: Context,
+        taskId: Long,
+        expectedEpoch: Long,
+        targetPercent: Int
+    ): Result<DiagnosticCycle> = runCatching {
+        val preview = inspectReadOnly(context, taskId, expectedEpoch, targetPercent).getOrThrow()
+        val proposal = (preview.handoff as? CognitiveStepHandoff.Verdict.RequiresNativeGate)?.action
+        val observed = readback(context, preview).getOrThrow()
+        checkActive(expectedEpoch)
+        check(AndroidOperationAuthority.requireOwner(context) != "") { "COGNITIVE_EMPTY_OWNER" }
+        DiagnosticCycle(
+            taskId = taskId,
+            initialCaptureId = preview.captureId,
+            finalCaptureId = observed.captureId,
+            proposedAction = proposal,
+            evidence = if (observed.targetCurrentlyObserved)
+                EvidenceVerdict.TargetObservedUnattributed else EvidenceVerdict.TargetNotObserved
+        )
+    }
+
     private data class Sample(val index: Int, val max: Int, val timeMs: Long, val captureId: Long, val ownerDigest: String) {
         fun world(): GoalReasoningCore.World {
             fun observed(key: String, value: Int) = GoalReasoningCore.Observation(
