@@ -1,0 +1,14 @@
+{
+  "status": "RELEASE PASS",
+  "package": "io.jarvis.mobile.lab",
+  "version": 10,
+  "certificate": "297a3d23843cc7314f6b0337cf953456c96535081ca05d3ac2d9fe651e132d8b",
+  "buildRef": "056314592d204b83555f328ba17b0db73029bdb5",
+  "sha256": "6bd769e4dc74110d490d0e9e7f05dabd1e592312996b2c35edf125d73b1b0755",
+  "bytes": 53484964,
+  "labMode": "LOCAL_APP",
+  "ownerBindings": "EMPTY",
+  "secretScan": "known formats only",
+  "deviceTest": "NOT RUN",
+  "file": "JarvisLab-05631459-v10-signed.apk"
+}
