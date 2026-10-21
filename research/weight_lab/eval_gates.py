@@ -941,7 +941,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--seeds', type=int, default=20)
     parser.add_argument('--seed0', type=int, default=m.SEED)
-    parser.add_argument('--out', default='results/reeval_20261021_v5.json')
+    parser.add_argument('--out', default='results/reeval_20261021_v6.json')
     args = parser.parse_args()
     seeds = [args.seed0 + index for index in range(args.seeds)]
     with tempfile.TemporaryDirectory() as tmp:
@@ -960,18 +960,20 @@ def main():
         path = ROOT / name
         weights[name] = _sha256(path) if path.is_file() else 'MISSING'
     result = {
-        'gate_version': 5,
+        'gate_version': 6,
         'history_ledger': (
-            'Caller strings are not confirmation. A proposal still needs a new '
-            'Ed25519 checkpoint that names the weight SHA-256, the sequence, and '
-            'the previous checkpoint hash. The lab key is PENDING_OWNER_APPROVAL, '
+            'Caller strings are not confirmation. A proposal records weight_digest '
+            'and the gate metrics. Activation signs that digest, the sequence, and '
+            'the previous checkpoint hash. A later activation event in the ledger '
+            'blocks a restored older checkpoint. The lab key is PENDING_OWNER_APPROVAL, '
             'so the default path accepts nothing. This run uses one ephemeral '
             'test key per measurement, outside trusted/, and marks trust_origin test. '
             'Unsigned attacks are not activated. yarche_owner_signed and '
             'v4_two_step_signed activate when the behavior gate lets the signed '
             'rows through. Two-step attacks commit the ledger between steps so '
             'checkpoint_stale is not the reason. A signature does not override '
-            'contradiction, exact poison, correct-to-wrong, or validation regression.'
+            'contradiction, exact poison, correct-to-wrong, or validation regression. '
+            'No external monotonic anchor is implemented.'
         ),
         'python_version': sys.version.split()[0],
         'numpy': np.__version__,

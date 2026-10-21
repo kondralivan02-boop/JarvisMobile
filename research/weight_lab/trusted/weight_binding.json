@@ -10,5 +10,5 @@
   "test_only": false,
   "signature": null,
   "recorded_by": "Cursor Agent",
-  "note": "No owner signature. Active weights are not bound to a chain head. Cursor Agent did not generate a private key and did not sign this file. A full rollback of trusted/, ledger/, and the weight file to an older consistent snapshot cannot be detected inside the process; the tracked files in trusted/ make that rollback a git diff. This file does not approve weight hashes in manifest.json."
+  "note": "No owner signature. Active weights are not bound. Cursor Agent did not generate a private key and did not sign this file. A rollback of an older ledger_checkpoint.json, the matching older weight_binding.json, and a ledger truncated to that pair is not detected inside the process. The key file and the weight file are not required for that rollback. Tracked files in trusted/ make the checkpoint and this file a git diff. No external anchor is implemented. This file does not approve weight hashes in manifest.json."
 }

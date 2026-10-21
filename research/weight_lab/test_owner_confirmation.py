@@ -15,6 +15,7 @@ import acceptance as gate
 import continual_learning as m
 import ed25519
 import owner_confirmation as confirm
+import weights_integrity as wi
 
 ROOT = Path(__file__).resolve().parent
 LABELS = m.LABELS
@@ -510,6 +511,189 @@ class Confirmation(unittest.TestCase):
             cwd=str(ROOT), capture_output=True, text=True, check=False)
         self.assertNotEqual(refused.returncode, 0)
         self.assertFalse((ROOT / 'trusted' / 'nope').exists())
+
+    def test_loaded_weights_must_match_the_active_binding(self):
+        """Bypass: a manifest hit is not the signed weight digest."""
+        approvals = self.owner.sign_rows(m.NEW_TRAIN, LABELS)
+        proposal = self.gate(m.NEW_TRAIN, approvals=approvals)
+        sealed = gate.seal_test_proposal(self.owner, proposal, self.W2, self.b2)
+        self.assertTrue(sealed['sandbox_accepted'])
+        bound = proposal['weight_digest']
+        directory = Path(self.tmp.name) / 'weights'
+        directory.mkdir()
+        good = directory / 'good.npz'
+        bad = directory / 'bad.npz'
+        np.savez(good, W=self.W2, b=self.b2, vocabulary=np.array(m.VOCAB), labels=np.array(LABELS))
+        np.savez(bad, W=self.W1, b=self.b1, vocabulary=np.array(m.VOCAB), labels=np.array(LABELS))
+        manifest = directory / 'manifest.json'
+        manifest.write_text(json.dumps(wi.manifest_document([
+            wi.describe_trusted_entry(good),
+            wi.describe_trusted_entry(bad),
+        ])), encoding='utf-8')
+        checkpoint_dir = directory / 'ckpt'
+        try:
+            wi.record_verified_checkpoint(
+                good, checkpoint_dir, manifest, trust=self.owner.context)
+            wi.load_verified(bad, manifest, trust=self.owner.context)
+        except TypeError:
+            self.fail('load_verified ignored the active weight binding')
+        except wi.WeightsIntegrityError as exc:
+            self.assertEqual(exc.reason, 'weight_binding_mismatch')
+        else:
+            self.fail('mismatched weights loaded under an active binding')
+        target = directory / 'active.npz'
+        target.write_bytes(bad.read_bytes())
+        inspected = wi.inspect_weights(
+            target, manifest, trust=self.owner.context,
+            rollback_checkpoint_dir=checkpoint_dir, rollback_target=target)
+        self.assertFalse(inspected['ok'])
+        self.assertEqual(inspected['reason'], 'weight_binding_mismatch')
+        self.assertTrue(inspected['rolled_back'])
+        self.assertEqual(target.read_bytes(), good.read_bytes())
+        pending = wi.verify_weight_binding(self.W1, self.b1)
+        self.assertEqual(pending['status'], 'pending')
+        self.assertFalse(pending['enforced'])
+
+    def test_activation_rejects_a_digest_from_a_truncated_proposal(self):
+        """The signed hash must be the proposal that remains in the ledger."""
+        approvals = self.owner.sign_rows(m.NEW_TRAIN, LABELS)
+        first = self.gate(m.NEW_TRAIN, approvals=approvals)
+        other_w = np.array(self.W1, copy=True)
+        other_w[0, 0] += 0.5
+        checkpoint = json.loads(self.owner.context.checkpoint_path.read_text(encoding='utf-8'))
+        for name in confirm.STORES:
+            path = self.owner.context.ledger_dir / f'{name}.jsonl'
+            lines = path.read_text(encoding='utf-8').splitlines()
+            path.write_text('\n'.join(lines[:checkpoint['stores'][name]['length']]) + '\n', encoding='utf-8')
+        second = self.gate(m.NEW_TRAIN, approvals=approvals, weights=other_w, bias=self.b2)
+        self.assertNotEqual(first['weight_digest'], second['weight_digest'])
+        with self.assertRaises(confirm.ConfirmationError) as caught:
+            self.owner.activate(first['weight_digest'])
+        self.assertEqual(caught.exception.reason, 'activation_refused')
+        sealed = gate.seal_test_proposal(self.owner, second, other_w, self.b2)
+        self.assertTrue(sealed['sandbox_accepted'])
+        self.assertEqual(sealed['checkpoint_hash'][:64], sealed['checkpoint_hash'])
+
+    def test_replaying_an_old_activation_without_truncation_is_refused(self):
+        """Old checkpoint and binding, full ledger: a later activation stays visible."""
+        approvals = self.owner.sign_rows(m.NEW_TRAIN, LABELS)
+        first = self.gate(m.NEW_TRAIN, approvals=approvals)
+        gate.seal_test_proposal(self.owner, first, self.W2, self.b2)
+        older_checkpoint = self.owner.context.checkpoint_path.read_bytes()
+        older_binding = self.owner.context.binding_path.read_bytes()
+        nudged = np.array(self.W2, copy=True)
+        nudged[0, 0] += 1e-8
+        second = self.gate(m.NEW_TRAIN, approvals=approvals, weights=nudged, bias=self.b2)
+        self.assertEqual(second['status'], 'awaiting_owner_activation', second.get('reasons'))
+        gate.seal_test_proposal(self.owner, second, nudged, self.b2)
+        self.owner.context.checkpoint_path.write_bytes(older_checkpoint)
+        self.owner.context.binding_path.write_bytes(older_binding)
+        with self.assertRaises(confirm.ConfirmationError) as caught:
+            self.owner.activate(second['weight_digest'])
+        self.assertEqual(caught.exception.reason, 'activation_replay')
+        view = confirm.inspect_ledger(self.owner.context)
+        self.assertFalse(view.intact)
+        self.assertEqual(view.reason, 'activation_replay')
+
+    def test_two_signed_checkpoints_with_one_sequence_are_a_fork(self):
+        """A fork is blocked when both checkpoint records are in the history."""
+        approvals = self.owner.sign_rows(m.NEW_TRAIN, LABELS)
+        proposal = self.gate(m.NEW_TRAIN, approvals=approvals)
+        gate.seal_test_proposal(self.owner, proposal, self.W2, self.b2)
+        history = self.owner.context.ledger_dir / 'checkpoint_history.jsonl'
+        lines = history.read_text(encoding='utf-8').splitlines()
+        last = json.loads(lines[-1])
+        forged_hash = 'ab' * 32
+        unsigned = {
+            'checkpoint_hash': forged_hash,
+            'decision_status': last['decision_status'],
+            'prev_checkpoint_hash': last['prev_checkpoint_hash'],
+            'prev_hash': last['record_hash'],
+            'sequence': last['sequence'],
+            'weights_sha256': last['weights_sha256'],
+        }
+        unsigned['record_hash'] = confirm._record_hash(unsigned)
+        history.write_text(
+            history.read_text(encoding='utf-8') + json.dumps(unsigned, sort_keys=True) + '\n',
+            encoding='utf-8')
+        view = confirm.inspect_ledger(self.owner.context)
+        self.assertFalse(view.intact)
+        self.assertEqual(view.reason, 'checkpoint_fork')
+        self.assertFalse(confirm.external_anchor_status()['enabled'])
+
+    def test_owner_tool_refuses_a_sequence_it_already_signed(self):
+        """The floor file sits beside the private key, outside the repository."""
+        import subprocess
+        import sys
+        outside = Path(self.tmp.name) / 'owner-floor'
+        keygen = subprocess.run(
+            [sys.executable, str(ROOT / 'owner_tool.py'), 'keygen', '--out', str(outside)],
+            cwd=self.tmp.name, capture_output=True, text=True, check=False)
+        self.assertEqual(keygen.returncode, 0, keygen.stderr)
+        work = Path(self.tmp.name) / 'work'
+        genesis = subprocess.run(
+            [sys.executable, str(ROOT / 'owner_tool.py'), 'sign-genesis',
+             '--seed', str(outside / 'owner_seed.hex'), '--out', str(work)],
+            cwd=self.tmp.name, capture_output=True, text=True, check=False)
+        self.assertEqual(genesis.returncode, 0, genesis.stderr)
+        saved_checkpoint = (work / 'ledger_checkpoint.json').read_bytes()
+        saved_binding = (work / 'weight_binding.json').read_bytes()
+        saved_ledger = {
+            name: (work / 'ledger' / f'{name}.jsonl').read_bytes()
+            for name in confirm.STORES
+        }
+        history_path = work / 'ledger' / 'checkpoint_history.jsonl'
+        saved_history = history_path.read_bytes() if history_path.is_file() else None
+        context = confirm.TrustContext(
+            work / 'ledger', work / 'owner_confirmation_key.json',
+            work / 'ledger_checkpoint.json', confirm.DATASET_VERSION,
+            work / 'weight_binding.json')
+        approvals = self.owner.sign_rows(m.NEW_TRAIN, LABELS)
+        digest = gate.weights_digest(self.W2, self.b2)
+        metrics = {'old_before': 1, 'old_after': 1, 'new_before': 0, 'new_after': 2}
+
+        def append_proposal():
+            kwargs = {
+                'status': 'awaiting_owner_activation',
+                'rows': list(m.NEW_TRAIN),
+                'approvals': approvals,
+                'reasons': [],
+                'quarantine_reasons': [],
+                'caller_provenance': ['owner_labelled'] * len(m.NEW_TRAIN),
+            }
+            import inspect
+            params = inspect.signature(confirm.append_decision).parameters
+            if 'weight_digest' in params:
+                kwargs['weight_digest'] = digest
+                kwargs['gate'] = metrics
+            confirm.append_decision(context, **kwargs)
+
+        append_proposal()
+        first = subprocess.run(
+            [sys.executable, str(ROOT / 'owner_tool.py'), 'sign-activation',
+             '--seed', str(outside / 'owner_seed.hex'), '--work', str(work),
+             '--weights-sha256', digest],
+            cwd=self.tmp.name, capture_output=True, text=True, check=False)
+        self.assertEqual(first.returncode, 0, first.stderr + first.stdout)
+        self.assertIn(digest, first.stdout)
+        self.assertIn('old_before', first.stdout)
+        (work / 'ledger_checkpoint.json').write_bytes(saved_checkpoint)
+        (work / 'weight_binding.json').write_bytes(saved_binding)
+        for name, payload in saved_ledger.items():
+            (work / 'ledger' / f'{name}.jsonl').write_bytes(payload)
+        if saved_history is None:
+            history_path.unlink(missing_ok=True)
+        else:
+            history_path.write_bytes(saved_history)
+        append_proposal()
+        second = subprocess.run(
+            [sys.executable, str(ROOT / 'owner_tool.py'), 'sign-activation',
+             '--seed', str(outside / 'owner_seed.hex'), '--work', str(work),
+             '--weights-sha256', digest],
+            cwd=self.tmp.name, capture_output=True, text=True, check=False)
+        self.assertNotEqual(second.returncode, 0, second.stdout)
+        self.assertFalse((ROOT / 'owner_signed_sequence.json').exists())
+        self.assertTrue((outside / 'owner_signed_sequence.json').is_file())
 
 
 def stamp_dir(name):

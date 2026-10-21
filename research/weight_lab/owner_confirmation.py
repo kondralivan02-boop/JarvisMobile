@@ -30,13 +30,16 @@ substitution, or restoring an older signed checkpoint while the binding still
 names the newer one all fail closed. An unsigned tail is not acceptance.
 Cutting it back to the signed length does not authorize another update.
 
-What this does not guarantee: an attacker who replaces the public key, the
-checkpoint, the weight binding, the ledger, and the weight file with one older
-consistent snapshot restores that snapshot. Nothing in this process is a
-monotonic counter outside those files. The tracked files under ``trusted/``
-make that rollback a git diff. Pending approval means the anchor is off, not
-that a Cursor Agent key stands in for Ivan. No private key is generated for
-the committed files.
+What a consistent rollback still restores, with no external anchor: the older
+``ledger_checkpoint.json``, the older ``weight_binding.json``, and a ledger
+truncated to that pair (including ``checkpoint_history.jsonl``). The public
+key file and the weight file are not required for the gate to treat that pair
+as intact. There is no monotonic counter outside those files. Tracked files
+under ``trusted/`` make the checkpoint and the binding a git diff. The ledger
+directory is gitignored. ``external_anchor_status`` stays disabled: the owner
+chooses an anchor, and this process does not implement one. Pending approval
+means the anchor is off, not that a Cursor Agent key stands in for Ivan. No
+private key is generated for the committed files.
 """
 from __future__ import annotations
 
@@ -133,6 +136,22 @@ def default_trust() -> TrustContext:
 
 def key_fingerprint(public: bytes) -> str:
     return hashlib.sha256(bytes(public)).hexdigest()
+
+
+def external_anchor_status() -> dict:
+    """The external monotonic anchor is not implemented.
+
+    The owner chooses one (protected git, a personal counter, or an
+    append-only log this process cannot write). Nothing here contacts it.
+    Local files are not that anchor. The lab path stays off until the owner
+    installs a key.
+    """
+    return {
+        'enabled': False,
+        'implemented': False,
+        'reason': 'external_anchor_disabled',
+        'choice': 'owner',
+    }
 
 
 def checkpoint_digest(document: dict) -> str:
@@ -411,6 +430,128 @@ def _rows_from_record(record: dict, label_names) -> list:
     return found
 
 
+def _history_path(context: TrustContext) -> Path:
+    return Path(context.ledger_dir) / 'checkpoint_history.jsonl'
+
+
+def _parse_history_file(path: Path) -> dict:
+    """Append-only checkpoint hashes. A repeated sequence is a fork."""
+    if not path.is_file():
+        return {'ok': False, 'reason': 'checkpoint_history', 'records': []}
+    records = []
+    seen = set()
+    try:
+        text = path.read_text(encoding='utf-8')
+    except (OSError, UnicodeError):
+        return {'ok': False, 'reason': 'checkpoint_history', 'records': []}
+    if text == '':
+        return {'ok': False, 'reason': 'checkpoint_history', 'records': []}
+    for line_number, line in enumerate(text.splitlines(), start=1):
+        if not line.strip():
+            return {'ok': False, 'reason': 'checkpoint_history', 'records': []}
+        try:
+            item = json.loads(line)
+        except json.JSONDecodeError:
+            return {'ok': False, 'reason': 'checkpoint_history', 'records': []}
+        if not isinstance(item, dict) or 'record_hash' not in item:
+            return {'ok': False, 'reason': 'checkpoint_history', 'records': []}
+        claimed = item['record_hash']
+        unsigned = {key: value for key, value in item.items() if key != 'record_hash'}
+        if _record_hash(unsigned) != claimed:
+            return {'ok': False, 'reason': 'checkpoint_history', 'records': []}
+        expected_prev = GENESIS_PREV if line_number == 1 else records[-1]['record_hash']
+        if item.get('prev_hash') != expected_prev:
+            return {'ok': False, 'reason': 'checkpoint_history', 'records': []}
+        sequence = item.get('sequence')
+        if not isinstance(sequence, int) or isinstance(sequence, bool) or sequence < 0:
+            return {'ok': False, 'reason': 'checkpoint_history', 'records': []}
+        if sequence in seen:
+            return {'ok': False, 'reason': 'checkpoint_fork', 'records': records}
+        seen.add(sequence)
+        for field in ('checkpoint_hash', 'prev_checkpoint_hash', 'weights_sha256'):
+            value = item.get(field)
+            if not isinstance(value, str) or len(value) != 64:
+                return {'ok': False, 'reason': 'checkpoint_history', 'records': []}
+        records.append(item)
+    if not records:
+        return {'ok': False, 'reason': 'checkpoint_history', 'records': []}
+    return {'ok': True, 'reason': None, 'records': records}
+
+
+def _append_history(context: TrustContext, *, sequence: int, checkpoint_hash: str,
+                    prev_checkpoint_hash: str, weights_sha256: str, decision_status: str) -> None:
+    path = _history_path(context)
+    previous = GENESIS_PREV
+    if path.is_file() and path.stat().st_size:
+        parsed = _parse_history_file(path)
+        if not parsed['ok']:
+            raise ConfirmationError(parsed['reason'], 'refusing to extend a broken checkpoint history')
+        if any(record['sequence'] == sequence for record in parsed['records']):
+            raise ConfirmationError('checkpoint_fork', 'this sequence is already in the checkpoint history')
+        previous = parsed['records'][-1]['record_hash']
+    record = {
+        'checkpoint_hash': checkpoint_hash,
+        'decision_status': decision_status,
+        'prev_checkpoint_hash': prev_checkpoint_hash,
+        'prev_hash': previous,
+        'sequence': sequence,
+        'weights_sha256': weights_sha256,
+    }
+    record['record_hash'] = _record_hash(record)
+    _append_line(path, record)
+
+
+def _event_bodies(records) -> list:
+    bodies = []
+    for record in records:
+        body = record.get('body') if isinstance(record.get('body'), dict) else {}
+        if body.get('status') != 'checkpoint':
+            continue
+        sequence = body.get('sequence')
+        if not isinstance(sequence, int) or isinstance(sequence, bool):
+            continue
+        bodies.append(body)
+    return bodies
+
+
+def _event_block(records, checkpoint: dict) -> str | None:
+    """A later or duplicated signature in the audit chain blocks the file."""
+    seen = set()
+    for body in _event_bodies(records):
+        sequence = body['sequence']
+        if sequence in seen:
+            return 'checkpoint_fork'
+        seen.add(sequence)
+        if sequence > checkpoint['sequence']:
+            return 'activation_replay'
+    return None
+
+
+def _history_reason(context: TrustContext, checkpoint: dict) -> str | None:
+    parsed = _parse_history_file(_history_path(context))
+    if not parsed['ok']:
+        return parsed['reason']
+    last = parsed['records'][-1]
+    if (last['checkpoint_hash'] != checkpoint['hash']
+            or last['sequence'] != checkpoint['sequence']
+            or last['weights_sha256'] != checkpoint['weights_sha256']
+            or last['prev_checkpoint_hash'] != checkpoint['prev_checkpoint_hash']):
+        return 'checkpoint_rollback'
+    return None
+
+
+def _signed_proposal_digest_ok(records, checkpoint: dict) -> bool:
+    length = checkpoint['stores']['audit']['length']
+    proposals = []
+    for record in records[:length]:
+        body = record.get('body') if isinstance(record.get('body'), dict) else {}
+        if body.get('status') == 'awaiting_owner_activation':
+            proposals.append(body)
+    if not proposals:
+        return False
+    return proposals[-1].get('weight_digest') == checkpoint['weights_sha256']
+
+
 def inspect_ledger(context: TrustContext | None = None, label_names=('volume', 'timer', 'flashlight')) -> LedgerView:
     """Read the anchor. Does not create or modify a file."""
     context = context or default_trust()
@@ -471,6 +612,15 @@ def inspect_ledger(context: TrustContext | None = None, label_names=('volume', '
             index = _label_index(verdict['label'], label_names)
             if index is not None:
                 confirmed.append((verdict['phrase'], index))
+    block = _event_block(parsed['audit'], checkpoint)
+    if block:
+        return LedgerView(True, False, False, block, [], [], {})
+    history = _history_reason(context, checkpoint)
+    if history:
+        return LedgerView(True, False, False, history, [], [], {})
+    if (checkpoint['decision_status'] == 'activation'
+            and not _signed_proposal_digest_ok(parsed['audit'], checkpoint)):
+        return LedgerView(True, False, False, 'activation_mismatch', [], [], {})
     return LedgerView(True, True, ahead, None, presented, confirmed, used_ids)
 
 
@@ -607,7 +757,8 @@ def _append_store(context: TrustContext, store: str, chain_id: str, kind: str, b
 
 
 def append_decision(context: TrustContext, *, status: str, rows: list, approvals: list,
-                    reasons: list, quarantine_reasons: list, caller_provenance) -> None:
+                    reasons: list, quarantine_reasons: list, caller_provenance,
+                    weight_digest: str | None = None, gate: dict | None = None) -> None:
     """Append-only. Confirmed rows are written only when ``status`` is accepted.
 
     Refuses to touch a chain whose checkpoint no longer matches, and refuses
@@ -630,13 +781,16 @@ def append_decision(context: TrustContext, *, status: str, rows: list, approvals
             'label_index': int(label),
             'phrase': str(phrase),
         })
+    metrics = dict(gate or {})
     _append_store(context, 'audit', chain_id, 'audit', {
         'caller_rows': named_rows,
         'checkpoint_hash': checkpoint['hash'],
         'checkpoint_sequence': checkpoint['sequence'],
+        'gate': metrics,
         'quarantine_reasons': list(quarantine_reasons),
         'reasons': list(reasons),
         'status': status,
+        'weight_digest': weight_digest,
     })
     payload_rows = []
     for phrase, label in rows:
@@ -644,7 +798,9 @@ def append_decision(context: TrustContext, *, status: str, rows: list, approvals
     if status in ('accepted', 'awaiting_owner_activation'):
         _append_store(context, 'confirmed', chain_id, 'confirmed', {
             'approvals': list(approvals),
+            'gate': metrics,
             'rows': payload_rows,
+            'weight_digest': weight_digest,
         })
     elif status == 'quarantine':
         _append_store(context, 'quarantine', chain_id, 'quarantine', {
@@ -832,14 +988,27 @@ def advance_checkpoint(context: TrustContext, private_seed: bytes, *,
         raise ConfirmationError(view.reason or 'ledger_integrity', 'refusing to sign a broken anchor')
     if not view.ahead:
         raise ConfirmationError('checkpoint_current', 'there is no uncommitted decision to sign')
+    proposal_digest = None
     if decision_status == 'activation':
-        _proposal_tail(context, checkpoint)
-        if (not isinstance(weights_sha256, str) or len(weights_sha256) != 64
+        body = _proposal_tail(context, checkpoint)
+        proposal_digest = body.get('weight_digest')
+        if (not isinstance(proposal_digest, str) or proposal_digest != weights_sha256
+                or not isinstance(weights_sha256, str) or len(weights_sha256) != 64
                 or weights_sha256 == EMPTY_HASH):
-            raise ConfirmationError('activation_refused', 'activation requires the new weight SHA-256')
+            raise ConfirmationError(
+                'activation_refused',
+                'activation requires the proposal weight_digest, not another candidate')
         bound_hash = weights_sha256
     else:
         bound_hash = checkpoint['weights_sha256']
+    _append_store(context, 'audit', checkpoint['chain_id'], 'checkpoint', {
+        'decision_status': decision_status,
+        'prev_checkpoint_hash': checkpoint['hash'],
+        'proposal_weight_digest': proposal_digest,
+        'sequence': checkpoint['sequence'] + 1,
+        'status': 'checkpoint',
+        'weights_sha256': bound_hash,
+    })
     stores = {}
     for store in STORES:
         chain = _parse_chain(_store_path(context, store), checkpoint['chain_id'], store)
@@ -867,6 +1036,14 @@ def advance_checkpoint(context: TrustContext, private_seed: bytes, *,
     target = wi.prepare_output_path(context.checkpoint_path)
     wi.atomic_write_text(target, json.dumps(document, ensure_ascii=False, indent=2) + '\n')
     _write_binding(context, bytes(private_seed), document, key)
+    _append_history(
+        context,
+        sequence=unsigned['sequence'],
+        checkpoint_hash=checkpoint_digest(document),
+        prev_checkpoint_hash=unsigned['prev_checkpoint_hash'],
+        weights_sha256=bound_hash,
+        decision_status=decision_status,
+    )
     return {
         'sandbox_accepted': decision_status == 'activation',
         'accepted': False,
@@ -1009,4 +1186,12 @@ def create_test_trust(directory: Path, dataset_version: str = DATASET_VERSION) -
     checkpoint_path.write_text(json.dumps(document, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     key_info = load_public_key(context)
     _write_binding(context, seed, document, key_info)
+    _append_history(
+        context,
+        sequence=0,
+        checkpoint_hash=checkpoint_digest(document),
+        prev_checkpoint_hash=EMPTY_HASH,
+        weights_sha256=EMPTY_HASH,
+        decision_status='genesis',
+    )
     return TestOwner(context, seed)

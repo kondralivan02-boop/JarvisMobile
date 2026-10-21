@@ -54,6 +54,41 @@ def _read_seed(path: Path) -> bytes:
     return seed
 
 
+def _floor_path(seed_path: Path) -> Path:
+    resolved = _require_outside_repo(seed_path, 'the private key file')
+    return resolved.parent / 'owner_signed_sequence.json'
+
+
+def assert_owner_sequence(seed_path: Path, sequence: int) -> None:
+    """Refuse sequence <= the last one this key already signed.
+
+    The record sits beside the private key, outside the repository. It is the
+    owner's local note, not an external anchor. Deleting it removes the note.
+    """
+    path = _floor_path(seed_path)
+    if not path.is_file():
+        return
+    try:
+        data = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise SystemExit(f'локальная запись sequence не читается: {exc}') from exc
+    last = data.get('last_sequence')
+    if isinstance(last, int) and not isinstance(last, bool) and sequence <= last:
+        raise SystemExit(
+            f'отказ: sequence {sequence} не больше уже подписанной {last}. '
+            'Локальная запись владельца не даёт подписать этот откат.')
+
+
+def record_owner_sequence(seed_path: Path, sequence: int, checkpoint_hash: str) -> None:
+    path = _floor_path(seed_path)
+    path.write_text(json.dumps({
+        'last_sequence': sequence,
+        'last_checkpoint_hash': checkpoint_hash,
+        'note': 'Local owner floor beside the private key. Not an external anchor. Not in the repository.',
+    }, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    os.chmod(path, 0o600)
+
+
 def _print_signed(title: str, payload: dict) -> None:
     canonical = confirm.canonical_json_bytes(payload).decode('utf-8')
     print(title)
@@ -118,6 +153,7 @@ def _trust_from_dir(directory: Path) -> confirm.TrustContext:
 
 
 def command_sign_genesis(args: argparse.Namespace) -> int:
+    assert_owner_sequence(Path(args.seed), 0)
     seed = _read_seed(args.seed)
     directory = _require_outside_repo(args.out, 'the genesis directory')
     if directory.exists() and any(directory.iterdir()):
@@ -166,6 +202,15 @@ def command_sign_genesis(args: argparse.Namespace) -> int:
         json.dumps(document, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     key = confirm.load_public_key(context)
     confirm._write_binding(context, seed, document, key)
+    confirm._append_history(
+        context,
+        sequence=0,
+        checkpoint_hash=confirm.checkpoint_digest(document),
+        prev_checkpoint_hash=confirm.EMPTY_HASH,
+        weights_sha256=confirm.EMPTY_HASH,
+        decision_status='genesis',
+    )
+    record_owner_sequence(Path(args.seed), 0, confirm.checkpoint_digest(document))
     print(f'Рабочая копия генезиса (не каталог пакета): {directory}')
     return 0
 
@@ -181,9 +226,15 @@ def command_sign_activation(args: argparse.Namespace) -> int:
         raise SystemExit('нет неподписанного предложения для активации')
     body = confirm._proposal_tail(context, checkpoint)
     _print_signed('Последнее решение шлюза (фразы и метки берёт владелец из журнала):', body)
+    print(f'weight_digest предложения: {body.get("weight_digest")}')
+    print('Метрики гейта (до подписи):')
+    print(json.dumps(body.get('gate') or {}, ensure_ascii=False, sort_keys=True))
     print(f'Текущая sequence: {checkpoint["sequence"]}')
     print(f'Хэш текущей точки: {checkpoint["hash"]}')
     print(f'SHA-256 весов, которые будут привязаны: {args.weights_sha256}')
+    if args.weights_sha256 != body.get('weight_digest'):
+        raise SystemExit('хэш активации не совпадает с weight_digest предложения')
+    assert_owner_sequence(Path(args.seed), checkpoint['sequence'] + 1)
     grant = confirm.advance_checkpoint(
         context, seed, weights_sha256=args.weights_sha256,
         decision_status='activation', allow_owner_key=True)
@@ -193,6 +244,7 @@ def command_sign_activation(args: argparse.Namespace) -> int:
         f'checkpoint={grant["checkpoint_hash"]}'
     )
     print('Файлы лежат в рабочей копии. В trusted/ их переносит только владелец.')
+    record_owner_sequence(Path(args.seed), grant['sequence'], grant['checkpoint_hash'])
     return 0
 
 
@@ -204,9 +256,11 @@ def command_sign_audit(args: argparse.Namespace) -> int:
         raise SystemExit(f'контрольная точка не проверяется: {checkpoint["reason"]}')
     print(f'Якорь журнала без смены весов. sequence сейчас {checkpoint["sequence"]}.')
     print(f'Хэш весов остаётся {checkpoint["weights_sha256"]}.')
+    assert_owner_sequence(Path(args.seed), checkpoint['sequence'] + 1)
     grant = confirm.advance_checkpoint(
         context, seed, weights_sha256=None, decision_status='audit', allow_owner_key=True)
     print(f'Подписан якорь sequence={grant["sequence"]} checkpoint={grant["checkpoint_hash"]}')
+    record_owner_sequence(Path(args.seed), grant['sequence'], grant['checkpoint_hash'])
     return 0
 
 

@@ -603,6 +603,15 @@ def evaluate_update(W_before, b_before, W_after, b_after, *, update, trusted,
             reasons=reasons,
             quarantine_reasons=quarantine_reasons,
             caller_provenance=state['tags'],
+            weight_digest=weights_digest(W_after, b_after),
+            gate={
+                'new_after': new_after,
+                'new_before': new_before,
+                'new_n': len(val_new),
+                'old_after': old_after,
+                'old_before': old_before,
+                'old_n': len(val_old),
+            },
         )
     return decision
 

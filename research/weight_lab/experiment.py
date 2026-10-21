@@ -59,8 +59,18 @@ def main(output_dir=None):
     wi.atomic_savez(path, W=W, b=b, vocabulary=np.array(VOCAB), labels=np.array(LABELS))
     reloaded = np.load(path, allow_pickle=False)
     assert score(reloaded['W'], reloaded['b'], TEST) == final
+    try:
+        binding = wi.enforce_loaded_weights(
+            reloaded['W'], reloaded['b'],
+            target=path, checkpoint_dir=directory / 'verified_checkpoint')
+    except wi.WeightsIntegrityError as exc:
+        print(json.dumps({
+            'status': 'REJECT', 'reason': exc.reason, 'authorized': False,
+        }, ensure_ascii=False))
+        raise SystemExit(1)
     result = {'seed': SEED, 'training_examples': len(TRAIN), 'held_out_examples': len(TEST),
               'correct_before': initial, 'correct_after': final, 'weights_saved': str(path),
+              'weight_binding': binding['status'],
               'android_test': 'NOT_RUN', 'jarvis_integration': False}
     print(json.dumps(result, ensure_ascii=False, indent=2))
 

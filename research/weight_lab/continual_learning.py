@@ -86,6 +86,13 @@ def main(candidate_out=None):
     trusted = list(OLD_TRAIN) + list(CRITICAL_PROBES)
     active_w = np.array(W1, copy=True)
     active_b = np.array(b1, copy=True)
+    try:
+        wi.enforce_loaded_weights(active_w, active_b)
+    except wi.WeightsIntegrityError as exc:
+        print(json.dumps({
+            'status': 'REJECT', 'reason': exc.reason, 'rolled_back': False,
+        }, ensure_ascii=False))
+        raise SystemExit(1)
 
     def fit_copy(weights, bias):
         return train(weights, bias, OLD_TRAIN + NEW_TRAIN, 90, SEED + 1)

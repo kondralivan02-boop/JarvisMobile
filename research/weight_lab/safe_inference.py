@@ -15,7 +15,7 @@ ROOT = Path(__file__).parent
 DEFAULT_WEIGHTS = ROOT / 'continual_weights.npz'
 DEFAULT_MANIFEST = ROOT / 'trusted' / 'manifest.json'
 
-def classify(text, weights_path=None, manifest_path=None):
+def classify(text, weights_path=None, manifest_path=None, verified_checkpoint_dir=None):
     if weights_path is None:
         weights_path = DEFAULT_WEIGHTS
     if manifest_path is None:
@@ -23,9 +23,16 @@ def classify(text, weights_path=None, manifest_path=None):
     loaded = wi.inspect_weights(
         weights_path, manifest_path,
         expected_vocabulary=m.VOCAB, expected_labels=m.LABELS,
-        expected_shape=((len(m.VOCAB), len(m.LABELS)), (len(m.LABELS),)))
+        expected_shape=((len(m.VOCAB), len(m.LABELS)), (len(m.LABELS),)),
+        rollback_checkpoint_dir=verified_checkpoint_dir,
+        rollback_target=weights_path)
     if not loaded['ok']:
-        return {'status': 'REJECT', 'reason': loaded['reason'], 'authorized': False}
+        return {
+            'status': 'REJECT',
+            'reason': loaded['reason'],
+            'authorized': False,
+            'rolled_back': bool(loaded.get('rolled_back')),
+        }
     W, b = loaded['W'], loaded['b']
     tokens = re.findall(r'[^\W_]+', text.lower(), flags=re.UNICODE)
     if not tokens:

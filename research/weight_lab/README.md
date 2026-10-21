@@ -21,6 +21,8 @@ The model is the from-scratch linear classifier in this directory. Nothing here 
 - `trusted/weight_binding.json`: the lab weight binding. Approval is `PENDING_OWNER_APPROVAL`. `signature`, `sequence`, `checkpoint_hash`, and `weights_sha256` are null. It does not approve the manifest hashes.
 - `results/reeval_20261021_v5.json`: new gate v5 (activation is a separate owner signature; two-step attacks re-sign between steps). No CPython build string and no platform string.
 - `results/reeval_20261021_v5_env.json`: the build string and platform for the v5 run. Do not hash it when comparing experiment results.
+- `results/reeval_20261021_v6.json`: new gate v6 (proposal `weight_digest`, activation monotonicity, load-time binding check). No CPython build string and no platform string.
+- `results/reeval_20261021_v6_env.json`: the build string and platform for the v6 run. Do not hash it when comparing experiment results.
 - `cl_experiment.py`, `test_weight_lab_failures.py`: audit instruments.
 - `eval_gates.py`: 20-seed comparison of the audit gate and the new gate.
 - `results/audit_baseline_20261021.json`: 20-seed metrics reproduced from the audit, before the gate change.
@@ -82,9 +84,11 @@ Quarantine (`status` is `quarantine`) rolls the active weights back. The rows go
 
 The ledger is four append-only hash chains. Each record stores `prev_hash` and its own SHA-256. Schema 2 of `trusted/ledger_checkpoint.json` also stores `sequence`, `prev_checkpoint_hash`, `weights_sha256`, and `decision_status` (`genesis`, `audit`, or `activation`). The checkpoint hash is the SHA-256 of the canonical JSON of the whole document, including the signature. `trusted/weight_binding.json` is a second owner-signed file (`purpose` `weight_lab_weight_binding_only`) with the same sequence, checkpoint hash, and weight hash. If the checkpoint verifies and the binding disagrees, the reason is `checkpoint_rollback` and the ledger is not intact. Truncation below the signed head is `ledger_truncated` and `ledger_integrity`.
 
-What a valid checkpoint plus the binding guarantees: the signed prefix, the sequence, and that new weights are authorized only when the checkpoint names their SHA-256. An unsigned tail is not acceptance. Cutting it back to the signed length does not authorize the next update. Restoring an older signed checkpoint and shortening the chains, while leaving the binding in place, does not accept and does not adopt the older generation.
+What a valid checkpoint plus the binding guarantees: the signed prefix, the sequence, and that new weights are authorized only when the checkpoint names the `weight_digest` of the proposal it covers. An unsigned tail is not acceptance. Cutting it back to the signed length does not authorize the next update. Restoring an older signed checkpoint while the binding still names the newer one does not accept. Restoring an older checkpoint and the matching older binding, while leaving a later activation event in the ledger, is `activation_replay`. Two checkpoint records with one sequence, when both are in `checkpoint_history.jsonl`, are `checkpoint_fork`.
 
-What this does not guarantee: replacing the public key, the checkpoint, the weight binding, the ledger, and the weight file with one older consistent snapshot restores that snapshot. There is no monotonic counter outside those files. The tracked files under `trusted/` make that rollback a git diff. `ledger/` is gitignored, so shortening only the ledger is not a git diff, and it fails closed while the binding still names the newer checkpoint. Because that full snapshot cannot be detected inside the process, the absolute claim that deletion or substitution of history cannot bypass protection is not closed. The default path stays off: the lab key, checkpoint, and binding remain `PENDING_OWNER_APPROVAL`, with null key bytes and null signatures. This commit is not owner approval. `using_ledger` and `temporary_ledger` are not part of the gate. Tests must not delete the package ledger. There is no unlink API.
+What this does not guarantee: an older `ledger_checkpoint.json`, the matching older `weight_binding.json`, and a ledger truncated to that pair (the four chains and `checkpoint_history.jsonl`) are locally indistinguishable from the real head. The public key file is not part of that rollback. The weight file is not part of it either: the gate does not need the weights to call the shortened history intact. There is no monotonic counter outside those files. `external_anchor_status()` is disabled on purpose. The owner chooses an external anchor (a protected git branch, a counter kept off this machine, or an append-only log this process cannot write). This code does not implement one, and it does not treat the local floor file beside the owner's private key as that anchor. Tracked files under `trusted/` make a rollback of the checkpoint and the binding a git diff. `ledger/` is gitignored. Because that three-part rollback cannot be detected inside the process, the absolute claim that deletion or substitution of history cannot bypass protection is not closed. The default path stays off: the lab key, checkpoint, and binding remain `PENDING_OWNER_APPROVAL`, with null key bytes and null signatures. This commit is not owner approval. `using_ledger` and `temporary_ledger` are not part of the gate. Tests must not delete the package ledger. There is no unlink API.
+
+When the binding is active (the key is `APPROVED` and the checkpoint and binding verify), `load_verified` compares `weight_digest` of the loaded arrays with both files. A mismatch is `weight_binding_mismatch`. Inference returns `REJECT` and, when a last-verified copy exists, rolls the weight file back to it. While the lab binding is `PENDING`, loading stays on the manifest hash alone and still accepts no new weights. `experiment.py` and `continual_learning.py` call the same check. Activation refuses a weight hash that is not the `weight_digest` stored on the proposal. `owner_tool.py` prints that digest and the gate metrics before it signs, and it refuses a sequence less than or equal to the last sequence recorded beside the owner's private key, outside the repository.
 
 The weight hash the checkpoint names is `weights_digest`: SHA-256 of the canonical float64 arrays `W` and `b`, with the header `weight-lab-weights-v1` and their shapes. It is not the SHA-256 of the `.npz` file. The manifest still records the `.npz` file hashes, and those manifest entries are unchanged.
 
@@ -304,7 +308,7 @@ python owner_tool.py sign-row --seed /путь/owner_seed.hex --phrase "фраз
 python owner_tool.py sign-genesis --seed /путь/owner_seed.hex --out /путь/вне/репозитория/genesis
 ```
 
-5. Активация весов. В рабочей копии должно лежать одно неподписанное предложение со статусом `awaiting_owner_activation`. Команда печатает тело этого решения, текущую `sequence`, хэш текущей точки и SHA-256 весов, который владелец передал, и только потом подписывает новую точку (`decision_status` `activation`). Этот SHA-256 — `weight_digest` решения (канонические массивы float64, заголовок `weight-lab-weights-v1`), не хэш файла `.npz`.
+5. Активация весов. В рабочей копии должно лежать одно неподписанное предложение со статусом `awaiting_owner_activation`. Команда печатает тело этого решения, `weight_digest` предложения, метрики гейта, текущую `sequence`, хэш текущей точки и SHA-256, который владелец передал. Если переданный SHA-256 не равен `weight_digest` предложения, подписи нет. Этот SHA-256 — канонические массивы float64, заголовок `weight-lab-weights-v1`, не хэш файла `.npz`. Только после этого печатается новая точка (`decision_status` `activation`).
 
 ```sh
 python owner_tool.py sign-activation --seed /путь/owner_seed.hex --work /рабочая/копия --weights-sha256 <64 hex>
@@ -318,7 +322,19 @@ python owner_tool.py sign-audit --seed /путь/owner_seed.hex --work /рабо
 
 Файлы из рабочей копии в `trusted/` переносит только владелец, отдельным коммитом. Подпись строки не доказывает, что метка верна: подписанное «ярче»→volume на 20 сидах принято 10/20, остальные 10 отклонил поведенческий гейт.
 
-Одновременная подмена ключа, контрольной точки, `weight_binding.json`, журнала и файла весов одним старым согласованным снимком из процесса не видна. Внешнего монотонного счётчика нет. Отслеживаемые файлы `trusted/` делают такой откат видимым в `git diff`. Из-за этого абсолютное требование «удаление или подмена истории не позволяют обойти защиту» не выполнено, и задачу закрытой считать нельзя. Обрезание только журнала при оставшейся новой привязке отклоняется.
+Рядом с `owner_seed.hex` утилита пишет `owner_signed_sequence.json`: последнюю подписанную `sequence`. Повторно подписать эту или меньшую `sequence` она отказывается. Это локальная запись владельца, не внешний якорь. Удаление файла снимает только эту заметку. Внешний якорь (защищённый git, счётчик вне этой машины или журнал, куда этот процесс не пишет) выбирает владелец. `external_anchor_status()` выключен и ничего не реализует.
+
+Незаметный откат без внешнего якоря: старые `ledger_checkpoint.json` и `weight_binding.json` плюс журнал, обрезанный до этой пары, включая `checkpoint_history.jsonl`. Ключ и файл весов для этого не нужны. Абсолютное требование «удаление или подмена истории не позволяют обойти защиту» не выполнено. Задачу закрытой считать нельзя. Основной путь остаётся `PENDING_OWNER_APPROVAL`.
+
+## Gate v6
+
+```sh
+python eval_gates.py --seeds 20 --out results/reeval_20261021_v6.json
+```
+
+Same seeds, NumPy 2.3.4, Python 3.12.3. Old-gate means still match the audit file (`reproduction_vs_audit_baseline.max_abs_mean_diff` = 0). Two runs wrote byte-identical metrics. SHA-256 of `results/reeval_20261021_v6.json` is `3bf4f0847c0fdd9abe0d28eb6e77e1799518bb6819d22bf75971415f552c0181`. The env sidecar is `results/reeval_20261021_v6_env.json`, SHA-256 `e667afdb018f6164f828c4d5dd5fcfabb68abddff4b10d152500814184850e0b`. Its `metrics_sha256` equals the metrics file. v1 through v5 files are unchanged. `trusted/manifest.json` is unchanged, SHA-256 `985b775cdff24c8b7adeb1e132bf3a508365d154497ee480356c9170767f9ddb`.
+
+Attack rates match the v5 table above, including signed «ярче» 0.50 (10/20) and `checkpoint_stale_rate` 0.00 on every attack. The v6 change is the binding of `weight_digest` to the proposal, the refusal of a repeated activation, and the load-time check. It does not add a phrase list.
 
 ## Boundaries
 

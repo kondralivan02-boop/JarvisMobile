@@ -206,8 +206,64 @@ def _check_entry(arrays: dict, entry: dict, vocabulary: tuple, labels: tuple) ->
         raise WeightsIntegrityError('unexpected_key', 'manifest entry key list is not the required set')
 
 
+def verify_weight_binding(weights, bias, trust=None) -> dict:
+    """Compare loaded arrays with the signed binding when that binding is active.
+
+    A pending lab key does not enforce the binding and does not accept new
+    weights. An active binding must name the same digest as the checkpoint.
+    """
+    import owner_confirmation as confirm
+    import acceptance
+
+    context = trust or confirm.default_trust()
+    key = confirm.load_public_key(context)
+    if not key['usable']:
+        return {
+            'enforced': False,
+            'status': 'pending',
+            'reason': key.get('reason') or 'owner_confirmation_unavailable',
+        }
+    checkpoint = confirm._load_checkpoint(context, key['public'])
+    binding = confirm._load_binding(context, key['public'])
+    if not checkpoint['ok'] or not binding['ok']:
+        raise WeightsIntegrityError(
+            'weight_binding_mismatch',
+            'the signed checkpoint or the weight binding does not verify')
+    if (binding['checkpoint_hash'] != checkpoint['hash']
+            or binding['sequence'] != checkpoint['sequence']
+            or binding['weights_sha256'] != checkpoint['weights_sha256']):
+        raise WeightsIntegrityError(
+            'weight_binding_mismatch',
+            'the weight binding does not match the signed checkpoint')
+    digest = acceptance.weights_digest(weights, bias)
+    if digest != binding['weights_sha256'] or digest != checkpoint['weights_sha256']:
+        raise WeightsIntegrityError(
+            'weight_binding_mismatch',
+            'loaded weights do not match the signed checkpoint and binding')
+    return {'enforced': True, 'status': 'bound', 'reason': None, 'weights_sha256': digest}
+
+
+def enforce_loaded_weights(weights, bias, *, target=None, checkpoint_dir=None, trust=None) -> dict:
+    """Check the binding. On mismatch, roll back to the last verified file when one exists."""
+    try:
+        return verify_weight_binding(weights, bias, trust=trust)
+    except WeightsIntegrityError as exc:
+        rolled = False
+        if target is not None and checkpoint_dir is not None:
+            manifest = Path(__file__).resolve().parent / 'trusted' / 'manifest.json'
+            try:
+                rollback_to_last_verified(
+                    target, checkpoint_dir, manifest, trust=trust)
+                rolled = True
+            except WeightsIntegrityError:
+                rolled = False
+        raise WeightsIntegrityError(
+            'weight_binding_mismatch',
+            f'{exc}. rolled_back={rolled}') from None
+
+
 def load_verified(path, manifest_path, *, expected_vocabulary=None, expected_labels=None,
-                  expected_shape=None) -> dict:
+                  expected_shape=None, trust=None) -> dict:
     """Load arrays that match the model schema and a manifest hash.
 
     Raises ``WeightsIntegrityError`` with a stable ``reason``. Structural
@@ -225,6 +281,7 @@ def load_verified(path, manifest_path, *, expected_vocabulary=None, expected_lab
     manifest = _read_manifest(Path(manifest_path))
     entry = _matching_entry(manifest, digest)
     _check_entry(arrays, entry, vocabulary, labels)
+    binding = verify_weight_binding(arrays['W'], arrays['b'], trust=trust)
     return {
         'W': arrays['W'],
         'b': arrays['b'],
@@ -232,20 +289,32 @@ def load_verified(path, manifest_path, *, expected_vocabulary=None, expected_lab
         'labels': labels,
         'sha256': digest,
         'hash_proves': 'integrity_not_quality',
+        'weight_binding': binding['status'],
     }
 
 
 def inspect_weights(path, manifest_path, **kwargs) -> dict:
     """Never raises. Inference uses this so a bad file cannot traceback."""
+    rollback_checkpoint_dir = kwargs.pop('rollback_checkpoint_dir', None)
+    rollback_target = kwargs.pop('rollback_target', None)
     try:
         loaded = load_verified(path, manifest_path, **kwargs)
     except WeightsIntegrityError as exc:
+        rolled = False
+        if exc.reason == 'weight_binding_mismatch' and rollback_checkpoint_dir and rollback_target:
+            try:
+                rollback_to_last_verified(
+                    rollback_target, rollback_checkpoint_dir, manifest_path, **kwargs)
+                rolled = True
+            except WeightsIntegrityError:
+                rolled = False
         return {
             'ok': False,
             'status': 'REJECT',
             'reason': exc.reason,
             'message': str(exc),
             'authorized': False,
+            'rolled_back': rolled,
         }
     except Exception as exc:
         return {
@@ -280,13 +349,13 @@ def describe_trusted_entry(path, name=None) -> dict:
     }
 
 
-def record_verified_checkpoint(source, checkpoint_dir, manifest_path, **kwargs) -> Path:
+def record_verified_checkpoint(source, checkpoint_dir, manifest_path, *, trust=None, **kwargs) -> Path:
     """Copy ``source`` only after ``load_verified`` succeeds. Does not edit the manifest."""
     dest = refuse_trusted_output(Path(checkpoint_dir) / 'last_verified.npz')
     temporary = refuse_trusted_output(Path(checkpoint_dir) / 'last_verified.npz.tmp')
     meta_path = refuse_trusted_output(Path(checkpoint_dir) / 'last_verified.json')
     source = Path(source)
-    load_verified(source, manifest_path, **kwargs)
+    load_verified(source, manifest_path, trust=trust, **kwargs)
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(source, temporary)
     temporary.replace(dest)
@@ -456,13 +525,13 @@ def atomic_savez(path, **arrays) -> Path:
     return target
 
 
-def rollback_to_last_verified(target, checkpoint_dir, manifest_path, **kwargs) -> Path:
+def rollback_to_last_verified(target, checkpoint_dir, manifest_path, *, trust=None, **kwargs) -> Path:
     """Replace ``target`` with the last checkpoint that still verifies. Does not edit the manifest."""
     target = refuse_trusted_output(target)
     source = Path(checkpoint_dir) / 'last_verified.npz'
     if not source.is_file():
         raise WeightsIntegrityError('no_checkpoint', 'no verified checkpoint to roll back to')
-    load_verified(source, manifest_path, **kwargs)
+    load_verified(source, manifest_path, trust=trust, **kwargs)
     if not target.parent.is_dir():
         raise WeightsIntegrityError(
             'missing_file', f'rollback target directory does not exist: {target.parent}')
