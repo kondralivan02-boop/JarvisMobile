@@ -67,6 +67,11 @@ fun main() {
     BuildConfig.APPLICATION_ID = "io.jarvis.mobile.diagnostics.lab"
     verify(inspect().isFailure, "Diagnostics Lab must not inherit main Lab observation authority")
     BuildConfig.APPLICATION_ID = savedAppId
+    context.packageName = "io.jarvis.mobile.diagnostics.lab"
+    verify(inspect().isFailure, "Foreign-package Context must not supply native device observations")
+    verify(CognitiveAndroidVolumeObservation.readback(context, preview).isFailure,
+        "Foreign-package Context must not satisfy native readback")
+    context.packageName = savedAppId
 
     AndroidOperationAuthority.authorized = false
     verify(inspect().isFailure, "Owner denial must block native observation")
