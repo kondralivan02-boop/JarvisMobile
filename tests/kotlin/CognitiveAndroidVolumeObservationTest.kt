@@ -64,6 +64,8 @@ fun main() {
     val savedAppId = BuildConfig.APPLICATION_ID
     BuildConfig.APPLICATION_ID = "io.jarvis.mobile"
     verify(inspect().isFailure, "Native observer cannot run outside Lab")
+    BuildConfig.APPLICATION_ID = "io.jarvis.mobile.diagnostics.lab"
+    verify(inspect().isFailure, "Diagnostics Lab must not inherit main Lab observation authority")
     BuildConfig.APPLICATION_ID = savedAppId
 
     AndroidOperationAuthority.authorized = false
