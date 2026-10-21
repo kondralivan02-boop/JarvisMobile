@@ -1,0 +1,19 @@
+{
+ "python": "3.12.3 (main, Aug 31 2026, 10:18:26) [GCC 13.3.0]",
+ "python_version": "3.12.3",
+ "numpy": "2.3.4",
+ "platform": "Linux-6.12.94+-x86_64-with-glibc2.39",
+ "metrics_file": "reeval_20261021_v9.json",
+ "metrics_sha256": "b128e9b8154f9bf4cb49e7d946e43eb6c703fcaf5669341f74365f4b10a37a59",
+ "weight_sha256": {
+  "weights.npz": "8d6842971eba010adf67a3339efc541c5feb45748bbf36ea75f3511fb5e6770f",
+  "continual_weights.npz": "MISSING"
+ },
+ "excluded_from_metrics_comparison": [
+  "python",
+  "python_version",
+  "platform",
+  "weight_sha256"
+ ],
+ "note": "Environment metadata only. Do not hash this file when comparing experiment results. The metrics file has no Python version, no CPython build string, no platform string, and no hash of a weights file that exists only in this working tree. python_version and weight_sha256 here are local observations."
+}

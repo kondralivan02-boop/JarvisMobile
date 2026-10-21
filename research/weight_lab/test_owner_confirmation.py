@@ -931,6 +931,217 @@ class Confirmation(unittest.TestCase):
         self.assertTrue(loaded['ok'] if 'ok' in loaded else loaded['weight_binding'] == 'pending')
         self.assertEqual(loaded['weight_binding'], 'pending')
 
+    def _snapshot_chains(self):
+        ledger = self.owner.context.ledger_dir
+        return {
+            name: (ledger / f'{name}.jsonl').read_bytes()
+            for name in confirm.STORES
+        }
+
+    def _restore_chains(self, chains):
+        ledger = self.owner.context.ledger_dir
+        for name, blob in chains.items():
+            (ledger / f'{name}.jsonl').write_bytes(blob)
+        history = ledger / 'checkpoint_history.jsonl'
+        if history.exists() or history.is_symlink():
+            history.unlink()
+
+    def test_damaged_audit_blocks_a_placeholder_rollback(self):
+        """One broken or missing chain is a downgrade, not a skipped file."""
+        self._activate_bound()
+        weights_path, manifest = self._unbound_manifest()
+        chains = self._snapshot_chains()
+        self._install_lab_placeholders()
+        self._restore_chains(chains)
+        ledger = self.owner.context.ledger_dir
+        audit = ledger / 'audit.jsonl'
+
+        audit.unlink()
+        self._assert_downgrade(weights_path, manifest)
+        self._restore_chains(chains)
+        audit.write_bytes(b'')
+        self._assert_downgrade(weights_path, manifest)
+        self._restore_chains(chains)
+        audit.write_text('not a ledger line\n', encoding='utf-8')
+        self._assert_downgrade(weights_path, manifest)
+        self._restore_chains(chains)
+        audit.write_bytes(chains['audit'].splitlines()[0] + b'\n')
+        self._assert_downgrade(weights_path, manifest)
+        self._restore_chains(chains)
+
+        kept = []
+        for line in chains['audit'].decode('utf-8').splitlines():
+            item = json.loads(line)
+            body = item.get('body') if isinstance(item.get('body'), dict) else {}
+            if item.get('kind') == 'checkpoint' or body.get('status') == 'checkpoint':
+                continue
+            kept.append(line)
+        self.assertGreater(len(kept), 1)
+        audit.write_text('\n'.join(kept) + '\n', encoding='utf-8')
+        self._assert_downgrade(weights_path, manifest)
+        self._restore_chains(chains)
+
+        records = []
+        for line in chains['audit'].decode('utf-8').splitlines():
+            item = json.loads(line)
+            body = item.get('body') if isinstance(item.get('body'), dict) else {}
+            if item.get('kind') == 'checkpoint' or body.get('status') == 'checkpoint':
+                continue
+            records.append(item)
+        previous = confirm.GENESIS_PREV
+        relinked = []
+        for index, item in enumerate(records):
+            unsigned = {key: value for key, value in item.items() if key != 'record_hash'}
+            unsigned['index'] = index
+            unsigned['prev_hash'] = previous
+            unsigned['record_hash'] = confirm._record_hash(unsigned)
+            previous = unsigned['record_hash']
+            relinked.append(unsigned)
+        audit.write_text(
+            '\n'.join(json.dumps(item, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
+                      for item in relinked) + '\n',
+            encoding='utf-8')
+        self._assert_downgrade(weights_path, manifest)
+        self._restore_chains(chains)
+
+        renamed = []
+        for line in chains['audit'].decode('utf-8').splitlines():
+            item = json.loads(line)
+            body = item.get('body')
+            if isinstance(body, dict) and body.get('status') == 'checkpoint':
+                body['status'] = 'note'
+            renamed.append(item)
+        audit.write_text(
+            '\n'.join(json.dumps(item, ensure_ascii=False) for item in renamed) + '\n',
+            encoding='utf-8')
+        self._assert_downgrade(weights_path, manifest)
+
+    def test_intact_old_chain_copies_stay_the_anchor_gap(self):
+        """Four genesis copies plus placeholders are still the external-anchor class."""
+        self._activate_bound()
+        weights_path, manifest = self._unbound_manifest()
+        chains = self._snapshot_chains()
+        self._install_lab_placeholders()
+        ledger = self.owner.context.ledger_dir
+        for name, blob in chains.items():
+            (ledger / f'{name}.jsonl').write_bytes(blob.splitlines()[0] + b'\n')
+        history = ledger / 'checkpoint_history.jsonl'
+        if history.exists():
+            history.unlink()
+        pending = wi.verify_weight_binding(self.W1, self.b1, trust=self.owner.context)
+        self.assertEqual(pending['status'], 'pending')
+        self.assertFalse(pending['enforced'])
+        loaded = wi.load_verified(weights_path, manifest, trust=self.owner.context)
+        self.assertEqual(loaded['weight_binding'], 'pending')
+
+    def test_inert_marker_files_stay_pending(self):
+        """Historical garbage markers are not a chain and are not deleted."""
+        directory = Path(self.tmp.name) / 'markers'
+        directory.mkdir()
+        for name in ('owner_confirmation_key.json', 'ledger_checkpoint.json', 'weight_binding.json'):
+            (directory / name).write_bytes((ROOT / 'trusted' / name).read_bytes())
+        ledger = directory / 'ledger'
+        ledger.mkdir()
+        blobs = {
+            'audit.jsonl': b'audit-marker\n',
+            'confirmed.jsonl': b'confirmed-marker\n',
+            'quarantine.jsonl': b'quarantine-marker\n',
+            'rejected.jsonl': b'rejected-marker\n',
+            'checkpoint_history.jsonl': b'this is not json\n',
+        }
+        for name, blob in blobs.items():
+            (ledger / name).write_bytes(blob)
+        context = confirm.TrustContext(
+            ledger, directory / 'owner_confirmation_key.json',
+            directory / 'ledger_checkpoint.json', confirm.DATASET_VERSION,
+            directory / 'weight_binding.json')
+        pending = wi.verify_weight_binding(self.W1, self.b1, trust=context)
+        self.assertEqual(pending['status'], 'pending')
+        self.assertFalse(pending['enforced'])
+        for name, blob in blobs.items():
+            self.assertEqual((ledger / name).read_bytes(), blob)
+
+    def test_parent_directory_swap_does_not_leave_a_sequence_file(self):
+        """A directory swapped for a symlink after the path check must not keep a file."""
+        import owner_tool
+        import shutil
+        from unittest import mock
+        probe = ROOT / '_v9_floor_probe'
+        shutil.rmtree(probe, ignore_errors=True)
+        probe.mkdir()
+        outside = Path(self.tmp.name) / 'floor-dir-swap'
+        outside.mkdir()
+        seed = outside / 'owner_seed.hex'
+        seed.write_text('ab' * 32 + '\n', encoding='utf-8')
+        real_require = owner_tool._require_outside_repo
+
+        def swap_directory(path, what):
+            resolved = real_require(path, what)
+            if what == 'the sequence directory' and not resolved.is_symlink():
+                moved = Path(str(resolved) + '-moved')
+                resolved.rename(moved)
+                resolved.symlink_to(probe, target_is_directory=True)
+            return resolved
+
+        try:
+            with mock.patch.object(owner_tool, '_require_outside_repo', swap_directory):
+                with self.assertRaises(SystemExit):
+                    owner_tool.record_owner_sequence(seed, 1, 'cd' * 32)
+            self.assertFalse((probe / 'owner_signed_sequence.json').exists())
+            self.assertFalse((ROOT / 'owner_signed_sequence.json').exists())
+            self.assertEqual(list(probe.iterdir()), [])
+        finally:
+            shutil.rmtree(probe, ignore_errors=True)
+            stray = ROOT / 'owner_signed_sequence.json'
+            if stray.exists() or stray.is_symlink():
+                stray.unlink()
+
+    def test_dangling_sequence_symlink_is_refused_before_realpath(self):
+        """lstat refuses a sequence symlink even when its target is outside the tree."""
+        import owner_tool
+        outside = Path(self.tmp.name) / 'floor-dangling'
+        outside.mkdir()
+        seed = outside / 'owner_seed.hex'
+        seed.write_text('ab' * 32 + '\n', encoding='utf-8')
+        target_dir = Path(self.tmp.name) / 'dangling-target'
+        target_dir.mkdir()
+        target = target_dir / 'owner_signed_sequence.json'
+        (outside / 'owner_signed_sequence.json').symlink_to(target)
+        with self.assertRaises(SystemExit):
+            owner_tool.record_owner_sequence(seed, 1, 'cd' * 32)
+        self.assertFalse(target.exists())
+
+    def test_key_directory_swap_does_not_write_the_seed_into_the_repository(self):
+        """Key generation uses the same directory fd and leaves nothing in the tree."""
+        import argparse
+        import owner_tool
+        import shutil
+        from unittest import mock
+        probe = ROOT / '_v9_key_probe'
+        shutil.rmtree(probe, ignore_errors=True)
+        probe.mkdir()
+        outside = Path(self.tmp.name) / 'keygen-dir-swap'
+        outside.mkdir()
+        real_require = owner_tool._require_outside_repo
+
+        def swap_directory(path, what):
+            resolved = real_require(path, what)
+            if what == 'the key directory' and not resolved.is_symlink():
+                moved = Path(str(resolved) + '-moved')
+                resolved.rename(moved)
+                resolved.symlink_to(probe, target_is_directory=True)
+            return resolved
+
+        try:
+            with mock.patch.object(owner_tool, '_require_outside_repo', swap_directory):
+                with self.assertRaises(SystemExit):
+                    owner_tool.command_keygen(argparse.Namespace(out=outside))
+            self.assertFalse((probe / 'owner_seed.hex').exists())
+            self.assertFalse((probe / 'owner_public_key.json').exists())
+            self.assertEqual(list(probe.iterdir()), [])
+        finally:
+            shutil.rmtree(probe, ignore_errors=True)
+
 
 def stamp_dir(name):
     return name

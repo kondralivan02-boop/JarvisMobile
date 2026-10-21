@@ -224,6 +224,16 @@ def verify_weight_binding(weights, bias, trust=None) -> dict:
     history = confirm.checkpoint_history_activity(context)
     binding_active = confirm.binding_claims_active(binding_document)
     checkpoint_active = confirm.checkpoint_claims_active(checkpoint_document)
+    ledger_report = confirm.ledger_directory_report(context)
+    if ledger_report['status'] == 'downgrade':
+        raise WeightsIntegrityError(
+            'trust_downgrade',
+            'a ledger directory is present, but the four chains are not one intact hash chain')
+    if ledger_report['status'] == 'intact' and ledger_report['past_genesis'] and (
+            not binding_active or not checkpoint_active or not key['usable']):
+        raise WeightsIntegrityError(
+            'trust_downgrade',
+            'ledger chains have records past genesis, so a missing or pending file cannot skip the binding')
     if confirm.ledger_has_checkpoint_events(context) and (
             not binding_active or not checkpoint_active or history != 'active' or not key['usable']):
         raise WeightsIntegrityError(

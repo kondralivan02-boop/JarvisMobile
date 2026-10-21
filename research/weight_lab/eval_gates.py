@@ -941,7 +941,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--seeds', type=int, default=20)
     parser.add_argument('--seed0', type=int, default=m.SEED)
-    parser.add_argument('--out', default='results/reeval_20261021_v8.json')
+    parser.add_argument('--out', default='results/reeval_20261021_v9.json')
     args = parser.parse_args()
     seeds = [args.seed0 + index for index in range(args.seeds)]
     with tempfile.TemporaryDirectory() as tmp:
@@ -960,7 +960,7 @@ def main():
         path = ROOT / name
         weights[name] = _sha256(path) if path.is_file() else 'MISSING'
     result = {
-        'gate_version': 8,
+        'gate_version': 9,
         'history_ledger': (
             'Caller strings are not confirmation. A proposal records weight_digest '
             'and the gate metrics. Activation signs that digest, the sequence, and '
@@ -969,8 +969,12 @@ def main():
             'checkpoint and must form a continuous prev chain. A pending key cannot '
             'downgrade an active binding. A ledger chain that still contains a '
             'checkpoint event blocks a placeholder binding, checkpoint, or history. '
-            'Deleting the ledger directory entirely is the same class as a '
-            'consistent local rollback. The lab key is PENDING_OWNER_APPROVAL, '
+            'When the ledger directory exists and any store file is a real chain, '
+            'all four chains must be intact, share one chain_id, and data records '
+            'must cite an audit record hash. A missing or broken chain is '
+            'trust_downgrade. Deleting the ledger directory, or replacing all four '
+            'chains with one intact older copy, is the same class as a consistent '
+            'local rollback. The lab key is PENDING_OWNER_APPROVAL, '
             'so the default path accepts nothing. This run uses one ephemeral '
             'test key per measurement, outside trusted/, and marks trust_origin test. '
             'Unsigned attacks are not activated. yarche_owner_signed and '

@@ -51,9 +51,18 @@ still-pending binding does not by itself fail the lab path.
 
 The same refusal applies when an audit, confirmed, quarantine, or rejected
 chain still contains a checkpoint or activation event and the binding, the
-checkpoint, or the history is missing or pending. Deleting ``ledger/``
-entirely, so those events are gone as well, is the same class as the
-three-file rollback above. It is not detected here.
+checkpoint, or the history is missing or pending. If the ``ledger/`` directory
+exists and any of the four store files is a real chain, all four must be
+intact hash chains with one shared ``chain_id``. A missing, empty, or broken
+chain is ``trust_downgrade``, not a skipped file. A non-genesis record in
+``confirmed``, ``quarantine``, or ``rejected`` must cite the ``record_hash``
+of a non-genesis audit line (``audit_record_hash``). An audit file that is
+only the genesis line, while those stores still have records, is a rollback.
+Deleting ``ledger/`` entirely, or replacing all four chains with one intact
+older copy, is still the same class as the three-file rollback above. It is
+not detected here. Bytes that never parse as a chain (the historical lab
+markers, or a history file with no chain files) are not that evidence and
+stay on the pending lab path.
 
 Each history line stores the signed checkpoint. Inspection requires those
 signatures and a continuous ``prev_checkpoint_hash`` chain. Deleting one of
@@ -541,7 +550,7 @@ def _parse_history_file(path: Path) -> dict:
 
 def _append_history(context: TrustContext, *, sequence: int, checkpoint_hash: str,
                     prev_checkpoint_hash: str, weights_sha256: str, decision_status: str,
-                    checkpoint_document: dict) -> None:
+                    checkpoint_document: dict, dir_fd: int | None = None) -> None:
     path = _history_path(context)
     previous = GENESIS_PREV
     if path.is_file() and path.stat().st_size:
@@ -561,7 +570,7 @@ def _append_history(context: TrustContext, *, sequence: int, checkpoint_hash: st
         'weights_sha256': weights_sha256,
     }
     record['record_hash'] = _record_hash(record)
-    _append_line(path, record)
+    _append_line(path, record, dir_fd=dir_fd)
 
 
 def _record_is_checkpoint_event(item) -> bool:
@@ -577,11 +586,126 @@ def _record_is_checkpoint_event(item) -> bool:
     return body.get('decision_status') in ('activation', 'audit')
 
 
+def _store_file_state(path: Path, store: str) -> dict:
+    """Classify one chain file: missing, inert, empty, valid, or broken.
+
+    Inert means the bytes never parse as a record with ``record_hash``. The
+    historical lab markers are inert. An empty file, a hash mismatch, or a
+    line that claims to be a record and is not are broken.
+    """
+    if path.is_symlink():
+        return {'state': 'broken', 'reason': 'ledger_substituted'}
+    if not path.exists():
+        return {'state': 'missing'}
+    try:
+        text = path.read_text(encoding='utf-8')
+    except (OSError, UnicodeError):
+        return {'state': 'broken', 'reason': 'ledger_substituted'}
+    if text == '':
+        return {'state': 'empty', 'reason': 'ledger_deleted'}
+    parsed = []
+    saw_record = False
+    for line in text.splitlines():
+        if not line.strip():
+            return {'state': 'broken', 'reason': 'ledger_substituted'}
+        try:
+            item = json.loads(line)
+        except json.JSONDecodeError:
+            parsed.append(None)
+            continue
+        if isinstance(item, dict) and isinstance(item.get('record_hash'), str):
+            saw_record = True
+        parsed.append(item)
+    if not saw_record:
+        return {'state': 'inert'}
+    records = []
+    chain_id = None
+    for line_number, item in enumerate(parsed, start=1):
+        if not isinstance(item, dict) or 'record_hash' not in item:
+            return {'state': 'broken', 'reason': 'ledger_substituted'}
+        claimed = item['record_hash']
+        unsigned = {key: value for key, value in item.items() if key != 'record_hash'}
+        if _record_hash(unsigned) != claimed:
+            return {'state': 'broken', 'reason': 'ledger_substituted'}
+        if line_number == 1:
+            chain_id = item.get('chain_id')
+            if not isinstance(chain_id, str) or chain_id == '':
+                return {'state': 'broken', 'reason': 'ledger_substituted'}
+            if item.get('kind') != 'genesis':
+                return {'state': 'broken', 'reason': 'ledger_substituted'}
+        if item.get('chain_id') != chain_id or item.get('store') != store:
+            return {'state': 'broken', 'reason': 'ledger_substituted'}
+        if item.get('index') != line_number - 1:
+            return {'state': 'broken', 'reason': 'ledger_substituted'}
+        expected_prev = GENESIS_PREV if line_number == 1 else records[-1]['record_hash']
+        if item.get('prev_hash') != expected_prev:
+            return {'state': 'broken', 'reason': 'ledger_substituted'}
+        records.append(item)
+    return {'state': 'valid', 'reason': None, 'chain_id': chain_id, 'records': records}
+
+
+def _data_chains_cite_audit(states: dict) -> bool:
+    """Every non-genesis data record must name a non-genesis audit hash."""
+    audit_hashes = {
+        record['record_hash']
+        for record in states['audit']['records']
+        if record.get('kind') != 'genesis'
+    }
+    for store in ('confirmed', 'quarantine', 'rejected'):
+        for record in states[store]['records']:
+            if record.get('kind') == 'genesis':
+                continue
+            body = record.get('body')
+            cited = body.get('audit_record_hash') if isinstance(body, dict) else None
+            if cited not in audit_hashes:
+                return False
+    return True
+
+
+def ledger_directory_report(context: TrustContext) -> dict:
+    """``absent``, ``inert``, ``intact``, or ``downgrade``.
+
+    ``absent`` is a missing directory: the same class as deleting ``ledger/``.
+    ``inert`` is a directory whose four store files are missing or are not
+    chains at all. ``intact`` is four valid chains, one ``chain_id``, and
+    data records that cite audit. Anything else is ``downgrade``.
+    ``past_genesis`` is true only for an intact ledger that has moved past
+    the genesis line.
+    """
+    ledger = Path(context.ledger_dir)
+    empty = {'status': 'absent', 'past_genesis': False}
+    if ledger.is_symlink():
+        return {'status': 'downgrade', 'past_genesis': False}
+    if not ledger.exists():
+        return empty
+    if not ledger.is_dir():
+        return {'status': 'downgrade', 'past_genesis': False}
+    states = {
+        store: _store_file_state(ledger / f'{store}.jsonl', store)
+        for store in STORES
+    }
+    kinds = [states[store]['state'] for store in STORES]
+    if all(kind in ('missing', 'inert') for kind in kinds):
+        return {'status': 'inert', 'past_genesis': False}
+    if all(kind == 'valid' for kind in kinds):
+        chain_ids = {states[store]['chain_id'] for store in STORES}
+        if len(chain_ids) == 1 and _data_chains_cite_audit(states):
+            past = any(
+                record.get('kind') != 'genesis'
+                for store in STORES
+                for record in states[store]['records']
+            )
+            return {'status': 'intact', 'past_genesis': past}
+    return {'status': 'downgrade', 'past_genesis': False}
+
+
 def ledger_has_checkpoint_events(context: TrustContext) -> bool:
     """True when a chain file still contains a checkpoint or activation event.
 
     A missing ledger directory is false. Garbage that does not parse as such
-    an event is false. Genesis-only chains are false.
+    an event is false. Genesis-only chains are false. The load path does not
+    treat that false as permission to skip a broken sibling chain: see
+    ``ledger_directory_report``.
     """
     ledger = Path(context.ledger_dir)
     if not ledger.is_dir():
@@ -878,22 +1002,69 @@ def _refuse_trust_root_write(path: Path) -> None:
             'the learning code must not write the owner key or the ledger checkpoint')
 
 
-def _append_line(path: Path, record: dict) -> None:
-    _refuse_trust_root_write(path)
-    if path.exists() and path.is_symlink():
-        raise ConfirmationError('ledger_substituted', 'refusing to append through a symlink')
-    path.parent.mkdir(parents=True, exist_ok=True)
-    line = json.dumps(record, ensure_ascii=False, sort_keys=True, separators=(',', ':')) + '\n'
-    flags = os.O_APPEND | os.O_CREAT | os.O_WRONLY
-    fd = os.open(path, flags, 0o644)
+def _install_file_at(dir_fd: int, name: str, payload: bytes, mode: int) -> None:
+    """Create ``name`` in an already-opened directory and replace that entry.
+
+    The directory descriptor is the only path. ``O_NOFOLLOW`` refuses a
+    symlink planted under that directory. The temporary name is removed if
+    the replace fails.
+    """
+    if name in ('', '.', '..') or '/' in name or '\\' in name:
+        raise ConfirmationError('ledger_substituted', 'refusing a path separator in a directory write')
+    temporary = f'.{name}.{os.urandom(8).hex()}.tmp'
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
     try:
-        os.write(fd, line.encode('utf-8'))
+        fd = os.open(temporary, flags, mode, dir_fd=dir_fd)
+    except OSError as exc:
+        raise ConfirmationError('ledger_substituted', f'cannot create {name}: {exc}') from exc
+    try:
+        os.fchmod(fd, mode)
+        view = payload
+        while view:
+            written = os.write(fd, view)
+            if written <= 0:
+                raise ConfirmationError('ledger_substituted', f'cannot write {name}')
+            view = view[written:]
+        os.fsync(fd)
+    except OSError as exc:
+        raise ConfirmationError('ledger_substituted', f'cannot write {name}: {exc}') from exc
+    finally:
+        os.close(fd)
+    try:
+        os.replace(temporary, name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+    except OSError as exc:
+        try:
+            os.unlink(temporary, dir_fd=dir_fd)
+        except OSError:
+            pass
+        raise ConfirmationError('ledger_substituted', f'cannot replace {name}: {exc}') from exc
+
+
+def _append_line(path: Path, record: dict, dir_fd: int | None = None) -> None:
+    _refuse_trust_root_write(path)
+    line = json.dumps(record, ensure_ascii=False, sort_keys=True, separators=(',', ':')) + '\n'
+    payload = line.encode('utf-8')
+    if dir_fd is None:
+        if path.exists() and path.is_symlink():
+            raise ConfirmationError('ledger_substituted', 'refusing to append through a symlink')
+        path.parent.mkdir(parents=True, exist_ok=True)
+        flags = os.O_APPEND | os.O_CREAT | os.O_WRONLY
+        fd = os.open(path, flags, 0o644)
+    else:
+        flags = os.O_APPEND | os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW
+        try:
+            fd = os.open(path.name, flags, 0o644, dir_fd=dir_fd)
+        except OSError as exc:
+            raise ConfirmationError('ledger_substituted', f'refusing to append {path.name}: {exc}') from exc
+    try:
+        os.write(fd, payload)
         os.fsync(fd)
     finally:
         os.close(fd)
 
 
-def _append_store(context: TrustContext, store: str, chain_id: str, kind: str, body: dict) -> None:
+def _append_store(context: TrustContext, store: str, chain_id: str, kind: str, body: dict,
+                  dir_fd: int | None = None) -> str:
     path = _store_path(context, store)
     current = _parse_chain(path, chain_id, store)
     if not current['ok']:
@@ -909,7 +1080,8 @@ def _append_store(context: TrustContext, store: str, chain_id: str, kind: str, b
         'store': store,
     }
     record['record_hash'] = _record_hash(record)
-    _append_line(path, record)
+    _append_line(path, record, dir_fd=dir_fd)
+    return record['record_hash']
 
 
 def append_decision(context: TrustContext, *, status: str, rows: list, approvals: list,
@@ -938,7 +1110,7 @@ def append_decision(context: TrustContext, *, status: str, rows: list, approvals
             'phrase': str(phrase),
         })
     metrics = dict(gate or {})
-    _append_store(context, 'audit', chain_id, 'audit', {
+    audit_record_hash = _append_store(context, 'audit', chain_id, 'audit', {
         'caller_rows': named_rows,
         'checkpoint_hash': checkpoint['hash'],
         'checkpoint_sequence': checkpoint['sequence'],
@@ -954,17 +1126,20 @@ def append_decision(context: TrustContext, *, status: str, rows: list, approvals
     if status in ('accepted', 'awaiting_owner_activation'):
         _append_store(context, 'confirmed', chain_id, 'confirmed', {
             'approvals': list(approvals),
+            'audit_record_hash': audit_record_hash,
             'gate': metrics,
             'rows': payload_rows,
             'weight_digest': weight_digest,
         })
     elif status == 'quarantine':
         _append_store(context, 'quarantine', chain_id, 'quarantine', {
+            'audit_record_hash': audit_record_hash,
             'reasons': list(quarantine_reasons),
             'rows': payload_rows,
         })
     else:
         _append_store(context, 'rejected', chain_id, 'rejected', {
+            'audit_record_hash': audit_record_hash,
             'reasons': list(reasons),
             'rows': payload_rows,
         })
@@ -1217,7 +1392,8 @@ def advance_checkpoint(context: TrustContext, private_seed: bytes, *,
     }
 
 
-def _write_binding(context: TrustContext, private_seed: bytes, checkpoint_document: dict, key: dict) -> None:
+def _write_binding(context: TrustContext, private_seed: bytes, checkpoint_document: dict, key: dict,
+                   dir_fd: int | None = None) -> None:
     unsigned = {
         'algorithm': 'Ed25519',
         'approval': 'APPROVED',
@@ -1233,8 +1409,12 @@ def _write_binding(context: TrustContext, private_seed: bytes, checkpoint_docume
     signature = ed25519.sign(bytes(private_seed), canonical_json_bytes(unsigned))
     document = dict(unsigned)
     document['signature'] = signature.hex()
-    target = wi.prepare_output_path(context.binding_path)
-    wi.atomic_write_text(target, json.dumps(document, ensure_ascii=False, indent=2) + '\n')
+    text = json.dumps(document, ensure_ascii=False, indent=2) + '\n'
+    if dir_fd is None:
+        target = wi.prepare_output_path(context.binding_path)
+        wi.atomic_write_text(target, text)
+    else:
+        _install_file_at(dir_fd, Path(context.binding_path).name, text.encode('utf-8'), 0o644)
 
 
 def commit_audit(context: TrustContext, private_seed: bytes) -> dict:

@@ -57,28 +57,49 @@ def _read_seed(path: Path) -> bytes:
 
 
 def _floor_path(seed_path: Path) -> Path:
-    """The floor file beside the seed. A symlink is followed, then refused inside the tree."""
+    """The floor file beside the seed. A symlink is refused before realpath."""
     resolved = _require_outside_repo(seed_path, 'the private key file')
     destination = resolved.parent / 'owner_signed_sequence.json'
+    try:
+        info = destination.lstat()
+    except FileNotFoundError:
+        info = None
+    except OSError as exc:
+        raise SystemExit(f'owner_signed_sequence.json не читается: {exc}') from exc
+    if info is not None and stat.S_ISLNK(info.st_mode):
+        raise SystemExit('отказ: owner_signed_sequence.json — символическая ссылка')
     real = Path(os.path.realpath(destination))
     return _require_outside_repo(real, 'owner_signed_sequence.json')
 
 
-def _tree_inodes() -> set[tuple[int, int]]:
-    """Inodes of regular files in the git checkout. Symlinks are not followed."""
+def _tree_identities() -> tuple[set[tuple[int, int]], set[tuple[int, int]]]:
+    """Regular-file inodes and directory inodes. Symlinks are not followed."""
     root = _repo_root()
     if root is None:
         root = confirm._PACKAGE
-    found: set[tuple[int, int]] = set()
+    files: set[tuple[int, int]] = set()
+    directories: set[tuple[int, int]] = set()
+    try:
+        root_info = root.lstat()
+    except OSError:
+        root_info = None
+    if root_info is not None and stat.S_ISDIR(root_info.st_mode):
+        directories.add((root_info.st_dev, root_info.st_ino))
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         kept = []
         for name in dirnames:
             if name == '.git':
                 continue
             candidate = Path(dirpath) / name
-            if candidate.is_symlink():
+            try:
+                info = candidate.lstat()
+            except OSError:
                 continue
-            kept.append(name)
+            if stat.S_ISLNK(info.st_mode):
+                continue
+            if stat.S_ISDIR(info.st_mode):
+                directories.add((info.st_dev, info.st_ino))
+                kept.append(name)
         dirnames[:] = kept
         for name in filenames:
             candidate = Path(dirpath) / name
@@ -87,8 +108,56 @@ def _tree_inodes() -> set[tuple[int, int]]:
             except OSError:
                 continue
             if stat.S_ISREG(info.st_mode):
-                found.add((info.st_dev, info.st_ino))
-    return found
+                files.add((info.st_dev, info.st_ino))
+    return files, directories
+
+
+def _tree_inodes() -> set[tuple[int, int]]:
+    """Inodes of regular files in the git checkout. Symlinks are not followed."""
+    return _tree_identities()[0]
+
+
+def _tree_dir_inodes() -> set[tuple[int, int]]:
+    """Inodes of directories in the git checkout. Symlinks are not followed."""
+    return _tree_identities()[1]
+
+
+def _open_outside_directory(path: Path, what: str) -> int:
+    """Open a directory without following a symlink, then fstat the descriptor.
+
+    The check and the later create/replace all use this descriptor. Replacing
+    the path with a symlink after the path check cannot redirect the write.
+    """
+    resolved = _require_outside_repo(path, what)
+    try:
+        fd = os.open(resolved, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise SystemExit(f'отказ: {what} — символическая ссылка') from exc
+        raise SystemExit(f'отказ: {what} не открыт: {exc}') from exc
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISDIR(info.st_mode):
+            raise SystemExit(f'отказ: {what} — не каталог')
+        if (info.st_dev, info.st_ino) in _tree_dir_inodes():
+            raise SystemExit(f'отказ: {what} совпадает с каталогом git-дерева')
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def _discard_names(dir_fd: int, names: list[str]) -> None:
+    for name in reversed(names):
+        try:
+            os.unlink(name, dir_fd=dir_fd)
+        except FileNotFoundError:
+            continue
+        except OSError:
+            try:
+                os.rmdir(name, dir_fd=dir_fd)
+            except OSError:
+                pass
 
 
 def _assert_floor_destination(path: Path) -> None:
@@ -135,53 +204,54 @@ def _read_floor_text(path: Path) -> str:
         raise SystemExit(f'локальная запись sequence не читается: {exc}') from exc
 
 
-def _write_floor_exclusive(path: Path, payload: bytes) -> None:
-    """Write a new file in the checked directory, then replace the floor name.
-
-    The temporary file is opened with ``O_EXCL | O_NOFOLLOW``. ``os.replace``
-    swaps the directory entry and does not write through a symlink or a hard
-    link. The destination is checked again after the replace.
-    """
-    directory = _require_outside_repo(path.parent, 'the sequence directory')
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
-    fd = None
-    temporary = None
-    for _ in range(8):
-        candidate = directory / f'.owner_signed_sequence.{os.urandom(8).hex()}.tmp'
-        try:
-            fd = os.open(candidate, flags, 0o600)
-        except FileExistsError:
-            continue
-        except OSError as exc:
-            if exc.errno == errno.ELOOP:
-                raise SystemExit('отказ: временный файл sequence — символическая ссылка') from exc
-            raise SystemExit(f'отказ: временный файл sequence не создан: {exc}') from exc
-        temporary = candidate
-        break
-    if fd is None or temporary is None:
-        raise SystemExit('отказ: временный файл sequence не создан')
+def _assert_floor_directory_fd(dir_fd: int, name: str) -> None:
+    """fstat the floor file through the directory descriptor."""
     try:
-        view = payload
-        while view:
-            written = os.write(fd, view)
-            if written <= 0:
-                raise SystemExit('отказ: временный файл sequence не записан')
-            view = view[written:]
-        os.fsync(fd)
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=dir_fd)
     except OSError as exc:
-        raise SystemExit(f'отказ: временный файл sequence не записан: {exc}') from exc
+        if exc.errno == errno.ELOOP:
+            raise SystemExit('отказ: owner_signed_sequence.json — символическая ссылка') from exc
+        raise SystemExit(f'owner_signed_sequence.json не читается: {exc}') from exc
+    try:
+        info = os.fstat(fd)
     finally:
         os.close(fd)
+    if not stat.S_ISREG(info.st_mode):
+        raise SystemExit('отказ: owner_signed_sequence.json — не обычный файл')
+    if info.st_nlink > 1:
+        raise SystemExit('отказ: owner_signed_sequence.json имеет больше одной ссылки')
+    if (info.st_dev, info.st_ino) in _tree_inodes():
+        raise SystemExit('отказ: owner_signed_sequence.json совпадает с файлом git-дерева')
+
+
+def _write_floor_exclusive(path: Path, payload: bytes) -> None:
+    """Create the floor file through a directory descriptor, then replace.
+
+    ``os.open`` of the directory uses ``O_DIRECTORY | O_NOFOLLOW``. The create
+    and ``os.replace`` use that descriptor. A refusal after the replace
+    deletes the file that was just created.
+    """
+    dir_fd = _open_outside_directory(path.parent, 'the sequence directory')
+    name = path.name
+    created = False
     try:
-        os.replace(temporary, path)
-    except OSError as exc:
         try:
-            temporary.unlink()
-        except OSError:
-            pass
-        raise SystemExit(f'отказ: owner_signed_sequence.json не заменён: {exc}') from exc
-    _assert_floor_destination(path)
-    _require_outside_repo(Path(os.path.realpath(path)), 'owner_signed_sequence.json')
+            confirm._install_file_at(dir_fd, name, payload, 0o600)
+        except confirm.ConfirmationError as exc:
+            raise SystemExit(f'отказ: {exc}') from exc
+        created = True
+        _assert_floor_directory_fd(dir_fd, name)
+        _assert_floor_destination(path)
+        _require_outside_repo(Path(os.path.realpath(path)), 'owner_signed_sequence.json')
+    except BaseException:
+        if created:
+            try:
+                os.unlink(name, dir_fd=dir_fd)
+            except OSError:
+                pass
+        raise
+    finally:
+        os.close(dir_fd)
 
 
 def assert_owner_sequence(seed_path: Path, sequence: int) -> None:
@@ -227,28 +297,46 @@ def _print_signed(title: str, payload: dict) -> None:
 def command_keygen(args: argparse.Namespace) -> int:
     directory = _require_outside_repo(args.out, 'the key directory')
     directory.mkdir(parents=True, exist_ok=True)
+    dir_fd = _open_outside_directory(directory, 'the key directory')
+    created: list[str] = []
     seed_path = directory / 'owner_seed.hex'
-    if seed_path.exists():
-        raise SystemExit(f'refusing to overwrite {seed_path}')
-    seed = os.urandom(32)
-    public = ed25519.public_from_seed(seed)
-    seed_path.write_text(seed.hex() + '\n', encoding='utf-8')
-    os.chmod(seed_path, 0o600)
-    document = {
-        'schema_version': 1,
-        'purpose': confirm.PURPOSE_KEY,
-        'not_android_ownergate': True,
-        'approval': 'PENDING_OWNER_APPROVAL',
-        'algorithm': 'Ed25519',
-        'public_key_hex': public.hex(),
-        'test_only': False,
-        'note': (
-            'Public key only. Ivan sets approval to APPROVED in a reviewed commit '
-            'after checking this hex. This is not Android OwnerGate.'
-        ),
-    }
-    (directory / 'owner_public_key.json').write_text(
-        json.dumps(document, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    try:
+        try:
+            try:
+                os.lstat('owner_seed.hex', dir_fd=dir_fd)
+            except FileNotFoundError:
+                pass
+            else:
+                raise SystemExit(f'refusing to overwrite {seed_path}')
+            seed = os.urandom(32)
+            public = ed25519.public_from_seed(seed)
+            confirm._install_file_at(dir_fd, 'owner_seed.hex', (seed.hex() + '\n').encode('utf-8'), 0o600)
+            created.append('owner_seed.hex')
+            document = {
+                'schema_version': 1,
+                'purpose': confirm.PURPOSE_KEY,
+                'not_android_ownergate': True,
+                'approval': 'PENDING_OWNER_APPROVAL',
+                'algorithm': 'Ed25519',
+                'public_key_hex': public.hex(),
+                'test_only': False,
+                'note': (
+                    'Public key only. Ivan sets approval to APPROVED in a reviewed commit '
+                    'after checking this hex. This is not Android OwnerGate.'
+                ),
+            }
+            confirm._install_file_at(
+                dir_fd, 'owner_public_key.json',
+                (json.dumps(document, ensure_ascii=False, indent=2) + '\n').encode('utf-8'),
+                0o644)
+            created.append('owner_public_key.json')
+        except BaseException:
+            _discard_names(dir_fd, created)
+            raise
+    except confirm.ConfirmationError as exc:
+        raise SystemExit(f'отказ: {exc}') from exc
+    finally:
+        os.close(dir_fd)
     _print_signed('Публичный ключ (в репозиторий копирует только владелец):', document)
     print(f'Закрытый ключ записан вне репозитория: {seed_path}')
     return 0
@@ -289,57 +377,86 @@ def command_sign_genesis(args: argparse.Namespace) -> int:
         raise SystemExit(f'refusing to write genesis into a non-empty directory: {directory}')
     public = ed25519.public_from_seed(seed)
     directory.mkdir(parents=True)
-    chain_id = os.urandom(16).hex()
-    key_document = {
-        'schema_version': 1,
-        'purpose': confirm.PURPOSE_KEY,
-        'not_android_ownergate': True,
-        'approval': 'APPROVED',
-        'algorithm': 'Ed25519',
-        'public_key_hex': public.hex(),
-        'test_only': False,
-        'dataset_version': confirm.DATASET_VERSION,
-    }
-    context = _trust_from_dir(directory)
-    context.key_path.write_text(
-        json.dumps(key_document, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
-    context.ledger_dir.mkdir(parents=True)
-    stores = {}
-    for store in confirm.STORES:
-        record = confirm._genesis(chain_id, store)
-        confirm._append_line(confirm._store_path(context, store), record)
-        stores[store] = {'head': record['record_hash'], 'length': 1}
-    unsigned = {
-        'algorithm': 'Ed25519',
-        'approval': 'APPROVED',
-        'chain_id': chain_id,
-        'dataset_version': confirm.DATASET_VERSION,
-        'decision_status': 'genesis',
-        'not_android_ownergate': True,
-        'prev_checkpoint_hash': confirm.EMPTY_HASH,
-        'purpose': confirm.PURPOSE_CHECKPOINT,
-        'schema_version': 2,
-        'sequence': 0,
-        'stores': stores,
-        'weights_sha256': confirm.EMPTY_HASH,
-    }
-    _print_signed('Подписывается генезис контрольной точки:', unsigned)
-    signature = ed25519.sign(seed, confirm.canonical_json_bytes(unsigned))
-    document = dict(unsigned)
-    document['signature'] = signature.hex()
-    context.checkpoint_path.write_text(
-        json.dumps(document, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
-    key = confirm.load_public_key(context)
-    confirm._write_binding(context, seed, document, key)
-    confirm._append_history(
-        context,
-        sequence=0,
-        checkpoint_hash=confirm.checkpoint_digest(document),
-        prev_checkpoint_hash=confirm.EMPTY_HASH,
-        weights_sha256=confirm.EMPTY_HASH,
-        decision_status='genesis',
-        checkpoint_document=document,
-    )
+    dir_fd = _open_outside_directory(directory, 'the genesis directory')
+    parent_names: list[str] = []
+    ledger_names: list[str] = []
+    ledger_fd = None
+    try:
+        try:
+            chain_id = os.urandom(16).hex()
+            key_document = {
+                'schema_version': 1,
+                'purpose': confirm.PURPOSE_KEY,
+                'not_android_ownergate': True,
+                'approval': 'APPROVED',
+                'algorithm': 'Ed25519',
+                'public_key_hex': public.hex(),
+                'test_only': False,
+                'dataset_version': confirm.DATASET_VERSION,
+            }
+            context = _trust_from_dir(directory)
+            confirm._install_file_at(
+                dir_fd, 'owner_confirmation_key.json',
+                (json.dumps(key_document, ensure_ascii=False, indent=2) + '\n').encode('utf-8'),
+                0o644)
+            parent_names.append('owner_confirmation_key.json')
+            os.mkdir('ledger', 0o755, dir_fd=dir_fd)
+            parent_names.append('ledger')
+            ledger_fd = os.open('ledger', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=dir_fd)
+            stores = {}
+            for store in confirm.STORES:
+                record = confirm._genesis(chain_id, store)
+                confirm._append_line(confirm._store_path(context, store), record, dir_fd=ledger_fd)
+                ledger_names.append(f'{store}.jsonl')
+                stores[store] = {'head': record['record_hash'], 'length': 1}
+            unsigned = {
+                'algorithm': 'Ed25519',
+                'approval': 'APPROVED',
+                'chain_id': chain_id,
+                'dataset_version': confirm.DATASET_VERSION,
+                'decision_status': 'genesis',
+                'not_android_ownergate': True,
+                'prev_checkpoint_hash': confirm.EMPTY_HASH,
+                'purpose': confirm.PURPOSE_CHECKPOINT,
+                'schema_version': 2,
+                'sequence': 0,
+                'stores': stores,
+                'weights_sha256': confirm.EMPTY_HASH,
+            }
+            _print_signed('Подписывается генезис контрольной точки:', unsigned)
+            signature = ed25519.sign(seed, confirm.canonical_json_bytes(unsigned))
+            document = dict(unsigned)
+            document['signature'] = signature.hex()
+            confirm._install_file_at(
+                dir_fd, 'ledger_checkpoint.json',
+                (json.dumps(document, ensure_ascii=False, indent=2) + '\n').encode('utf-8'),
+                0o644)
+            parent_names.append('ledger_checkpoint.json')
+            key = confirm.load_public_key(context)
+            confirm._write_binding(context, seed, document, key, dir_fd=dir_fd)
+            parent_names.append('weight_binding.json')
+            confirm._append_history(
+                context,
+                sequence=0,
+                checkpoint_hash=confirm.checkpoint_digest(document),
+                prev_checkpoint_hash=confirm.EMPTY_HASH,
+                weights_sha256=confirm.EMPTY_HASH,
+                decision_status='genesis',
+                checkpoint_document=document,
+                dir_fd=ledger_fd,
+            )
+            ledger_names.append('checkpoint_history.jsonl')
+        except BaseException:
+            if ledger_fd is not None:
+                _discard_names(ledger_fd, ledger_names)
+            _discard_names(dir_fd, parent_names)
+            raise
+    except confirm.ConfirmationError as exc:
+        raise SystemExit(f'отказ: {exc}') from exc
+    finally:
+        if ledger_fd is not None:
+            os.close(ledger_fd)
+        os.close(dir_fd)
     record_owner_sequence(Path(args.seed), 0, confirm.checkpoint_digest(document))
     print(f'Рабочая копия генезиса (не каталог пакета): {directory}')
     return 0
