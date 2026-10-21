@@ -331,21 +331,48 @@ class Integrity(unittest.TestCase):
 
     def test_owner_manifest_matches_regenerated_scripts(self):
         before = OWNER_MANIFEST.read_bytes()
-        ledger = ROOT / 'ledger' / 'presented.jsonl'
-        if ledger.exists():
-            ledger.unlink()
+        ledger = ROOT / 'ledger'
+        ledger_before = sorted(path.name for path in ledger.glob('*')) if ledger.exists() else None
+        package_weights = {
+            name: (ROOT / name).read_bytes() if (ROOT / name).exists() else None
+            for name in ('weights.npz', 'continual_weights.npz')
+        }
         document = json.loads(before)
         by_name = {entry['name']: entry for entry in document['entries']}
-        stdout = io.StringIO()
-        with contextlib.redirect_stdout(stdout):
-            e.main()
-            m.main()
-        for name in ('weights.npz', 'continual_weights.npz'):
-            path = ROOT / name
-            digest = wi.file_sha256(path)
-            self.assertEqual(digest, by_name[name]['sha256'])
-            loaded = wi.load_verified(path, OWNER_MANIFEST)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            stdout = io.StringIO()
+            with contextlib.redirect_stdout(stdout):
+                e.main(output_dir=out)
+            digest = wi.file_sha256(out / 'weights.npz')
+            self.assertEqual(digest, by_name['weights.npz']['sha256'])
+            loaded = wi.load_verified(out / 'weights.npz', OWNER_MANIFEST)
             self.assertEqual(loaded['hash_proves'], 'integrity_not_quality')
-            self.assertEqual(tuple(loaded['labels']), tuple(by_name[name]['labels']))
+            self.assertEqual(tuple(loaded['labels']), tuple(by_name['weights.npz']['labels']))
+            candidate = out / 'candidate_not_active.npz'
+            captured = io.StringIO()
+            with self.assertRaises(SystemExit) as caught:
+                with contextlib.redirect_stdout(captured):
+                    m.main(candidate_out=candidate)
+            self.assertEqual(caught.exception.code, 1)
+            report = json.loads(captured.getvalue())
+            self.assertFalse(report['accepted'])
+            self.assertFalse(report['promoted'])
+            self.assertTrue(report['trained_on_copy'])
+            self.assertEqual(report['confirmation'], 'unavailable')
+            self.assertFalse(report['active_weights_promoted'])
+            self.assertEqual(wi.file_sha256(candidate), by_name['continual_weights.npz']['sha256'])
+            self.assertFalse((ROOT / 'continual_weights.npz').exists() and package_weights['continual_weights.npz'] is None)
         self.assertEqual(OWNER_MANIFEST.read_bytes(), before)
         self.assertEqual(document['approval'], 'PENDING_OWNER_APPROVAL')
+        self.assertEqual(json.loads(OWNER_MANIFEST.read_bytes())['approval'], 'PENDING_OWNER_APPROVAL')
+        if ledger_before is None:
+            self.assertFalse(ledger.exists())
+        else:
+            self.assertEqual(sorted(path.name for path in ledger.glob('*')), ledger_before)
+        for name, blob in package_weights.items():
+            path = ROOT / name
+            if blob is None:
+                self.assertFalse(path.exists())
+            else:
+                self.assertEqual(path.read_bytes(), blob)

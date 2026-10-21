@@ -65,7 +65,14 @@ def train(W, b, data, epochs, seed):
             b -= 0.12 * p
     return W, b
 
-def main():
+def main(candidate_out=None):
+    """Run the toy update. The caller stamp is not confirmation.
+
+    Provenance is checked before the candidate fit. The fit uses a copy.
+    Active weights are not replaced. The lab anchor is pending, so this
+    script does not accept the update and does not write ``continual_weights.npz``.
+    ``candidate_out``, when passed, receives the sandbox candidate only.
+    """
     try:
         acceptance.assert_no_feature_leakage(named_splits(), features)
     except acceptance.LeakageError as exc:
@@ -76,43 +83,60 @@ def main():
     W0 = rng.normal(0, 0.01, (len(VOCAB), len(LABELS)))
     b0 = np.zeros(len(LABELS))
     W1, b1 = train(W0, b0, OLD_TRAIN, 90, SEED)
-    W2, b2 = train(W1, b1, OLD_TRAIN + NEW_TRAIN, 90, SEED + 1)
     trusted = list(OLD_TRAIN) + list(CRITICAL_PROBES)
-    decision = acceptance.accept_or_rollback(
-        W1, b1, W2, b2,
+    active_w = np.array(W1, copy=True)
+    active_b = np.array(b1, copy=True)
+
+    def fit_copy(weights, bias):
+        return train(weights, bias, OLD_TRAIN + NEW_TRAIN, 90, SEED + 1)
+
+    decision = acceptance.consider_update(
+        active_w, active_b, fit_copy,
         update=NEW_TRAIN, trusted=trusted,
         val_old=OLD_VAL, val_new=NEW_VAL,
         probes=CRITICAL_PROBES, feature_fn=features,
         provenance='owner_labelled')
-    # Holdout is computed only after the decision and is not passed into it.
+    if not (np.array_equal(active_w, W1) and np.array_equal(active_b, b1)):
+        raise RuntimeError('active weights changed')
     kept_w, kept_b = decision['W'], decision['b']
+    # Holdout is computed only after the decision and is not passed into it.
     old_holdout_before = accuracy(W1, b1, OLD_HOLDOUT)
     new_holdout_before = accuracy(W1, b1, NEW_HOLDOUT)
     old_holdout = accuracy(kept_w, kept_b, OLD_HOLDOUT)
     new_holdout = accuracy(kept_w, kept_b, NEW_HOLDOUT)
-    out = wi.prepare_output_path(Path(__file__).with_name('continual_weights.npz'))
-    wi.atomic_savez(out, W=kept_w, b=kept_b, vocabulary=np.array(VOCAB), labels=np.array(LABELS))
-    with np.load(out, allow_pickle=False) as saved:
-        assert np.array_equal(saved['W'], kept_w)
-        assert np.array_equal(saved['b'], kept_b)
-    digest = hashlib.sha256(out.read_bytes()).hexdigest()
+    candidate_digest = None
+    candidate_path = None
+    if decision.get('candidate') is not None and candidate_out is not None:
+        cand_w, cand_b = decision['candidate']
+        path = wi.prepare_output_path(candidate_out)
+        wi.atomic_savez(path, W=cand_w, b=cand_b, vocabulary=np.array(VOCAB), labels=np.array(LABELS))
+        candidate_digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        candidate_path = str(path)
     report = {
         'model': 'Jarvis-owned from-scratch linear classifier',
         'accepted': decision['accepted'],
+        'promoted': decision.get('promoted', False),
         'rolled_back': decision['rolled_back'],
-        'reasons': decision['reasons'],
-        'val': decision['val'],
+        'trained_on_copy': decision.get('trained', False),
+        'preflight': decision.get('preflight'),
+        'confirmation': decision.get('confirmation'),
+        'reasons': decision.get('reasons', []),
+        'quarantine_reasons': decision.get('quarantine_reasons', []),
+        'val': decision.get('val'),
         'old_holdout_before': f'{old_holdout_before}/{len(OLD_HOLDOUT)}',
         'old_holdout': f'{old_holdout}/{len(OLD_HOLDOUT)}',
         'new_holdout_before': f'{new_holdout_before}/{len(NEW_HOLDOUT)}',
         'new_holdout': f'{new_holdout}/{len(NEW_HOLDOUT)}',
         'holdout_used_for_acceptance': False,
-        'update_provenance': 'owner_labelled',
+        'update_provenance': 'caller_stamp_ignored',
+        'owner_confirmation': 'unavailable_until_owner_approves_public_key',
+        'active_weights_promoted': False,
         'owner_reference_updated_by_training': False,
-        'weights_sha256': digest,
+        'candidate_sha256': candidate_digest,
+        'candidate_weights': candidate_path,
         'android': 'NOT_RUN',
         'production': 'OFF',
-        'weights': str(out),
+        'android_authority': False,
     }
     print(json.dumps(report, ensure_ascii=False, indent=2))
     if not decision['accepted']:

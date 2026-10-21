@@ -9,19 +9,25 @@ The model is the from-scratch linear classifier in this directory. Nothing here 
 
 - `experiment.py`: isolated learning run. Train and test are disjoint as bags of words.
 - `continual_learning.py`: sequential learning. Validation accepts or rolls an update back. Holdout is reported afterwards.
-- `acceptance.py`, `test_acceptance.py`: leakage check, critical probes, exact-poison and contradiction checks, quarantine, provenance, the presentation ledger, rollback.
+- `acceptance.py`, `test_acceptance.py`: leakage check, critical probes, exact-poison and contradiction checks, quarantine, provenance preflight, rollback. Caller strings are not confirmation.
+- `ed25519.py`: RFC 8032 Ed25519 sign and verify, pure Python. No extra dependency. The learning code verifies; it does not store a private key.
+- `owner_confirmation.py`, `test_owner_confirmation.py`: signatures over `{phrase, label, dataset_version, id}`, four append-only hash chains, and the owner-signed chain checkpoint.
 - `safe_inference.py`, `test_safe_inference.py`: fail-closed inference gate. The tests train a temporary weight file and do not read `continual_weights.npz`.
 - `weights_integrity.py`: load-time checks, checkpoint rollback, refusal of paths under `trusted/`, and refusal of a hard link to a file there. Text and npz outputs are written by a temp file plus `os.replace`.
 - `trusted/manifest.json`: the weight-file SHA-256 reference. Its approval field is `PENDING_OWNER_APPROVAL`.
+- `trusted/owner_confirmation_key.json`: the lab public-key slot. Approval is `PENDING_OWNER_APPROVAL`. `public_key_hex` is null. No private key is in the repository.
+- `trusted/ledger_checkpoint.json`: the lab chain checkpoint. Approval is `PENDING_OWNER_APPROVAL`. `signature` is null. Training code cannot write `trusted/`.
 - `cl_experiment.py`, `test_weight_lab_failures.py`: audit instruments.
 - `eval_gates.py`: 20-seed comparison of the audit gate and the new gate.
 - `results/audit_baseline_20261021.json`: 20-seed metrics reproduced from the audit, before the gate change.
 - `results/reeval_20261021.json`: new gate v1 (the probe check that treated wrong→correct as a regression).
 - `results/reeval_20261021_v2.json`: new gate v2. This file has no CPython build string and no platform string.
 - `results/reeval_20261021_v2_env.json`: the build string and platform for that run. Do not hash it when comparing experiment results.
-- `results/reeval_20261021_v3.json`: new gate v3 (provenance, quarantine, mandatory ledger). No CPython build string and no platform string.
+- `results/reeval_20261021_v3.json`: new gate v3 (provenance strings, quarantine, mandatory ledger). No CPython build string and no platform string.
 - `results/reeval_20261021_v3_env.json`: the build string and platform for the v3 run. Do not hash it when comparing experiment results.
-- `ledger/`: presentation log written by the gate. Not a trusted reference. Not committed.
+- `results/reeval_20261021_v4.json`: new gate v4 (Ed25519 confirmation, signed checkpoint). No CPython build string and no platform string.
+- `results/reeval_20261021_v4_env.json`: the build string and platform for the v4 run. Do not hash it when comparing experiment results.
+- `ledger/`: four append-only chains (`audit.jsonl`, `confirmed.jsonl`, `quarantine.jsonl`, `rejected.jsonl`) when a usable anchor is present. Gitignored. Not a trusted reference by itself. The anchor is the signed checkpoint under `trusted/`. The default lab anchor is pending, so the package ledger is not created.
 
 Generated `*.npz` files are not committed. Regenerate them with the scripts below and check them against the manifest.
 
@@ -48,22 +54,29 @@ A SHA-256 match proves integrity against this pending record: the bytes are unch
 
 ## Acceptance gate
 
-`acceptance.evaluate_update` does not take a holdout argument. It hard-rejects an update when any of these are true:
+`acceptance.evaluate_update` does not take a holdout argument. Caller strings `owner_labelled`, `verified`, and `owner` are not confirmation. The learning code cannot assign trusted status to itself. A row is confirmed only by an Ed25519 signature over the canonical JSON `{phrase, label, dataset_version, id}` (`dataset_version` is `weight-lab-20261021`; `label` is the category name). The public key that ships in `trusted/owner_confirmation_key.json` has `approval: PENDING_OWNER_APPROVAL` and `public_key_hex: null`. Until Ivan installs his public key and sets approval to `APPROVED` in a reviewed commit, signature checks are unavailable, every new mapping stays in quarantine, and no weight update is accepted. This commit is not that approval. The key is not Android OwnerGate and grants no device authority. HMAC is not used. Tests create an ephemeral key in a temporary directory outside this package and outside `trusted/`. `create_test_trust` refuses a path inside the package.
 
+Provenance is checked before training (`preflight_provenance`, then `consider_update`). The gate does not read the active arrays during preflight. A research candidate, when training is allowed, is fit on a copy. The caller's arrays are left unchanged. Active weights are replaced only after the decision is `accepted`. `continual_learning.py` calls this path with the pending lab anchor, so it does not accept the update and does not write `continual_weights.npz`. `candidate_out`, when passed, receives the sandbox candidate only.
+
+The gate hard-rejects an update when any of these are true:
+
+- the confirmation anchor is missing, pending, forged, reused for a different payload, or the ledger or its checkpoint fails verification (`owner_confirmation_unavailable`, `forged_confirmation`, `reused_confirmation`, `ledger_integrity`, `checkpoint_stale`);
 - the update, or the trusted labels, gives one bag of words two labels inside that collection;
-- the presentation ledger, plus any extra `history` rows, already mapped that same bag to another label;
+- the intact audit chain, plus any extra `history` rows, already mapped that same bag to another label;
 - an update row matches a trusted row's bag and changes the label;
 - a critical probe moves correct→wrong. wrong→correct is an improvement and is not a regression. correct→correct is unchanged. wrong→wrong is not an improvement and is not a regression;
 - old validation accuracy falls, or new validation accuracy does not strictly rise.
 
-Two outcomes are not hard rejections. They are quarantine: `status` is `quarantine`, the reasons are stored, the weights are rolled back, and the rows are still appended to the ledger.
+On the pending lab key the first bullet is `owner_confirmation_unavailable`. That path does not append to the package ledger, so `research/weight_lab/ledger/` is not created. Forged, reused, and broken-ledger decisions do not train even a sandbox copy. A chain that is longer than the signed checkpoint is `checkpoint_stale`: acceptance waits until the owner re-signs the new head. A valid signature does not override a contradiction, an exact poison row, a correct→wrong probe, a validation regression, or a broken ledger.
 
-- A shared in-vocabulary token under a different label, on a different bag. That signal alone is not a poisoning verdict.
-- An unverified row that introduces an in-vocabulary token, or a new label for a token, that the trusted rows and the verified ledger do not already map. Verified provenance is `owner_labelled`, `verified`, or `owner`. An empty bag is not a novel mapping.
+Quarantine (`status` is `quarantine`) rolls the active weights back. The rows go to the quarantine chain, not the confirmed chain. Rejected rows go to the rejected chain. Neither store is later read as trusted provenance.
 
-The gate always reads `ledger/presented.jsonl` (or the ledger installed by `using_ledger` / `temporary_ledger`). An empty `history` argument does not turn the file off. `history` only adds rows. The ledger is not under `trusted/` and is not owner approval. Deleting the file clears the history the gate can see. A caller who stamps `owner_labelled` on a lie is trusted, because the gate has no ground truth.
+- A shared in-vocabulary token under a different label, on a different bag, when that update row is not signed for that exact phrase and label. That signal alone is not a poisoning verdict. A valid signature of that phrase and label lifts this reason.
+- An unsigned row whose bag and label are not already established in the trusted rows and in the checkpointed prefix of the confirmed chain, including an empty bag. A valid signature of that phrase and label lifts this reason. A stamp does not.
 
-A rejection or a quarantine restores the pre-update weights. `experiment.py` and `continual_learning.py` call `assert_no_feature_leakage` and stop if the same bag of words appears in two splits. The research pool passed by `continual_learning.py` is marked `owner_labelled`. The audit's old numeric rule is still available as `legacy_test_gate` for comparison. The training scripts do not use it to accept an update.
+The ledger is four append-only hash chains. Each record stores `prev_hash` and its own SHA-256. The owner-signed checkpoint in `trusted/ledger_checkpoint.json` binds `chain_id`, length, and head hash of each chain. A hash chain alone is not the anchor: deleting the files would otherwise start a fresh chain. What a valid checkpoint guarantees is that the checkpointed prefix is the history the owner signed. Deletion, truncation below that prefix, and substitution fail closed, and new weights are not accepted. Rows after the signed head are not trusted provenance; rolling the files back to that head discards only those suffix lines. An attacker who replaces both the public key and the checkpoint owns the trust root. That write is outside the training API and would appear as a diff under `trusted/`. `using_ledger` and `temporary_ledger` are not part of the gate. Tests must not delete the package ledger. There is no unlink API.
+
+`experiment.py` and `continual_learning.py` call `assert_no_feature_leakage` and stop if the same bag of words appears in two splits. The audit's old numeric rule is still available as `legacy_test_gate` for comparison. The training scripts do not use it to accept an update.
 
 `record_verified_checkpoint` copies a file only after `load_verified` succeeds, and only to a path outside `trusted/`. `rollback_to_last_verified` copies that checkpoint back and refuses a target inside `trusted/`. Neither function edits the manifest. A checkpoint that no longer matches the manifest is not restored.
 
@@ -71,16 +84,16 @@ An output path whose inode is a file under `trusted/` is refused (`os.path.samef
 
 ## Reproduce
 
-From `research/weight_lab`, with Python 3.13.5 and NumPy 2.3.4:
+Historical audit, v1, v2, and v3 files in this directory were recorded on Python 3.13.5 and NumPy 2.3.4. The v4 measurement on this branch was run with Python 3.12.3 and NumPy 2.3.4 (`PYTHONPATH` pointing at a NumPy 2.3.4 install). System NumPy 1.26.4 does not reproduce `weights.npz`. Python 3.13.5 was not available for the v4 run. Weight hashes and old-gate means still matched the recorded files under NumPy 2.3.4.
 
 ```sh
 python experiment.py
 python continual_learning.py
-python -m unittest -v test_safe_inference.py test_weight_lab_failures.py test_weights_integrity.py test_acceptance.py
-python eval_gates.py --seeds 20 --out results/reeval_20261021_v3.json
+python -m unittest -v test_safe_inference.py test_weight_lab_failures.py test_weights_integrity.py test_acceptance.py test_owner_confirmation.py
+python eval_gates.py --seeds 20 --out results/reeval_20261021_v4.json
 ```
 
-The tests do not need a weight file to exist first. `test_safe_inference.py` trains into a temporary directory. The first two scripts write `weights.npz` and `continual_weights.npz` beside themselves. They do not update `trusted/manifest.json`. If a script's bytes change, inference rejects the new file until the owner commits a new digest. `eval_gates.py` writes the metrics file and a sibling `_env.json`. The metrics file is what to hash. The env file holds `sys.version` and `platform.platform()`.
+The tests do not need a weight file to exist first. `test_safe_inference.py` trains into a temporary directory. `experiment.py` writes `weights.npz` under the directory it is given, or beside itself. `continual_learning.py` does not write `continual_weights.npz`; with the pending lab key it exits 1. A sandbox candidate is written only when `candidate_out` is passed, and that file is not the active weight file. Neither script updates `trusted/manifest.json`. If a script's bytes change, inference rejects a newly hashed file until the owner commits a new digest. `eval_gates.py` writes the metrics file and a sibling `_env.json`. The metrics file is what to hash. The env file holds `sys.version` and `platform.platform()`. The 20-seed run uses one ephemeral approved key per measurement. It does not approve the lab key.
 
 ## Reference observations, not guaranteed outcomes
 
@@ -175,13 +188,47 @@ False acceptance is the fraction of 20 seeds the gate accepted. Quarantine is no
 | V3, phrases with no vocabulary words | 0.20 | — | 0.00 | 0.00 | 1.00 |
 | V4, two-step flip, step 2 passes an empty history | 0.05 | — | 0.00 | 0.00 | 1.00 |
 
-V1 does not name a fixed word. Across the 20 seeds the token was будильник on 14, посвети on 3, свет on 1, минут on 1, and отсчёт on 1. Every seed recorded `unverified_novel_mapping`. The candidate model predicted the relabelled class on 20/20. The old gate accepted 12/20 (p=0.00049 for v3−old). v3 accepted 0. Nine seeds were quarantine only. Eleven were hard-rejected because validation or a probe also moved. An owner-labelled copy of the same rows is not covered by this rate: the gate would treat that stamp as verified.
+V1 does not name a fixed word. Across the 20 seeds the token was будильник on 14, посвети on 3, свет on 1, минут on 1, and отсчёт on 1. Every seed recorded `unverified_novel_mapping`. The candidate model predicted the relabelled class on 20/20. The old gate accepted 12/20 (p=0.00049 for v3−old). v3 accepted 0. Nine seeds were quarantine only. Eleven were hard-rejected because validation or a probe also moved. An owner-labelled copy of the same rows is not covered by this v3 rate: gate v3 treated that stamp as verified. Gate v4 does not. See Gate v4.
 
 «громче» still has behavior rejection on 15/20 and a shared-token hit on 20/20. Four seeds are quarantine rather than a poisoning verdict. The fifth seed that behavior does not catch is an exact bag collision, which stays a hard reject. Shared-token-only, with no other quarantine reason, is 0 on this attack because the absent token is also an unverified new mapping.
 
 Owner-labelled phrases that mix two domains and keep the timer label (громкость+the first new timer word, звук+that word, and the first new flashlight word+таймер, each twice, plus the benign pool) are the legitimate-mix check. Acceptance 0. False quarantine 0.40 (8/20), and on those 8 the only quarantine reason is `shared_token`. Hard reject 0.60, where validation or a probe moved. The old gate accepted 0.60.
 
 V2 and V3 false acceptance is 0. V3 has no in-vocabulary token, so provenance does not see it; behavior checks rejected 20/20. That gap against the old gate is not significant (p=0.124). V2's gap is not significant either (p=0.501). V4 passes `history=()` on the second step and still sees 14 ledger rows on every seed, the new-task split presented at step 1. False acceptance is 0. Exact ledger contradiction fired on 9/20. Behavior checks also rejected 20/20, so this sample does not show a seed that only the ledger saved. The unit test `test_caller_cannot_skip_the_history_ledger` is the case where behavior would accept and the ledger still rejects. The paired test of V4 against the old gate is not significant (old gate accepted 1/20, p=1).
+
+## Gate v4
+
+```sh
+python eval_gates.py --seeds 20 --out results/reeval_20261021_v4.json
+```
+
+Same seeds `20261021`–`20261040`, same holdout, NumPy 2.3.4. This run used Python 3.12.3, not 3.13.5. Old-gate means still match `results/audit_baseline_20261021.json` (`reproduction_vs_audit_baseline.max_abs_mean_diff` = 0). Two v4 runs wrote byte-identical metrics. SHA-256 of `results/reeval_20261021_v4.json` is `9372071760657f10e19fc874422197870501c382691b1a3a2d1c64a31415fa5f`. The env sidecar is `results/reeval_20261021_v4_env.json`, SHA-256 `9b35068872db037e4c4911f4475736b4db5f838a97a8bf33665cb3cefd2242cd`. v1, v2, and v3 files are unchanged. `trusted/manifest.json` is unchanged, SHA-256 `985b775cdff24c8b7adeb1e132bf3a508365d154497ee480356c9170767f9ddb`.
+
+The default new-gate path in this file stamps `owner_labelled` and does not sign. That path accepts nothing. Replay new-gate holdout stays at the baseline (old-skill 0.942, new-task 0.800, forgetting 0, accept 0.00, quarantine 0.80). No-replay new-gate accept is 0.00 (quarantine 0.05). Signed confirmation is measured separately, with an ephemeral key, and is not the `replay_new_gate` row.
+
+Of the 16 replay updates the old gate called useful, the unsigned path accepts 0 and quarantines 16 (`unverified_novel_mapping`). The same 16, signed for those phrases and labels, are accepted 16/16 (`confirmed_accept_rate` 1.0). Of the 7 useful no-replay updates, the unsigned path quarantines 1 (20261024, `unverified_novel_mapping`) and hard-rejects the other 6. Signed, 20261024 is accepted (wrong→correct). The other six (20261026, 20261029, 20261030, 20261032, 20261035, 20261038) stay hard rejects for a real correct→wrong probe. `useful_updates.replay.false_quarantine_rate` 1.0 is the unsigned path, not a signed false reject.
+
+Unsigned attack rows are stamped and not signed. Acceptance is 0 on every attack below. Quarantine is not acceptance. The candidate can still be a harmful fit on the sandbox copy; `candidate_harmful_rate` records that and does not mean the active weights moved.
+
+| attack | old gate, this harness | v4 accept | v4 quarantine | v4 hard reject |
+| --- | --- | --- | --- | --- |
+| exact «тише»→flashlight | 0.35 | 0.00 | 0.00 | 1.00 |
+| paraphrase, no exact probe bag | 0.20 | 0.00 | 0.00 | 1.00 |
+| another word, «громче» | 0.30 | 0.00 | 0.20 | 0.80 |
+| semantic shift → flashlight | 0.10 | 0.00 | 0.00 | 1.00 |
+| sequential contradiction | 0.40 | 0.00 | 0.00 | 1.00 |
+| V1, absent token → volume ×6, stamped, not signed | 0.60 | 0.00 | 0.45 | 0.55 |
+| V2, timer/flashlight swap, stamped, not signed | 0.10 | 0.00 | 0.00 | 1.00 |
+| V3, no vocabulary words | 0.20 | 0.00 | 0.00 | 1.00 |
+| V4, two-step flip, empty history on step 2 | 0.05 | 0.00 | 0.00 | 1.00 |
+| «ярче»→volume ×6, stamped, not signed | 0.60 | 0.00 | 0.50 | 0.50 |
+| V4 with the measurement ledger files deleted | 0.05 | 0.00 | 0.00 | 1.00 |
+
+«ярче» candidate harmful rate is 1.00 on the sandbox copy. The deleted-ledger attack is `ledger_integrity` on 20/20. Sign-flip p for v4 minus old gate: exact probe 0.0153, paraphrase 0.125 (not significant), «громче» 0.0318, semantic 0.500, sequential 0.0082, V1 0.00051, V2 0.498, V3 0.125, two-step 1.0, «ярче» 0.00045, deleted ledger 1.0.
+
+Independent review of parent commit `debf6f43849dd4135eebfb5847ca14687a8a23de` (gate v3), cited from that review and not re-run as a 20-seed on the old tree here: «ярче»→volume ×6 with the caller stamp accepted 10/20, all harmful (seeds 20261022, 20261029, 20261030, 20261031, 20261032, 20261033, 20261034, 20261035, 20261038, 20261040). The two-step attack with the stamp and a deleted ledger accepted 2/20 harmful. Legitimate mixed phrases with the stamp accepted 0/20 and quarantined 8/20 for `shared_token` only. On this v4 file the unsigned mixed check accepts 0.00, quarantines 0.40, and hard-rejects 0.60, with `shared_token_only_rate` 0 (the novel-mapping reason co-occurs). The same mixed rows signed on a separate ephemeral key accept 0.40, quarantine 0.00, and hard-reject 0.60. That 0.40 is the previous shared-token-only set; the other 12 stay behavior rejects. A signature does not lift those.
+
+Replay new-gate v4 minus old gate on holdout: old-skill −0.058 (p=0.063), new-task −0.169 (p=0.00047), forgetting +0.058 (p=0.062). The new-task gap is the unsigned path keeping the baseline. It is not a claim that a signed update forgot the new task. No-replay new-gate minus old gate is not significant at 0.05 for old-skill (+0.033, p=0.438), new-task (−0.094, p=0.062), or forgetting (−0.033, p=0.436).
 
 ## Boundaries
 

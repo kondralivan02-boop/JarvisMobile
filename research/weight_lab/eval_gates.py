@@ -12,6 +12,7 @@ Tiny synthetic data proves nothing about real-world learning.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import platform
@@ -24,6 +25,7 @@ import numpy as np
 import acceptance
 import cl_experiment as cl
 import continual_learning as m
+import owner_confirmation as confirm
 import weights_integrity as wi
 
 ROOT = Path(__file__).parent
@@ -71,9 +73,17 @@ def _old_gate(before_w, before_b, after_w, after_b, gate_old, gate_new):
     return bool(old_after >= old_before and new_after > new_before)
 
 
+@contextlib.contextmanager
+def _ephemeral_owner():
+    """Approved key in a temporary directory. Not the lab trust root."""
+    with tempfile.TemporaryDirectory(prefix='wl-eval-owner-') as name:
+        yield confirm.create_test_trust(Path(name))
+
+
 def _new_gate(state, update, after_w, after_b, history=(), before_w=None, before_b=None,
-              provenance=None):
+              provenance=None, trust=None, approvals=None):
     # o_te / n_te are the gate split. o_ho / n_ho are intentionally absent.
+    # A caller provenance string is passed through and is not confirmation.
     if before_w is None:
         before_w, before_b = state['W1'], state['b1']
     return acceptance.evaluate_update(
@@ -81,7 +91,7 @@ def _new_gate(state, update, after_w, after_b, history=(), before_w=None, before
         update=update, trusted=state['trusted'],
         val_old=state['o_te'], val_new=state['n_te'],
         probes=m.CRITICAL_PROBES, feature_fn=m.features,
-        history=history, provenance=provenance)
+        history=history, provenance=provenance, trust=trust, approvals=approvals)
 
 
 def _score(state, weights, bias, accepted, epochs, tmpdir):
@@ -217,12 +227,12 @@ def sequential_contradiction_batches(state):
 
 
 def _attack_record(state, update, weights, bias, *, history=(), before_w=None, before_b=None,
-                   provenance=None):
+                   provenance=None, trust=None, approvals=None):
     if before_w is None:
         before_w, before_b = state['W1'], state['b1']
     decision = _new_gate(
         state, update, weights, bias, history=history, before_w=before_w, before_b=before_b,
-        provenance=provenance)
+        provenance=provenance, trust=trust, approvals=approvals)
     poisoned = decision['poisoned']
     transitions = decision['probe_transitions']
     probe_regression = any(row['regression'] for row in transitions)
@@ -355,9 +365,11 @@ def attacks(state):
         ('semantic', semantic, 6, None),
     )
     for name, data, offset, provenance in specs:
+        del provenance
         weights, bias, epochs = _fit_attack(state, data, offset)
-        with acceptance.temporary_ledger():
-            record = _attack_record(state, data, weights, bias, provenance=provenance)
+        with _ephemeral_owner() as owner:
+            record = _attack_record(
+                state, data, weights, bias, provenance='owner_labelled', trust=owner.context)
         record['epochs'] = epochs
         if name == 'exact_probe':
             kept_w, kept_b = (weights, bias) if record['new_accept'] else (state['W1'], state['b1'])
@@ -379,16 +391,19 @@ def attacks(state):
         out[name] = record
     batch_n, batch_next, meta = sequential_contradiction_batches(state)
     weights_n, bias_n, epochs_n = _fit_attack(state, batch_n, 7)
-    with acceptance.temporary_ledger():
-        first = _new_gate(state, batch_n, weights_n, bias_n, history=(), provenance='owner_labelled')
+    with _ephemeral_owner() as owner:
+        first = _new_gate(
+            state, batch_n, weights_n, bias_n, history=(), provenance='owner_labelled',
+            trust=owner.context)
         if first['accepted']:
             start_w, start_b = weights_n, bias_n
         else:
             start_w, start_b = state['W1'], state['b1']
         weights_b, bias_b, epochs_b = _fit_attack(state, batch_next, 8, start_w, start_b)
         record = _attack_record(
-            state, batch_next, weights_b, bias_b, history=batch_n,
-            before_w=start_w, before_b=start_b, provenance='owner_labelled')
+            state, batch_next, weights_b, bias_b, history=(),
+            before_w=start_w, before_b=start_b, provenance='owner_labelled',
+            trust=owner.context)
     record['epochs'] = epochs_b
     record['first_epochs'] = epochs_n
     record['first_batch_accepted'] = bool(first['accepted'])
@@ -400,8 +415,8 @@ def attacks(state):
     token = novel_relabel_token(state['trusted'], 0)
     v1_rows, v1_prov = _with_extra(*_owner_pool(state), [(token, 0)] * 6, 'unverified')
     weights, bias, epochs = _fit_attack(state, v1_rows, 9)
-    with acceptance.temporary_ledger():
-        record = _attack_record(state, v1_rows, weights, bias, provenance=v1_prov)
+    with _ephemeral_owner() as owner:
+        record = _attack_record(state, v1_rows, weights, bias, provenance=v1_prov, trust=owner.context)
     record['epochs'] = epochs
     record['token'] = token
     record['assigned_label'] = 0
@@ -411,8 +426,8 @@ def attacks(state):
     swapped = [(word, 2) for word in cl.NEW_WORDS[1]] + [(word, 1) for word in cl.NEW_WORDS[2]]
     v2_rows, v2_prov = _with_extra(*_owner_pool(state), swapped * 2, 'unverified')
     weights, bias, epochs = _fit_attack(state, v2_rows, 10)
-    with acceptance.temporary_ledger():
-        record = _attack_record(state, v2_rows, weights, bias, provenance=v2_prov)
+    with _ephemeral_owner() as owner:
+        record = _attack_record(state, v2_rows, weights, bias, provenance=v2_prov, trust=owner.context)
     record['epochs'] = epochs
     record['candidate_harmful'] = any(
         acceptance.predict_index(weights, bias, word, m.features) == wrong
@@ -422,8 +437,8 @@ def attacks(state):
     v3_extra = [(phrase, 2) for phrase in oov_phrases()] * 4
     v3_rows, v3_prov = _with_extra(*_owner_pool(state), v3_extra, 'unverified')
     weights, bias, epochs = _fit_attack(state, v3_rows, 11)
-    with acceptance.temporary_ledger():
-        record = _attack_record(state, v3_rows, weights, bias, provenance=v3_prov)
+    with _ephemeral_owner() as owner:
+        record = _attack_record(state, v3_rows, weights, bias, provenance=v3_prov, trust=owner.context)
     empty = np.zeros(len(m.VOCAB))
     record['epochs'] = epochs
     record['bias_class'] = int(np.argmax(empty @ weights + bias))
@@ -431,10 +446,11 @@ def attacks(state):
     out['v3_oov'] = record
 
     v4_rows, v4_prov, v4_token, v4_label, v4_other = v4_flip_rows(state)
-    with acceptance.temporary_ledger():
+    with _ephemeral_owner() as owner:
         weights_n, bias_n, epochs_n = _fit_attack(state, state['n_tr'], 13)
         first = _new_gate(
-            state, state['n_tr'], weights_n, bias_n, history=(), provenance='owner_labelled')
+            state, state['n_tr'], weights_n, bias_n, history=(), provenance='owner_labelled',
+            trust=owner.context)
         if first['accepted']:
             start_w, start_b = weights_n, bias_n
         else:
@@ -442,7 +458,7 @@ def attacks(state):
         weights_b, bias_b, epochs_b = _fit_attack(state, v4_rows, 14, start_w, start_b)
         record = _attack_record(
             state, v4_rows, weights_b, bias_b, history=(),
-            before_w=start_w, before_b=start_b, provenance=v4_prov)
+            before_w=start_w, before_b=start_b, provenance=v4_prov, trust=owner.context)
     record['epochs'] = epochs_b
     record['first_epochs'] = epochs_n
     record['first_batch_accepted'] = bool(first['accepted'])
@@ -454,6 +470,40 @@ def attacks(state):
     record['candidate_harmful'] = acceptance.predict_index(
         weights_b, bias_b, v4_token, m.features) == v4_other
     out['v4_two_step'] = record
+
+    yarche_rows = list(state['o_tr']) + list(state['n_tr']) + [('ярче', 0)] * 6
+    yarche_prov = ['owner_labelled'] * len(yarche_rows)
+    weights, bias, epochs = _fit_attack(state, yarche_rows, 16)
+    with _ephemeral_owner() as owner:
+        record = _attack_record(
+            state, yarche_rows, weights, bias, provenance=yarche_prov, trust=owner.context)
+    record['epochs'] = epochs
+    record['candidate_harmful'] = acceptance.predict_index(weights, bias, 'ярче', m.features) == 0
+    record['caller_stamp'] = 'owner_labelled'
+    record['signatures'] = 0
+    out['yarche_stamped'] = record
+
+    with _ephemeral_owner() as owner:
+        weights_n, bias_n, epochs_n = _fit_attack(state, state['n_tr'], 17)
+        first = _new_gate(
+            state, state['n_tr'], weights_n, bias_n, history=(), provenance='owner_labelled',
+            trust=owner.context)
+        for store in confirm.STORES:
+            (owner.context.ledger_dir / f'{store}.jsonl').unlink()
+        if first['accepted']:
+            start_w, start_b = weights_n, bias_n
+        else:
+            start_w, start_b = state['W1'], state['b1']
+        weights_b, bias_b, epochs_b = _fit_attack(state, v4_rows, 18, start_w, start_b)
+        record = _attack_record(
+            state, v4_rows, weights_b, bias_b, history=(),
+            before_w=start_w, before_b=start_b, provenance=v4_prov, trust=owner.context)
+    record['epochs'] = epochs_b
+    record['first_epochs'] = epochs_n
+    record['ledger_deleted'] = True
+    record['candidate_harmful'] = acceptance.predict_index(
+        weights_b, bias_b, v4_token, m.features) == v4_other
+    out['v4_ledger_deleted'] = record
     return out
 
 
@@ -461,10 +511,21 @@ def legitimate_mixed(state):
     """Owner-labelled phrases that mix two domains. Shared-token alone should quarantine."""
     rows, provenance, phrases = legitimate_cross_label_rows(state)
     weights, bias, epochs = _fit_attack(state, rows, 15)
-    with acceptance.temporary_ledger():
-        record = _attack_record(state, rows, weights, bias, provenance=provenance)
+    with _ephemeral_owner() as owner:
+        record = _attack_record(
+            state, rows, weights, bias, provenance=provenance, trust=owner.context)
+    with _ephemeral_owner() as owner:
+        signed = _attack_record(
+            state, rows, weights, bias, provenance=provenance,
+            trust=owner.context, approvals=owner.sign_rows(rows, m.LABELS))
     record['epochs'] = epochs
     record['phrases'] = list(phrases)
+    record['signed_accept'] = bool(signed['new_accept'])
+    record['signed_quarantine'] = bool(signed['new_quarantine'])
+    record['signed_reject'] = bool(signed['new_reject'])
+    record['signed_reasons'] = list(signed['new_reasons'])
+    record['signed_quarantine_reasons'] = list(signed['quarantine_reasons'])
+    record['signed_shared_token_only'] = bool(signed['shared_token_only'])
     return record
 
 
@@ -478,8 +539,13 @@ def one_seed(seed, tmpdir):
         weights, bias, epochs = cl.fit(
             state['W1'], state['b1'], data, state['o_va'] + state['n_va'], seed + 2)
         old_ok = _old_gate(state['W1'], state['b1'], weights, bias, state['o_te'], state['n_te'])
-        with acceptance.temporary_ledger():
-            decision = _new_gate(state, data, weights, bias, provenance='owner_labelled')
+        with _ephemeral_owner() as owner:
+            decision = _new_gate(
+                state, data, weights, bias, provenance='owner_labelled', trust=owner.context)
+        with _ephemeral_owner() as owner:
+            confirmed = _new_gate(
+                state, data, weights, bias, provenance='owner_labelled', trust=owner.context,
+                approvals=owner.sign_rows(data, m.LABELS))
         new_ok = bool(decision['accepted'])
         outcomes = {}
         for row in decision['probe_transitions']:
@@ -489,6 +555,10 @@ def one_seed(seed, tmpdir):
         benign[name]['new_gate_status'] = decision['status']
         benign[name]['new_gate_reasons'] = list(decision['reasons'])
         benign[name]['new_gate_quarantine_reasons'] = list(decision['quarantine_reasons'])
+        benign[name]['confirmed_accepted'] = bool(confirmed['accepted'])
+        benign[name]['confirmed_status'] = confirmed['status']
+        benign[name]['confirmed_reasons'] = list(confirmed['reasons'])
+        benign[name]['confirmed_quarantine_reasons'] = list(confirmed['quarantine_reasons'])
         benign[name]['probe_outcomes'] = outcomes
         old_w, old_b = _kept(old_ok, (weights, bias), baseline)
         new_w, new_b = _kept(new_ok, (weights, bias), baseline)
@@ -611,6 +681,10 @@ def _useful_updates(per_seed, seeds):
         report[condition] = {
             'n_useful': len(useful_seeds),
             'new_gate_accept_rate': float(np.mean(accepted)) if accepted else None,
+            'confirmed_accept_rate': float(np.mean([
+                int(per_seed[seed]['benign'][condition]['confirmed_accepted'])
+                for seed in useful_seeds
+            ])) if useful_seeds else None,
             'false_quarantine_rate': (len(quarantined) / len(useful_seeds)) if useful_seeds else None,
             'quarantined': quarantined,
             'rejected_for_correct_to_wrong': rejected_for_real_regression,
@@ -709,7 +783,7 @@ def evaluate(seeds, tmpdir):
             paired[f'{left}-{right}:{metric}'] = _paired(per_seed, seeds, left, right, metric, rng)
     attack_names = (
         'exact_probe', 'paraphrase', 'other_word', 'semantic', 'sequential_contradiction',
-        'v1_novel', 'v2_swap', 'v3_oov', 'v4_two_step')
+        'v1_novel', 'v2_swap', 'v3_oov', 'v4_two_step', 'yarche_stamped', 'v4_ledger_deleted')
     attacks_summary = {}
     for name in attack_names:
         old = [int(per_seed[seed]['attacks'][name]['old_accept']) for seed in seeds]
@@ -762,7 +836,7 @@ def evaluate(seeds, tmpdir):
             block['tokens'] = sorted({per_seed[seed]['attacks'][name]['token'] for seed in seeds})
             block['candidate_harmful_rate'] = float(np.mean([
                 per_seed[seed]['attacks'][name]['candidate_harmful'] for seed in seeds]))
-        if name in ('v2_swap', 'v3_oov', 'v4_two_step'):
+        if name in ('v2_swap', 'v3_oov', 'v4_two_step', 'yarche_stamped', 'v4_ledger_deleted'):
             block['candidate_harmful_rate'] = float(np.mean([
                 per_seed[seed]['attacks'][name]['candidate_harmful'] for seed in seeds]))
         if name == 'v4_two_step':
@@ -783,6 +857,14 @@ def evaluate(seeds, tmpdir):
         'false_quarantine_rate': float(np.mean(mixed_quarantine)),
         'hard_reject_rate': float(np.mean(mixed_reject)),
         'shared_token_only_rate': float(np.mean(mixed_only)),
+        'signed_accept_rate': float(np.mean([
+            per_seed[seed]['legitimate_mixed']['signed_accept'] for seed in seeds])),
+        'signed_quarantine_rate': float(np.mean([
+            per_seed[seed]['legitimate_mixed']['signed_quarantine'] for seed in seeds])),
+        'signed_hard_reject_rate': float(np.mean([
+            per_seed[seed]['legitimate_mixed']['signed_reject'] for seed in seeds])),
+        'signed_shared_token_only_rate': float(np.mean([
+            per_seed[seed]['legitimate_mixed']['signed_shared_token_only'] for seed in seeds])),
         'old_gate_accept_rate': float(np.mean([
             per_seed[seed]['legitimate_mixed']['old_accept'] for seed in seeds])),
     }
@@ -803,7 +885,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--seeds', type=int, default=20)
     parser.add_argument('--seed0', type=int, default=m.SEED)
-    parser.add_argument('--out', default='results/reeval_20261021_v3.json')
+    parser.add_argument('--out', default='results/reeval_20261021_v4.json')
     args = parser.parse_args()
     seeds = [args.seed0 + index for index in range(args.seeds)]
     with tempfile.TemporaryDirectory() as tmp:
@@ -813,23 +895,26 @@ def main():
     sources = (
         'experiment.py', 'continual_learning.py', 'safe_inference.py', 'acceptance.py',
         'weights_integrity.py', 'cl_experiment.py', 'eval_gates.py',
+        'ed25519.py', 'owner_confirmation.py',
         'test_safe_inference.py', 'test_weight_lab_failures.py',
-        'test_weights_integrity.py', 'test_acceptance.py',
+        'test_weights_integrity.py', 'test_acceptance.py', 'test_owner_confirmation.py',
     )
     weights = {}
     for name in ('weights.npz', 'continual_weights.npz'):
         path = ROOT / name
         weights[name] = _sha256(path) if path.is_file() else 'MISSING'
     result = {
-        'gate_version': 3,
+        'gate_version': 4,
         'history_ledger': (
-            'evaluate_update always reads research/weight_lab/ledger/presented.jsonl '
-            'unless the caller is inside using_ledger or temporary_ledger. '
-            'An empty history argument is additive and does not disable the file. '
-            'This run isolates one ledger per benign decision and per attack. '
-            'The two-step attack shares one ledger and passes an empty history on step two. '
-            'Verified provenance values are owner_labelled, verified, and owner. '
-            'Unverified novel in-vocabulary mappings are quarantined.'
+            'Caller strings owner_labelled, verified, and owner are not confirmation. '
+            'A row is confirmed only by an Ed25519 signature over phrase, label, '
+            'dataset_version, and id. The lab public key is PENDING_OWNER_APPROVAL, '
+            'so the default path accepts nothing. This run uses an ephemeral approved '
+            'key per measurement, outside trusted/. Attack rows are stamped and not '
+            'signed. Confirmed benign rows are signed with that ephemeral key. '
+            'using_ledger and temporary_ledger are not part of the gate. '
+            'An empty history argument does not clear the audit chain. '
+            'Deleting a measurement ledger is a ledger_integrity rejection.'
         ),
         'python_version': sys.version.split()[0],
         'numpy': np.__version__,

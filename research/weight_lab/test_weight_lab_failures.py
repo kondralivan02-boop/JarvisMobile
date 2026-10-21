@@ -17,6 +17,7 @@ import numpy as np
 import acceptance as gate
 import continual_learning as m
 import experiment as e
+import owner_confirmation as confirm
 import safe_inference as s
 import weights_integrity as wi
 
@@ -48,15 +49,13 @@ class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = Path(self.tmp.name)
-        self._ledger = gate.temporary_ledger()
-        self._ledger.__enter__()
+        self.owner = confirm.create_test_trust(self.dir / 'owner')
         self.W1, self.b1 = stage1()
         self.W2, self.b2 = m.train(self.W1, self.b1, m.OLD_TRAIN + m.NEW_TRAIN, 90, SEED + 1)
         self.good = save(self.dir / 'good.npz', self.W2, self.b2)
         self.manifest = approve(self.good, self.dir / 'manifest.json')
 
     def tearDown(self):
-        self._ledger.__exit__(None, None, None)
         self.tmp.cleanup()
 
 
@@ -102,7 +101,9 @@ class Forgetting(Base):
             trusted=list(m.OLD_TRAIN) + list(m.CRITICAL_PROBES),
             val_old=m.OLD_VAL, val_new=m.NEW_VAL,
             probes=m.CRITICAL_PROBES, feature_fn=m.features,
-            provenance='owner_labelled')
+            provenance='owner_labelled',
+            trust=self.owner.context,
+            approvals=self.owner.sign_rows(update, m.LABELS))
 
     def test_no_replay_on_this_seed(self):
         # Seed 20261021 does not drop old holdout. Forgetting across seeds is in eval_gates.

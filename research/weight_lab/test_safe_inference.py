@@ -7,6 +7,7 @@ import numpy as np
 
 import acceptance
 import continual_learning as m
+import owner_confirmation as confirm
 import safe_inference as s
 import weights_integrity as wi
 
@@ -16,8 +17,7 @@ class SafeInferenceTest(unittest.TestCase):
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
         root = Path(cls.tmp.name)
-        cls._ledger = acceptance.temporary_ledger()
-        cls._ledger.__enter__()
+        cls.owner = confirm.create_test_trust(root / 'owner')
         rng = np.random.default_rng(m.SEED)
         weights = rng.normal(0, 0.01, (len(m.VOCAB), len(m.LABELS)))
         bias = np.zeros(len(m.LABELS))
@@ -30,7 +30,9 @@ class SafeInferenceTest(unittest.TestCase):
             trusted=list(m.OLD_TRAIN) + list(m.CRITICAL_PROBES),
             val_old=m.OLD_VAL, val_new=m.NEW_VAL,
             probes=m.CRITICAL_PROBES, feature_fn=m.features,
-            provenance='owner_labelled')
+            provenance='owner_labelled',
+            trust=cls.owner.context,
+            approvals=cls.owner.sign_rows(m.NEW_TRAIN, m.LABELS))
         if not decision['accepted']:
             raise AssertionError(decision['reasons'] or decision['quarantine_reasons'])
         cls.weights = root / 'continual_weights.npz'
@@ -44,7 +46,6 @@ class SafeInferenceTest(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls._ledger.__exit__(None, None, None)
         cls.tmp.cleanup()
 
     def classify(self, text):

@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "purpose": "weight_lab_label_confirmation_only",
+  "not_android_ownergate": true,
+  "approval": "PENDING_OWNER_APPROVAL",
+  "algorithm": "Ed25519",
+  "public_key_hex": null,
+  "test_only": false,
+  "recorded_by": "Cursor Agent",
+  "note": "No owner public key is installed. Cursor Agent did not generate a private key, and none is in this repository or in the agent environment. Signature checks are unavailable until Ivan replaces this file with his Ed25519 public key and sets approval to APPROVED in a reviewed commit. Until then every new mapping stays in quarantine and no weight update is accepted. This file is not Android OwnerGate and grants no device authority. A caller string owner_labelled, verified, or owner is not confirmation."
+}

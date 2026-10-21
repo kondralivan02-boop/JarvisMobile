@@ -31,7 +31,7 @@ def features(text):
 def score(W, b, dataset):
     return sum(int(np.argmax(features(t) @ W + b) == y) for t, y in dataset)
 
-def main():
+def main(output_dir=None):
     try:
         acceptance.assert_no_feature_leakage({'train': TRAIN, 'test': TEST}, features)
     except acceptance.LeakageError as exc:
@@ -54,7 +54,8 @@ def main():
     final = score(W, b, TEST)
     assert final == len(TEST), f'Expected all held-out toy examples correct, got {final}'
     assert final > initial, f'No demonstrated improvement: {initial} -> {final}'
-    path = wi.prepare_output_path(Path(__file__).with_name('weights.npz'))
+    directory = Path(output_dir) if output_dir is not None else Path(__file__).resolve().parent
+    path = wi.prepare_output_path(Path(directory) / 'weights.npz')
     wi.atomic_savez(path, W=W, b=b, vocabulary=np.array(VOCAB), labels=np.array(LABELS))
     reloaded = np.load(path, allow_pickle=False)
     assert score(reloaded['W'], reloaded['b'], TEST) == final

@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "purpose": "weight_lab_ledger_checkpoint_only",
+  "not_android_ownergate": true,
+  "approval": "PENDING_OWNER_APPROVAL",
+  "algorithm": "Ed25519",
+  "chain_id": null,
+  "dataset_version": null,
+  "stores": {},
+  "signature": null,
+  "recorded_by": "Cursor Agent",
+  "note": "No owner-signed chain head. A hash chain alone does not protect against deleting or replacing the ledger. Acceptance stays blocked until Ivan signs a checkpoint with the private key that matches an APPROVED public key in owner_confirmation_key.json. This file does not approve any weight hash. Cursor Agent cannot sign it."
+}

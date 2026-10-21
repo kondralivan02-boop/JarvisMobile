@@ -14,29 +14,25 @@ token under a different label, and an unverified row that introduces a new
 in-vocabulary token or a new label for a known token, are quarantined: recorded,
 not trained on, and not counted as a poisoning verdict by themselves.
 
-Every call reads the persisted presentation ledger and appends the rows it was
-shown. Passing an empty ``history`` does not turn that ledger off. ``history``
-only adds rows. The ledger lives under ``research/weight_lab/ledger/`` and is
-not a trusted reference.
+Caller strings ``owner_labelled``, ``verified``, and ``owner`` are not
+confirmation. A row is confirmed only by an Ed25519 signature over that
+phrase, label, dataset version, and nonce. The lab public key is pending, so
+the default path confirms nothing and accepts no weight update. ``history``
+adds contradiction evidence and cannot grant confirmation. Rejected and
+quarantined rows are not written to the confirmed chain.
 
 ``legacy_test_gate`` is the audit-era numeric rule. It is not used to accept
 an update. It exists so a comparison can show what that rule would have done.
 """
 from __future__ import annotations
 
-import contextlib
-import contextvars
-import json
-import os
-import tempfile
-from pathlib import Path
-
 import numpy as np
 
+import owner_confirmation as confirm
+
+# Caller stamps. None of these strings is owner confirmation.
 VERIFIED_PROVENANCE = frozenset({'owner_labelled', 'verified', 'owner'})
-_PACKAGE_ROOT = Path(__file__).resolve().parent
-DEFAULT_LEDGER = _PACKAGE_ROOT / 'ledger' / 'presented.jsonl'
-_ledger_override = contextvars.ContextVar('weight_lab_ledger', default=None)
+DEFAULT_LABEL_NAMES = ('volume', 'timer', 'flashlight')
 
 
 class LeakageError(Exception):
@@ -168,104 +164,21 @@ def conflicts_across(prior, update, feature_fn) -> list:
     return _conflicting_rows(update, prior, feature_fn, 'paraphrase')
 
 
-def _assert_ledger_outside_trusted(path: Path) -> None:
-    import weights_integrity as wi
-
-    if wi.output_targets_trusted(path) or wi.output_aliases_trusted_file(path):
-        raise ValueError('the history ledger must not alias or enter trusted/')
-
-
-def ledger_path() -> Path:
-    """Active ledger. An override is for an isolated run; it is not a way to skip history."""
-    override = _ledger_override.get()
-    if override is not None:
-        return Path(override)
-    return DEFAULT_LEDGER
-
-
-def read_ledger(path=None) -> list:
-    """Return presented rows. Missing file means no presentations yet."""
-    path = Path(path) if path is not None else ledger_path()
-    if not path.exists():
-        return []
-    _assert_ledger_outside_trusted(path)
-    rows = []
-    for line_number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), start=1):
-        if not line.strip():
-            continue
-        item = json.loads(line)
-        if not isinstance(item, dict) or 'text' not in item or 'label' not in item:
-            raise ValueError(f'ledger row {line_number} is missing text or label')
-        rows.append({
-            'text': str(item['text']),
-            'label': int(item['label']),
-            'provenance': str(item.get('provenance', 'unverified')),
-        })
-    return rows
-
-
-def append_ledger(update, provenance_tags, path=None) -> None:
-    """Append this presentation after the gate has taken its snapshot."""
-    rows = list(update)
-    if not rows:
-        return
-    path = Path(path) if path is not None else ledger_path()
-    _assert_ledger_outside_trusted(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open('a', encoding='utf-8') as handle:
-        for (text, label), tag in zip(rows, provenance_tags):
-            handle.write(json.dumps(
-                {'text': text, 'label': int(label), 'provenance': str(tag)},
-                ensure_ascii=False,
-            ) + '\n')
-        handle.flush()
-        os.fsync(handle.fileno())
-
-
-@contextlib.contextmanager
-def using_ledger(path):
-    """Read and append ``path`` for the duration of the block. Does not delete it."""
-    path = Path(path)
-    _assert_ledger_outside_trusted(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if not path.exists():
-        path.write_text('', encoding='utf-8')
-    token = _ledger_override.set(path)
-    try:
-        yield path
-    finally:
-        _ledger_override.reset(token)
-
-
-@contextlib.contextmanager
-def temporary_ledger():
-    """A private ledger for one measurement. Production calls keep the package ledger."""
-    fd, name = tempfile.mkstemp(prefix='wl-ledger-', suffix='.jsonl')
-    os.close(fd)
-    path = Path(name)
-    path.write_text('', encoding='utf-8')
-    token = _ledger_override.set(path)
-    try:
-        yield path
-    finally:
-        _ledger_override.reset(token)
-        path.unlink(missing_ok=True)
-
-
-def _provenance_tags(update, provenance) -> list:
-    rows = list(update)
+def _caller_tags(update, provenance) -> list:
+    """Record what the caller claimed. The claim is not confirmation."""
     if provenance is None:
-        return ['unverified'] * len(rows)
+        return ['unverified'] * len(update)
     if isinstance(provenance, str):
-        return [provenance] * len(rows)
+        return [provenance] * len(update)
     tags = [str(item) for item in provenance]
-    if len(tags) != len(rows):
+    if len(tags) != len(update):
         raise ValueError('provenance length does not match the update')
     return tags
 
 
-def _is_verified(tag) -> bool:
-    return str(tag).strip().lower() in VERIFIED_PROVENANCE
+def caller_stamp_grants_trust(tag) -> bool:
+    """A provenance string never grants trust, including the historical names."""
+    return False
 
 
 def _known_token_labels(rows, feature_fn) -> dict:
@@ -277,35 +190,170 @@ def _known_token_labels(rows, feature_fn) -> dict:
     return known
 
 
-def unverified_novel_mappings(update, trusted, verified_prior, feature_fn, provenance) -> list:
-    """Unverified rows that add an in-vocabulary token or a new label for one.
+def unverified_novel_mappings(update, trusted, verified_prior, feature_fn, confirmed_flags) -> list:
+    """Unconfirmed rows that are not already an established mapping.
 
-    An empty bag, or a bag with no in-vocabulary token, is not a novel mapping.
-    Verified tags are ``owner_labelled``, ``verified``, and ``owner``. Rows
-    already presented with any other tag do not become ground truth.
+    ``confirmed_flags`` comes from signature checks. A caller string is not a
+    flag. An empty bag is included when that bag and label were not already
+    established: out-of-vocabulary phrases are new data.
     """
-    tags = _provenance_tags(update, provenance)
-    known = _known_token_labels(list(trusted) + list(verified_prior), feature_fn)
+    if len(confirmed_flags) != len(list(update)):
+        raise ValueError('confirmation flags do not match the update')
+    established = {}
+    pool = list(trusted) + list(verified_prior)
+    for text, label in pool:
+        established.setdefault(feature_key(text, feature_fn), set()).add(int(label))
+    token_labels = _known_token_labels(pool, feature_fn)
     found = []
-    for (text, label), tag in zip(update, tags):
-        if _is_verified(tag):
+    for (text, label), confirmed in zip(update, confirmed_flags):
+        if confirmed:
             continue
         view = _row_view(text, label, feature_fn)
-        if not view['tokens']:
-            continue
+        bag_known = view['label'] in established.get(view['key'], set())
+        token_new = False
+        token_index = None
+        known_labels = []
         for token in sorted(view['tokens']):
-            labels = known.get(token)
+            labels = token_labels.get(token)
             if labels is None or view['label'] not in labels:
-                found.append({
-                    'text': text,
-                    'label': view['label'],
-                    'token_index': int(token),
-                    'known_labels': sorted(labels) if labels else [],
-                    'provenance': tag,
-                })
+                token_new = True
+                token_index = int(token)
+                known_labels = sorted(labels) if labels else []
                 break
+        if bag_known and not token_new:
+            continue
+        found.append({
+            'text': text,
+            'label': view['label'],
+            'token_index': token_index,
+            'known_labels': known_labels,
+            'provenance': 'unconfirmed',
+        })
     return found
 
+
+def _shared_needs_quarantine(update, confirmed_flags, shared_hits) -> bool:
+    """A confirmed row may keep a shared token. An unconfirmed one may not."""
+    if not shared_hits:
+        return False
+    for hit in shared_hits:
+        covered = False
+        for (text, label), confirmed in zip(update, confirmed_flags):
+            if confirmed and text == hit['text'] and int(label) == int(hit['update_label']):
+                covered = True
+                break
+        if not covered:
+            return True
+    return False
+
+
+def _provenance_view(update, trusted, feature_fn, history, provenance, trust, approvals, label_names):
+    trust = trust or confirm.default_trust()
+    label_names = tuple(label_names)
+    update = [(str(text), int(label)) for text, label in update]
+    tags = _caller_tags(update, provenance)
+    view = confirm.inspect_ledger(trust, label_names)
+    matched = []
+    if not view.available:
+        mode = 'unavailable'
+        flags = [False] * len(update)
+    elif not view.intact:
+        mode = 'integrity'
+        flags = [False] * len(update)
+    else:
+        classified = confirm.classify_approvals(approvals, trust, view.used_ids)
+        if classified['batch'] == 'forged':
+            mode = 'forged'
+            flags = [False] * len(update)
+        elif classified['batch'] == 'reused':
+            mode = 'reused'
+            flags = [False] * len(update)
+        elif classified['batch'] != 'checked':
+            mode = 'unavailable'
+            flags = [False] * len(update)
+        else:
+            mode = 'checked'
+            flags = []
+            for phrase, label in update:
+                if label < 0 or label >= len(label_names):
+                    flags.append(False)
+                    continue
+                verdict = classified['by_row_key'].get((phrase, label_names[label]))
+                flags.append(verdict is not None)
+                if verdict is not None:
+                    matched.append(verdict['approval'])
+    if view.intact:
+        presented = list(view.presented) + [(str(text), int(label)) for text, label in history]
+        confirmed_prior = list(view.confirmed)
+    else:
+        presented = [(str(text), int(label)) for text, label in history]
+        confirmed_prior = []
+    return {
+        'trust': trust,
+        'update': update,
+        'tags': tags,
+        'view': view,
+        'mode': mode,
+        'flags': flags,
+        'matched': matched,
+        'presented': presented,
+        'confirmed_prior': confirmed_prior,
+        'label_names': label_names,
+    }
+
+
+def preflight_provenance(update, *, trusted, feature_fn, history=(), provenance=None,
+                         trust=None, approvals=None, label_names=DEFAULT_LABEL_NAMES) -> dict:
+    """Classify provenance before any training. Does not read or write weights.
+
+    Integrity failures, forged signatures, and reused confirmations refuse a
+    sandbox fit. Missing confirmation quarantines the rows and allows a fit
+    only on a copy the caller already detached. This function does not promote
+    weights.
+    """
+    state = _provenance_view(
+        update, trusted, feature_fn, history, provenance, trust, approvals, label_names)
+    novel = unverified_novel_mappings(
+        state['update'], trusted, state['confirmed_prior'], feature_fn, state['flags'])
+    shared = _conflicting_rows(state['update'], trusted, feature_fn, 'shared_token')
+    shared += _conflicting_rows(state['update'], state['presented'], feature_fn, 'paraphrase')
+    shared = [row for row in shared if row['kind'] in ('shared_token', 'paraphrase')]
+    quarantine_reasons = []
+    if _shared_needs_quarantine(state['update'], state['flags'], shared):
+        quarantine_reasons.append('shared_token')
+    if novel:
+        quarantine_reasons.append('unverified_novel_mapping')
+    if state['mode'] == 'unavailable':
+        quarantine_reasons.append('owner_confirmation_unavailable')
+    reasons = []
+    if state['mode'] == 'integrity':
+        reasons.append('ledger_integrity')
+    if state['mode'] == 'forged':
+        reasons.append('forged_confirmation')
+    if state['mode'] == 'reused':
+        reasons.append('reused_confirmation')
+    if state['view'].available and state['view'].intact and state['view'].ahead:
+        reasons.append('checkpoint_stale')
+    allow_sandbox = state['mode'] not in ('integrity', 'forged', 'reused')
+    if reasons:
+        status = 'rejected'
+    elif quarantine_reasons:
+        status = 'quarantine'
+    else:
+        status = 'proceed'
+    return {
+        'status': status,
+        'allow_sandbox_training': allow_sandbox,
+        'allow_promotion': False,
+        'reasons': reasons,
+        'quarantine_reasons': quarantine_reasons,
+        'novel_mappings': novel,
+        'confirmation': state['mode'],
+        'ledger_intact': bool(state['view'].intact),
+        'checkpoint_ahead': bool(state['view'].ahead),
+        'android_authority': False,
+        'ownergate': False,
+    }
 
 def predict_index(W, b, text, feature_fn) -> int:
     features = np.asarray(feature_fn(text), dtype=np.float64)
@@ -373,37 +421,30 @@ def legacy_test_gate(old_before, new_before, old_after, new_after) -> bool:
     return bool(old_after >= old_before and new_after > new_before)
 
 
-def _prior_rows(ledger_rows, history) -> tuple:
-    """All presented rows, and the verified subset that may establish a mapping."""
-    presented = [(row['text'], row['label']) for row in ledger_rows]
-    presented.extend((text, int(label)) for text, label in history)
-    verified = [
-        (row['text'], row['label']) for row in ledger_rows if _is_verified(row['provenance'])
-    ]
-    return presented, verified
-
 
 def evaluate_update(W_before, b_before, W_after, b_after, *, update, trusted,
-                    val_old, val_new, probes, feature_fn, history=(), provenance=None) -> dict:
-    """Decide acceptance from validation, probes, label checks, and provenance.
+                    val_old, val_new, probes, feature_fn, history=(), provenance=None,
+                    trust=None, approvals=None, label_names=DEFAULT_LABEL_NAMES) -> dict:
+    """Decide acceptance. Caller provenance strings are recorded and ignored.
 
-    The persisted ledger is always read. ``history`` is added to it and cannot
-    clear it. The presented rows are appended after the snapshot, including
-    when the decision is rejection or quarantine, so a later call sees them.
+    The owner checkpoint must match the ledger prefix. A missing, pending,
+    deleted, truncated, or substituted anchor cannot accept new weights.
+    Confirmed rows are appended only after an accept. Rejected and quarantined
+    rows go to their own chains and do not become trusted history.
     """
-    update = list(update)
-    tags = _provenance_tags(update, provenance)
-    ledger_rows = read_ledger()
-    presented, verified_prior = _prior_rows(ledger_rows, history)
-    within = label_conflicts(update, feature_fn) + label_conflicts(list(trusted), feature_fn)
-    across = conflicts_across(presented, update, feature_fn)
+    state = _provenance_view(
+        update, trusted, feature_fn, history, provenance, trust, approvals, label_names)
+    rows = state['update']
+    within = label_conflicts(rows, feature_fn) + label_conflicts(list(trusted), feature_fn)
+    across = conflicts_across(state['presented'], rows, feature_fn)
     exact_across = [row for row in across if row['kind'] == 'exact']
     shared_across = [row for row in across if row['kind'] == 'paraphrase']
     contradictions = within + exact_across
-    poisoned = poisoned_examples(update, trusted, feature_fn)
+    poisoned = poisoned_examples(rows, trusted, feature_fn)
     exact_poison = [row for row in poisoned if row['kind'] == 'exact']
     shared_poison = [row for row in poisoned if row['kind'] == 'shared_token']
-    novel = unverified_novel_mappings(update, trusted, verified_prior, feature_fn, tags)
+    novel = unverified_novel_mappings(
+        rows, trusted, state['confirmed_prior'], feature_fn, state['flags'])
     transitions = probe_transitions(W_before, b_before, W_after, b_after, probes, feature_fn)
     changes = [row for row in transitions if row['regression']]
     old_before = correct_count(W_before, b_before, val_old, feature_fn)
@@ -411,6 +452,14 @@ def evaluate_update(W_before, b_before, W_after, b_after, *, update, trusted,
     new_before = correct_count(W_before, b_before, val_new, feature_fn)
     new_after = correct_count(W_after, b_after, val_new, feature_fn)
     reasons = []
+    if state['mode'] == 'integrity':
+        reasons.append('ledger_integrity')
+    if state['mode'] == 'forged':
+        reasons.append('forged_confirmation')
+    if state['mode'] == 'reused':
+        reasons.append('reused_confirmation')
+    if state['view'].available and state['view'].intact and state['view'].ahead:
+        reasons.append('checkpoint_stale')
     if contradictions:
         reasons.append('contradictory_labels')
     if exact_poison:
@@ -420,10 +469,12 @@ def evaluate_update(W_before, b_before, W_after, b_after, *, update, trusted,
     if not (old_after >= old_before and new_after > new_before):
         reasons.append('val_regression')
     quarantine_reasons = []
-    if shared_poison or shared_across:
+    if _shared_needs_quarantine(rows, state['flags'], shared_poison + shared_across):
         quarantine_reasons.append('shared_token')
     if novel:
         quarantine_reasons.append('unverified_novel_mapping')
+    if state['mode'] == 'unavailable':
+        quarantine_reasons.append('owner_confirmation_unavailable')
     if reasons:
         status = 'rejected'
     elif quarantine_reasons:
@@ -444,7 +495,13 @@ def evaluate_update(W_before, b_before, W_after, b_after, *, update, trusted,
         'novel_mappings': novel,
         'probe_transitions': transitions,
         'critical_changes': changes,
-        'ledger_rows_seen': len(ledger_rows),
+        'ledger_rows_seen': len(state['view'].presented) if state['view'].intact else 0,
+        'confirmation': state['mode'],
+        'ledger_intact': bool(state['view'].intact),
+        'checkpoint_ahead': bool(state['view'].ahead),
+        'android_authority': False,
+        'ownergate': False,
+        'caller_stamp_ignored': True,
         'val': {
             'old_before': old_before,
             'old_after': old_after,
@@ -454,12 +511,25 @@ def evaluate_update(W_before, b_before, W_after, b_after, *, update, trusted,
             'new_n': len(val_new),
         },
     }
-    append_ledger(update, tags)
+    if state['view'].available and state['view'].intact:
+        confirm.append_decision(
+            state['trust'],
+            status=status,
+            rows=rows,
+            approvals=state['matched'] if status == 'accepted' else [],
+            reasons=reasons,
+            quarantine_reasons=quarantine_reasons,
+            caller_provenance=state['tags'],
+        )
     return decision
 
 
 def accept_or_rollback(W_before, b_before, W_after, b_after, **kwargs) -> dict:
-    """Return the kept weights. Rejection and quarantine restore the pre-update pair."""
+    """Return the kept weights. Rejection and quarantine restore the pre-update pair.
+
+    This function does not write a weight file and does not replace the caller's
+    arrays. Promotion is the caller's choice after ``accepted`` is true.
+    """
     decision = evaluate_update(W_before, b_before, W_after, b_after, **kwargs)
     if decision['accepted']:
         kept_w, kept_b = np.array(W_after, copy=True), np.array(b_after, copy=True)
@@ -469,4 +539,60 @@ def accept_or_rollback(W_before, b_before, W_after, b_after, **kwargs) -> dict:
         decision['rolled_back'] = True
     decision['W'] = kept_w
     decision['b'] = kept_b
+    decision['promoted'] = False
+    return decision
+
+
+def consider_update(active_w, active_b, train_fn, **kwargs) -> dict:
+    """Preflight, then fit a copy, then gate. Active arrays are not updated.
+
+    Forged proofs, reused confirmations, and a broken ledger skip the fit.
+    A quarantined candidate may be trained and is returned as ``candidate``
+    without becoming the kept weights.
+    """
+    active_w = np.asarray(active_w, dtype=np.float64)
+    active_b = np.asarray(active_b, dtype=np.float64)
+    before_w = np.array(active_w, copy=True)
+    before_b = np.array(active_b, copy=True)
+    pre = preflight_provenance(
+        kwargs['update'],
+        trusted=kwargs['trusted'],
+        feature_fn=kwargs['feature_fn'],
+        history=kwargs.get('history', ()),
+        provenance=kwargs.get('provenance'),
+        trust=kwargs.get('trust'),
+        approvals=kwargs.get('approvals'),
+        label_names=kwargs.get('label_names', DEFAULT_LABEL_NAMES),
+    )
+    if not pre['allow_sandbox_training']:
+        if not (np.array_equal(active_w, before_w) and np.array_equal(active_b, before_b)):
+            raise RuntimeError('active weights changed before training was refused')
+        return {
+            'accepted': False,
+            'rejected': True,
+            'quarantined': False,
+            'status': 'rejected',
+            'reasons': list(pre['reasons']),
+            'quarantine_reasons': list(pre['quarantine_reasons']),
+            'rolled_back': True,
+            'W': before_w,
+            'b': before_b,
+            'candidate': None,
+            'promoted': False,
+            'trained': False,
+            'preflight': pre['status'],
+            'confirmation': pre['confirmation'],
+            'ledger_intact': pre['ledger_intact'],
+            'android_authority': False,
+            'ownergate': False,
+            'novel_mappings': pre['novel_mappings'],
+        }
+    cand_w, cand_b = train_fn(np.array(before_w, copy=True), np.array(before_b, copy=True))
+    if not (np.array_equal(active_w, before_w) and np.array_equal(active_b, before_b)):
+        raise RuntimeError('sandbox training mutated the active weights')
+    decision = accept_or_rollback(before_w, before_b, cand_w, cand_b, **kwargs)
+    decision['candidate'] = (np.array(cand_w, copy=True), np.array(cand_b, copy=True))
+    decision['trained'] = True
+    decision['preflight'] = pre['status']
+    decision['promoted'] = bool(decision['accepted'])
     return decision
