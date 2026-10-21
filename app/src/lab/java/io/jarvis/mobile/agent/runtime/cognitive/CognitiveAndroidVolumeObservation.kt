@@ -166,6 +166,8 @@ object CognitiveAndroidVolumeObservation {
         // usable candidate. Even a successful inspection has no native permit.
         checkActive(expectedEpoch)
         check(AndroidOperationAuthority.requireOwner(context) == sample.ownerDigest) { "COGNITIVE_OWNER_CHANGED" }
+        // The owner callback can synchronously trigger STOP; reject that epoch too.
+        checkActive(expectedEpoch)
         if (verdict is CognitiveStepHandoff.Verdict.Rejected) {
             throw SecurityException("COGNITIVE_OBSERVATION_REJECTED_${verdict.reason}")
         }
