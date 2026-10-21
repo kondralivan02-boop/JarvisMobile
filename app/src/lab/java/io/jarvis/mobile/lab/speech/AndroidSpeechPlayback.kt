@@ -32,9 +32,18 @@ internal class AndroidSpeechPlayback(
     // Increment when a failed, never-submitted engine is retired. A late
     // platform onInit callback must never change a newer driver's state.
     private var initGeneration = 0L
+    private var engineExplicit: String? = null
+    private var voiceRetryGeneration = 0L
+    private val triedEngines = LinkedHashSet<String>()
+    private var discoveredEngines = emptyList<String>()
+    private val audits = ArrayList<VoiceAudit>()
+    private val auditParts = ArrayList<String>()
+    private var languageChecks = 0
+    private var languageMisses = 0
     private fun issue(code: String) { runCatching { reportIssue(code) } }
     private fun resetFailedInitialization() {
         check(submitted == null) { "Cannot reset submitted TTS without release witness" }
+        handler.removeCallbacks(voiceRetry)
         initGeneration++
         ready = false
         val failed = tts
@@ -47,6 +56,19 @@ internal class AndroidSpeechPlayback(
             reject(it.first)
             resetFailedInitialization()
         }
+    }
+    private val voiceRetry = Runnable {
+        val generation = voiceRetryGeneration
+        val explicit = engineExplicit
+        if (closed || generation != initGeneration || pending == null) return@Runnable
+        onVoices(explicit, generation, allowRetry = false)
+    }
+    private val progressListener = object : UtteranceProgressListener() {
+        override fun onStart(utteranceId: String?) = Unit
+        override fun onDone(utteranceId: String?) = terminal(utteranceId, PlaybackEnd.DONE)
+        override fun onStop(utteranceId: String?, interrupted: Boolean) = terminal(utteranceId, PlaybackEnd.STOPPED)
+        override fun onError(utteranceId: String?) = terminal(utteranceId, PlaybackEnd.ERROR)
+        override fun onError(utteranceId: String?, errorCode: Int) = terminal(utteranceId, PlaybackEnd.ERROR)
     }
 
     override fun listen(listener: (String, PlaybackEnd) -> Unit) { this.listener = listener }
@@ -62,61 +84,147 @@ internal class AndroidSpeechPlayback(
         pending = utteranceId to text
         if (ready) { submit(); return }
         if (tts != null) { issue("TTS_INITIALIZATION_PENDING"); reject(utteranceId); return }
+        audits.clear(); auditParts.clear(); triedEngines.clear(); discoveredEngines = emptyList()
+        languageChecks = 0; languageMisses = 0
         handler.postDelayed(initTimeout, 10_000)
         val generation = ++initGeneration
-        tts = TextToSpeech(app) { status -> handler.post {
-            if (closed || generation != initGeneration) return@post
-            handler.removeCallbacks(initTimeout)
-            ready = if (status != TextToSpeech.SUCCESS) {
-                issue("TTS_ENGINE_INIT_FAILED"); false
-            } else runCatching {
-                val native = checkNotNull(tts)
-                if (native.setLanguage(Locale.forLanguageTag("ru-RU")) < 0) {
-                    issue("TTS_RU_LANGUAGE_UNAVAILABLE"); false
-                } else {
-                    // Report only coarse API inventory flags, never voice names, text or packages.
-                    // The system TTS sample can speak while its Voice API exposes no offline RU voice.
-                    val current = native.voice
-                    val listed = native.voices
-                    val ruListed = listed?.filter { it.locale.language == "ru" }.orEmpty()
-                    val offlineListed = ruListed.filterNot { it.isNetworkConnectionRequired }
-                    val currentOfflineRu = current?.locale?.language == "ru" &&
-                        !current.isNetworkConnectionRequired
-                    val voice = current?.takeIf { currentOfflineRu }
-                        ?: offlineListed.minByOrNull { it.name }
-                    if (voice == null) {
-                        // The Activity shows the last issue. Keep the specific reason visible.
-                        issue("TTS_NO_OFFLINE_RU_VOICE")
-                        issue(
-                            when {
-                                current?.locale?.language == "ru" && current.isNetworkConnectionRequired &&
-                                    offlineListed.isEmpty() -> "TTS_RU_NETWORK_ONLY"
-                                ruListed.isNotEmpty() && offlineListed.isEmpty() -> "TTS_RU_NETWORK_ONLY"
-                                listed == null -> "TTS_VOICE_LIST_UNAVAILABLE"
-                                listed.isEmpty() -> "TTS_VOICE_LIST_EMPTY"
-                                else -> "TTS_RU_OFFLINE_NOT_EXPOSED"
-                            }
-                        )
-                        false
-                    } else if (native.setVoice(voice) < 0) {
-                        issue("TTS_VOICE_SELECTION_FAILED")
-                        false
-                    } else true
-                }
-            }.getOrElse {
-                issue("TTS_INIT_EXCEPTION"); false
+        bindEngine(null, generation)
+    }
+
+    private fun bindEngine(explicit: String?, generation: Long) {
+        engineExplicit = explicit
+        val listener = TextToSpeech.OnInitListener { status ->
+            handler.post { onEngineInit(status, explicit, generation) }
+        }
+        // No engine argument binds the platform default. A named engine is tried only after
+        // that default exposes no installed offline Russian voice. The public constructor
+        // falls back internally if the named engine cannot bind; triedEngines prevents a loop.
+        val created = if (explicit.isNullOrBlank()) TextToSpeech(app, listener)
+            else TextToSpeech(app, listener, explicit)
+        created.setOnUtteranceProgressListener(progressListener)
+        tts = created
+    }
+
+    private fun onEngineInit(status: Int, explicit: String?, generation: Long) {
+        if (closed || generation != initGeneration) return
+        handler.removeCallbacks(initTimeout)
+        if (status != TextToSpeech.SUCCESS) {
+            if (!advanceEngine(explicit)) {
+                issue("TTS_ENGINE_INIT_FAILED")
+                failUnsubmitted()
             }
-            if (!ready) {
-                pending?.let { reject(it.first) }
-                resetFailedInitialization()
-            } else submit()
-        } }.also { native -> native.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String?) = Unit
-            override fun onDone(utteranceId: String?) = terminal(utteranceId, PlaybackEnd.DONE)
-            override fun onStop(utteranceId: String?, interrupted: Boolean) = terminal(utteranceId, PlaybackEnd.STOPPED)
-            override fun onError(utteranceId: String?) = terminal(utteranceId, PlaybackEnd.ERROR)
-            override fun onError(utteranceId: String?, errorCode: Int) = terminal(utteranceId, PlaybackEnd.ERROR)
-        }) }
+            return
+        }
+        onVoices(explicit, generation, allowRetry = true)
+    }
+
+    private fun onVoices(explicit: String?, generation: Long, allowRetry: Boolean) {
+        if (closed || generation != initGeneration || pending == null) return
+        if (!allowRetry && audits.isNotEmpty()) {
+            audits.removeAt(audits.lastIndex)
+            if (auditParts.isNotEmpty()) auditParts.removeAt(auditParts.lastIndex)
+        }
+        val native = tts ?: return
+        val inspection = runCatching { inspectVoices(native, explicit) }.getOrElse {
+            issue("TTS_INIT_EXCEPTION")
+            if (!advanceEngine(explicit)) failUnsubmitted()
+            return
+        }
+        when {
+            inspection.voiceName != null && !inspection.setVoiceFailed -> {
+                ready = true
+                submit()
+            }
+            inspection.setVoiceFailed -> {
+                if (!advanceEngine(explicit)) {
+                    issue("TTS_VOICE_SELECTION_FAILED")
+                    if (auditParts.isNotEmpty()) issue(voiceAuditIssue(auditParts))
+                    failUnsubmitted()
+                }
+            }
+            inspection.listedMissing && allowRetry -> scheduleVoiceRetry(generation)
+            else -> if (!advanceEngine(explicit)) finishInventoryFailure()
+        }
+    }
+
+    private data class Inspection(val voiceName: String?, val listedMissing: Boolean, val setVoiceFailed: Boolean)
+
+    private fun inspectVoices(native: TextToSpeech, explicit: String?): Inspection {
+        // getVoices/getVoice run only after onInit SUCCESS. A null list is the framework
+        // failure result; an empty list is retried once by the caller.
+        val languageStatus = native.setLanguage(Locale.forLanguageTag("ru-RU"))
+        languageChecks++
+        if (languageStatus < 0) languageMisses++
+        val listed = native.voices
+        val current = native.voice
+        val choice = selectOfflineRussianVoice(current?.let { snapshot(it) }, listed?.map { snapshot(it) })
+        audits += choice.audit
+        auditParts += voiceAuditFragment(explicit ?: native.defaultEngine, choice.audit)
+        val name = choice.voiceName ?: return Inspection(null, listed == null || listed.isEmpty(), false)
+        val voice = listed?.firstOrNull { it.name == name } ?: current?.takeIf { it.name == name }
+        if (voice == null || native.setVoice(voice) < 0) return Inspection(name, false, true)
+        return Inspection(name, false, false)
+    }
+
+    private fun snapshot(voice: android.speech.tts.Voice): VoiceSnapshot {
+        val locale = voice.locale
+        return VoiceSnapshot(
+            name = voice.name,
+            language = locale.language,
+            country = locale.country,
+            languageTag = locale.toLanguageTag(),
+            iso3Language = runCatching { locale.isO3Language }.getOrNull(),
+            networkRequired = voice.isNetworkConnectionRequired,
+            features = voice.features,
+            quality = voice.quality,
+            latency = voice.latency,
+        )
+    }
+
+    private fun scheduleVoiceRetry(generation: Long) {
+        voiceRetryGeneration = generation
+        handler.removeCallbacks(voiceRetry)
+        handler.postDelayed(voiceRetry, 250)
+        handler.postDelayed(initTimeout, 10_000)
+    }
+
+    private fun finishInventoryFailure() {
+        val reason = aggregateOfflineVoiceFailure(
+            audits.toList(),
+            languageUnavailable = languageChecks > 0 && languageMisses == languageChecks,
+        )
+        if (reason == "TTS_RU_LANGUAGE_UNAVAILABLE") issue(reason) else {
+            issue("TTS_NO_OFFLINE_RU_VOICE")
+            issue(reason)
+        }
+        if (auditParts.isNotEmpty()) issue(voiceAuditIssue(auditParts))
+        failUnsubmitted()
+    }
+
+    private fun failUnsubmitted() {
+        pending?.let { reject(it.first) }
+        resetFailedInitialization()
+    }
+
+    private fun advanceEngine(explicit: String?): Boolean {
+        val native = tts ?: return false
+        val next = runCatching { nextEngine(explicit, native) }.getOrNull() ?: return false
+        resetFailedInitialization()
+        if (pending == null || closed) return false
+        handler.postDelayed(initTimeout, 10_000)
+        val generation = ++initGeneration
+        bindEngine(next, generation)
+        return true
+    }
+
+    private fun nextEngine(explicit: String?, native: TextToSpeech): String? {
+        if (!explicit.isNullOrBlank()) triedEngines += explicit
+        val defaultName = native.defaultEngine?.trim().orEmpty()
+        if (defaultName.isNotEmpty()) triedEngines += defaultName
+        val seen = native.engines.map { it.name.trim() }.filter { it.isNotEmpty() }
+        if (seen.isNotEmpty()) discoveredEngines = seen
+        val preferred = defaultName.ifEmpty { null }
+        return orderedEnginePackages(preferred, discoveredEngines).firstOrNull { it !in triedEngines }
     }
 
     private fun submit() {
@@ -158,6 +266,7 @@ internal class AndroidSpeechPlayback(
     private fun reject(id: String) {
         if (pending?.first == id) pending = null
         handler.removeCallbacks(initTimeout)
+        handler.removeCallbacks(voiceRetry)
         listener(id, PlaybackEnd.REJECTED)
     }
 
@@ -172,7 +281,9 @@ internal class AndroidSpeechPlayback(
     override fun stop(utteranceId: String) {
         check(Looper.myLooper() == handler.looper)
         if (pending?.first == utteranceId) {
-            pending = null; handler.removeCallbacks(initTimeout)
+            pending = null
+            handler.removeCallbacks(initTimeout)
+            handler.removeCallbacks(voiceRetry)
             listener(utteranceId, PlaybackEnd.STOPPED) // proven never submitted
         } else if (submitted == utteranceId) tts?.stop()
     }
@@ -182,7 +293,10 @@ internal class AndroidSpeechPlayback(
     override fun close() {
         check(Looper.myLooper() == handler.looper)
         check(pending == null && submitted == null) { "Playback release is not witnessed" }
-        closed = true; handler.removeCallbacks(initTimeout); releaseFocus()
+        closed = true
+        handler.removeCallbacks(initTimeout)
+        handler.removeCallbacks(voiceRetry)
+        releaseFocus()
         tts?.shutdown(); tts = null; ready = false
     }
 }

@@ -22,5 +22,5 @@ assert 'val cloudSession = fresh ?: return@Thread' in voice
 assert 'val s = session' in main and 'val cloudSession = s ?: run {' in main
 assert 'ownerGate.canExecuteAndroidActions(session)' in main
 assert '"OWNER_DEVICE_SHA256", "\\"\\""' in build and '"OWNER_ACCOUNT_SHA256", "\\"\\""' in build
-assert 'versionCode = 7' in build and 'output.versionCode.set(9)' in build
+assert 'versionCode = 7' in build and 'output.versionCode.set(10)' in build
 print("LAB LOCAL AUTHORITY STATIC WIRING: PASS; Android runtime NOT RUN")

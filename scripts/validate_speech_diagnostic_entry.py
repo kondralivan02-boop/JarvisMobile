@@ -17,6 +17,10 @@ android = "{http://schemas.android.com/apk/res/android}"
 entry = next(x for x in manifest.findall("application/activity") if x.get(android + "name") == ".lab.speech.SpeechDiagnosticActivity")
 checks = {
     "non-exported Lab entry, no new permission": entry.get(android + "exported") == "false" and not manifest.findall("uses-permission"),
+    "Lab manifest can see TTS engines on Android 11+": any(
+        action.get(android + "name") == "android.intent.action.TTS_SERVICE"
+        for action in manifest.findall("queries/intent/action")
+    ),
     "real adapter caller, explicit enable and start": "LabSpeechCycleAdapter(app" in activity and "session.enable()" in activity and "session.start()" in activity,
     "no transcript state restoration": "isSaveEnabled = false" in activity and "savedInstanceState.get" not in activity and "override fun onSaveInstanceState" not in activity,
     "pause, destroy and focus loss handled": "session.environment(resumed && hasWindowFocus()" in activity and "override fun onPause()" in activity and "session.close()" in activity,

@@ -37,6 +37,7 @@ class SpeechDiagnosticActivity : Activity() {
     private var resumed = false
     private var destroyed = false
     private var receiverRegistered = false
+    private val ttsIssueLines = ArrayList<String>()
     private val preferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == LabMicrophonePrivacyGate.MUTED_KEY) main.post { refreshEnvironment() }
     }
@@ -52,7 +53,11 @@ class SpeechDiagnosticActivity : Activity() {
         if (packageName != "io.jarvis.mobile.lab") { finish(); return }
         preferences = getSharedPreferences(LabMicrophonePrivacyGate.PREFERENCES, MODE_PRIVATE)
         session = createSession(applicationContext, { render(it) }, { code ->
-            main.post { if (!destroyed && ::ttsDiagnostic.isInitialized) ttsDiagnostic.text = "TTS-диагностика: $code" }
+            main.post {
+                if (destroyed || !::ttsDiagnostic.isInitialized || code.length > 500) return@post
+                if (ttsIssueLines.size < 6) ttsIssueLines.add(code)
+                ttsDiagnostic.text = "TTS-диагностика:\n" + ttsIssueLines.joinToString("\n")
+            }
         })
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -70,6 +75,7 @@ class SpeechDiagnosticActivity : Activity() {
         permission = button("Разрешить микрофон") { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 33) }
         enable = button("Включить эксперимент") { refreshEnvironment(); session.enable() }
         start = button("Запустить один цикл") {
+            ttsIssueLines.clear()
             ttsDiagnostic.text = "TTS-диагностика: нет событий"
             refreshEnvironment(); session.start()
         }
