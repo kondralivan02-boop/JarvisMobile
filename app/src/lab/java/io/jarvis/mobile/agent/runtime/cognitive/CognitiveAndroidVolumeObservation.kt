@@ -57,6 +57,34 @@ object CognitiveAndroidVolumeObservation {
         val authorizationGranted: Boolean = false
     }
 
+    /**
+     * CG-04: classify independently sampled state without claiming causality.
+     * A readback can corroborate the observed target, but cannot attest that
+     * this module (or any particular Android action) produced that state.
+     * No caller may convert this verdict into authorization or a task success.
+     */
+    sealed interface EvidenceVerdict {
+        data object Disabled : EvidenceVerdict
+        data object TargetNotObserved : EvidenceVerdict
+        data object TargetObservedUnattributed : EvidenceVerdict
+    }
+
+    /** Always OFF for production; no dispatch or native permission is exposed. */
+    fun evidenceRuntimeEntry(): EvidenceVerdict = EvidenceVerdict.Disabled
+
+    fun classifyReadback(preview: Preview, readback: Readback): EvidenceVerdict {
+        // Captures are ordered samples, not revisions or execution receipts.
+        if (readback.captureId <= preview.captureId ||
+            readback.capturedAtMs < preview.capturedAtMs ||
+            readback.capturedAtMs - preview.capturedAtMs > 5_000L ||
+            readback.maximum != preview.maximum ||
+            readback.actualIndex != preview.targetIndex ||
+            !readback.targetCurrentlyObserved) {
+            return EvidenceVerdict.TargetNotObserved
+        }
+        return EvidenceVerdict.TargetObservedUnattributed
+    }
+
     private data class Sample(val index: Int, val max: Int, val timeMs: Long, val captureId: Long, val ownerDigest: String) {
         fun world(): GoalReasoningCore.World {
             fun observed(key: String, value: Int) = GoalReasoningCore.Observation(
