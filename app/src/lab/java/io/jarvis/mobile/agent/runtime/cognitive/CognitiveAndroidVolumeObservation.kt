@@ -110,7 +110,7 @@ object CognitiveAndroidVolumeObservation {
         val proposal = (preview.handoff as? CognitiveStepHandoff.Verdict.RequiresNativeGate)?.action
         val observed = readback(context, preview).getOrThrow()
         checkActive(expectedEpoch)
-        check(AndroidOperationAuthority.requireOwner(context) != "") { "COGNITIVE_EMPTY_OWNER" }
+        check(preview.sameOwner(AndroidOperationAuthority.requireOwner(context))) { "COGNITIVE_OWNER_CHANGED" }
         DiagnosticCycle(
             taskId = taskId,
             initialCaptureId = preview.captureId,
