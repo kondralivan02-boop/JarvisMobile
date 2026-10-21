@@ -161,6 +161,36 @@ fun main() {
         "Different goals can be inspected without changing device volume")
     verify(audio.index == 4, "Observation code must never mutate device volume")
     verify(!a.toString().contains(savedPrincipal), "Do not leak owner digest in diagnostic text")
+    // CG-04 diagnostics must never turn already-observed state into execution evidence.
+    audio.index = 8
+    val alreadyCycle = CognitiveAndroidVolumeObservation.diagnosticCycleReadOnly(context, 83, epoch(), 80).getOrThrow()
+    verify(alreadyCycle.proposedAction == null &&
+        alreadyCycle.evidence == CognitiveAndroidVolumeObservation.EvidenceVerdict.TargetObservedUnattributed &&
+        !alreadyCycle.actionExecuted && !alreadyCycle.effectAttributedToAction,
+        "Already-observed target must not become a synthetic Android action success")
+    audio.index = 4
+
+    // Independent sampling may change between the first and second reads.
+    audio.reads = 0
+    audio.onRead = { if (it == 3) audio.index = 8 }
+    val externallyChanged = CognitiveAndroidVolumeObservation.diagnosticCycleReadOnly(context, 84, epoch(), 80).getOrThrow()
+    verify(externallyChanged.proposedAction == Action.SetVolume(80) &&
+        externallyChanged.evidence == CognitiveAndroidVolumeObservation.EvidenceVerdict.TargetObservedUnattributed &&
+        !externallyChanged.actionExecuted && !externallyChanged.effectAttributedToAction,
+        "Externally changed volume must never be attributed to the diagnostic")
+    audio.onRead = null; audio.index = 4
+
+    // The final owner check must compare the principal captured at the start.
+    AndroidOperationAuthority.ownerChecks = 0
+    val initialOwner = AndroidOperationAuthority.principal
+    AndroidOperationAuthority.onCheck = {
+        if (AndroidOperationAuthority.ownerChecks == 6) AndroidOperationAuthority.principal = "replacement-owner"
+    }
+    verify(CognitiveAndroidVolumeObservation.diagnosticCycleReadOnly(context, 85, epoch(), 80).isFailure,
+        "Owner replacement at final verification must reject CG-04")
+    AndroidOperationAuthority.onCheck = null
+    AndroidOperationAuthority.principal = initialOwner
+
     // STOP fired by the final owner callback must reject the entire diagnostic.
     AndroidOperationAuthority.ownerChecks = 0
     AndroidOperationAuthority.onCheck = {
