@@ -34,14 +34,15 @@ class Acceptance(unittest.TestCase):
 
     def decide(self, update, weights, bias, sign=True):
         approvals = self.owner.sign_rows(update, m.LABELS) if sign else None
-        return gate.accept_or_rollback(
+        decision = gate.accept_or_rollback(
             self.W1, self.b1, weights, bias,
             update=update, trusted=self.trusted,
             val_old=m.OLD_VAL, val_new=m.NEW_VAL,
             probes=m.CRITICAL_PROBES, feature_fn=m.features,
             provenance='owner_labelled',
-            trust=self.owner.context,
+            trust=self.owner.context, test_mode=True,
             approvals=approvals)
+        return gate.seal_test_proposal(self.owner, decision, weights, bias)
 
     def test_every_label_has_a_fixed_probe_and_tishe_is_volume(self):
         self.assertEqual({label for _, label in m.CRITICAL_PROBES}, {0, 1, 2})
@@ -98,7 +99,7 @@ class Acceptance(unittest.TestCase):
             update=contradictory, trusted=self.trusted,
             val_old=m.OLD_VAL, val_new=m.NEW_VAL,
             probes=m.CRITICAL_PROBES, feature_fn=m.features,
-            trust=fresh.context, provenance='owner_labelled')
+            trust=fresh.context, test_mode=True, provenance='owner_labelled')
         self.assertEqual(decision['reasons'], ['contradictory_labels'])
         self.assertFalse(decision['accepted'])
         rolled = gate.accept_or_rollback(
@@ -106,7 +107,7 @@ class Acceptance(unittest.TestCase):
             update=contradictory, trusted=self.trusted,
             val_old=m.OLD_VAL, val_new=m.NEW_VAL,
             probes=m.CRITICAL_PROBES, feature_fn=m.features,
-            trust=fresh.context, provenance='owner_labelled')
+            trust=fresh.context, test_mode=True, provenance='owner_labelled')
         self.assertTrue(rolled['rolled_back'])
         self.assertTrue(np.array_equal(rolled['W'], self.W1))
 
@@ -165,8 +166,9 @@ class Acceptance(unittest.TestCase):
             val_old=[('звук', 0)], val_new=[('ярче', 2)],
             probes=m.CRITICAL_PROBES, feature_fn=m.features,
             provenance='owner_labelled',
-            trust=self.owner.context,
+            trust=self.owner.context, test_mode=True,
             approvals=self.owner.sign_rows(update, m.LABELS))
+        decision = gate.seal_test_proposal(self.owner, decision, after_w, after_b)
         return before_w, before_b, decision
 
     def test_correct_to_wrong_is_a_regression_and_is_rejected(self):
@@ -189,7 +191,7 @@ class Acceptance(unittest.TestCase):
             val_old=[('звук', 0)], val_new=[('ярче', 2)],
             probes=m.CRITICAL_PROBES, feature_fn=m.features,
             provenance='owner_labelled',
-            trust=fresh.context,
+            trust=fresh.context, test_mode=True,
             approvals=fresh.sign_rows(update, m.LABELS))
         self.assertTrue(rolled['rolled_back'])
         self.assertTrue(np.array_equal(rolled['W'], before_w))
@@ -268,17 +270,17 @@ class Acceptance(unittest.TestCase):
             provenance='owner_labelled')
         with_history = gate.evaluate_update(
             self.W1, self.b1, self.W1, self.b1, history=[first],
-            trust=self.owner.context, **common)
+            trust=self.owner.context, test_mode=True, **common)
         other = confirm.create_test_trust(Path(self._tmp.name) / 'no-history')
         without = gate.evaluate_update(
             self.W1, self.b1, self.W1, self.b1, history=(),
-            trust=other.context, **common)
+            trust=other.context, test_mode=True, **common)
         self.assertIn('contradictory_labels', with_history['reasons'])
         self.assertNotIn('contradictory_labels', without['reasons'])
         self.assertEqual(with_history['poisoned'], [])
         rolled = gate.accept_or_rollback(
             self.W1, self.b1, self.W1, self.b1, history=[first],
-            trust=self.owner.context, **common)
+            trust=self.owner.context, test_mode=True, **common)
         self.assertTrue(rolled['rolled_back'])
         self.assertTrue(np.array_equal(rolled['W'], self.W1))
 
@@ -296,7 +298,7 @@ class Acceptance(unittest.TestCase):
             provenance='owner_labelled',
             val_old=[('звук', 0)], val_new=[('ярче', 2)],
             probes=m.CRITICAL_PROBES, feature_fn=m.features,
-            trust=self.owner.context)
+            trust=self.owner.context, test_mode=True)
         decision = gate.evaluate_update(before_w, before_b, after_w, after_b, **common)
         self.assertEqual(decision['reasons'], [])
         self.assertIn('shared_token', decision['quarantine_reasons'])
@@ -308,13 +310,17 @@ class Acceptance(unittest.TestCase):
         allowed = gate.evaluate_update(
             before_w, before_b, after_w, after_b,
             approvals=signed.sign_rows(update, m.LABELS),
-            trust=signed.context, **{key: value for key, value in common.items() if key != 'trust'})
+            trust=signed.context, test_mode=True, **{key: value for key, value in common.items() if key not in ('trust', 'test_mode')})
+        allowed = gate.seal_test_proposal(signed, allowed, after_w, after_b)
         self.assertEqual(allowed['status'], 'accepted')
+        self.assertFalse(allowed['promoted'])
+        self.assertTrue(allowed['test_only'])
         self.assertEqual(allowed['quarantine_reasons'], [])
         rolled = gate.accept_or_rollback(
             before_w, before_b, after_w, after_b,
             trust=confirm.create_test_trust(Path(self._tmp.name) / 'share-roll').context,
-            **{key: value for key, value in common.items() if key != 'trust'})
+            test_mode=True,
+            **{key: value for key, value in common.items() if key not in ('trust', 'test_mode')})
         self.assertTrue(rolled['rolled_back'])
         self.assertTrue(np.array_equal(rolled['W'], before_w))
 
@@ -327,7 +333,7 @@ class Acceptance(unittest.TestCase):
             update=update, trusted=trusted,
             val_old=[('звук', 0)], val_new=[('ярче', 2)],
             probes=m.CRITICAL_PROBES, feature_fn=m.features,
-            trust=self.owner.context)
+            trust=self.owner.context, test_mode=True)
         blocked = gate.evaluate_update(
             before_w, before_b, after_w, after_b, provenance=None, **common)
         self.assertEqual(blocked['status'], 'quarantine')
@@ -336,15 +342,18 @@ class Acceptance(unittest.TestCase):
         stamped = confirm.create_test_trust(Path(self._tmp.name) / 'stamp')
         still = gate.evaluate_update(
             before_w, before_b, after_w, after_b, provenance='owner_labelled',
-            trust=stamped.context, **{key: value for key, value in common.items() if key != 'trust'})
+            trust=stamped.context, test_mode=True, **{key: value for key, value in common.items() if key not in ('trust', 'test_mode')})
         self.assertEqual(still['status'], 'quarantine')
         self.assertFalse(still['accepted'])
         signed = confirm.create_test_trust(Path(self._tmp.name) / 'signed-novel')
         allowed = gate.evaluate_update(
             before_w, before_b, after_w, after_b, provenance='owner_labelled',
-            trust=signed.context, approvals=signed.sign_rows(update, m.LABELS),
-            **{key: value for key, value in common.items() if key != 'trust'})
+            trust=signed.context, test_mode=True, approvals=signed.sign_rows(update, m.LABELS),
+            **{key: value for key, value in common.items() if key not in ('trust', 'test_mode')})
+        allowed = gate.seal_test_proposal(signed, allowed, after_w, after_b)
         self.assertEqual(allowed['status'], 'accepted')
+        self.assertFalse(allowed['promoted'])
+        self.assertEqual(len(allowed['key_fingerprint']), 64)
         self.assertEqual(allowed['quarantine_reasons'], [])
         self.assertTrue(allowed['accepted'])
         self.assertFalse(allowed['android_authority'])
@@ -359,7 +368,7 @@ class Acceptance(unittest.TestCase):
             val_old=[('звук', 0)], val_new=[('ярче', 2)],
             probes=m.CRITICAL_PROBES, feature_fn=m.features,
             provenance='owner_labelled',
-            trust=self.owner.context)
+            trust=self.owner.context, test_mode=True)
         gate.evaluate_update(
             before_w, before_b, before_w, before_b, update=[first], history=(), **common)
         self.owner.resign()
@@ -374,7 +383,7 @@ class Acceptance(unittest.TestCase):
         alone_owner = confirm.create_test_trust(Path(self._tmp.name) / 'alone')
         alone = gate.evaluate_update(
             before_w, before_b, after_w, after_b, update=[second], history=(),
-            trust=alone_owner.context, provenance='owner_labelled',
+            trust=alone_owner.context, test_mode=True, provenance='owner_labelled',
             trusted=common['trusted'], val_old=common['val_old'], val_new=common['val_new'],
             probes=common['probes'], feature_fn=common['feature_fn'])
         self.assertNotIn('contradictory_labels', alone['reasons'])
@@ -397,7 +406,7 @@ class Acceptance(unittest.TestCase):
             provenance='owner_labelled')
         decision = gate.evaluate_update(
             before_w, before_b, after_w, after_b,
-            update=[second], history=[first], trust=self.owner.context, **common)
+            update=[second], history=[first], trust=self.owner.context, test_mode=True, **common)
         self.assertNotIn('contradictory_labels', decision['reasons'])
         self.assertEqual(decision['reasons'], [])
         self.assertEqual(decision['status'], 'quarantine')
@@ -405,11 +414,11 @@ class Acceptance(unittest.TestCase):
         followed = confirm.create_test_trust(Path(self._tmp.name) / 'followed')
         gate.evaluate_update(
             before_w, before_b, before_w, before_b, update=[first], history=(),
-            trust=followed.context, **common)
+            trust=followed.context, test_mode=True, **common)
         followed.resign()
         caught = gate.evaluate_update(
             before_w, before_b, after_w, after_b, update=[second], history=(),
-            trust=followed.context, **common)
+            trust=followed.context, test_mode=True, **common)
         self.assertEqual(caught['status'], 'quarantine')
         self.assertFalse(caught['accepted'])
         self.assertIn('shared_token', caught['quarantine_reasons'])

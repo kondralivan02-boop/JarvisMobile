@@ -29,7 +29,10 @@ def _recover_x(y: int, sign: int):
     if (x * x - xx) % _P != 0:
         return None
     if (x & 1) != sign:
-        x = _P - x
+        x = (_P - x) % _P
+    # RFC 8032: x = 0 with the sign bit set is a non-canonical encoding.
+    if x == 0 and sign != 0:
+        return None
     return x
 
 
@@ -88,6 +91,29 @@ def _decode_point(data: bytes):
     return x, y, 1, (x * y) % _P
 
 
+def _is_identity(point) -> bool:
+    return _encode_point(point) == (1).to_bytes(32, 'little')
+
+
+def _has_small_order(point) -> bool:
+    """True when the point lies in the cofactor-8 torsion subgroup."""
+    return _is_identity(_scalarmult(8, point))
+
+
+def public_key_ok(public: bytes) -> bool:
+    """Reject non-canonical encodings and small-order public keys.
+
+    A small-order public key makes the verification equation hold for a
+    signature the attacker can build without the private key.
+    """
+    if not isinstance(public, (bytes, bytearray)) or len(public) != 32:
+        return False
+    point = _decode_point(bytes(public))
+    if point is None:
+        return False
+    return not _has_small_order(point)
+
+
 def _base_point():
     y = (4 * pow(5, _P - 2, _P)) % _P
     x = _recover_x(y, 0)
@@ -135,9 +161,11 @@ def verify(public: bytes, message: bytes, signature: bytes) -> bool:
         return False
     if not isinstance(message, (bytes, bytearray)):
         return False
+    if not public_key_ok(public):
+        return False
     point_r = _decode_point(signature[:32])
     point_a = _decode_point(public)
-    if point_r is None or point_a is None:
+    if point_r is None or point_a is None or _has_small_order(point_r):
         return False
     signature_scalar = int.from_bytes(signature[32:], 'little')
     if signature_scalar >= _L:

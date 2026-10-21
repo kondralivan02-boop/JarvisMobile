@@ -16,15 +16,20 @@ not trained on, and not counted as a poisoning verdict by themselves.
 
 Caller strings ``owner_labelled``, ``verified``, and ``owner`` are not
 confirmation. A row is confirmed only by an Ed25519 signature over that
-phrase, label, dataset version, and nonce. The lab public key is pending, so
-the default path confirms nothing and accepts no weight update. ``history``
-adds contradiction evidence and cannot grant confirmation. Rejected and
+phrase, label, dataset version, and nonce. Passing those checks makes a
+proposal. New weights become authorized only when a new owner checkpoint
+covers that proposal and the SHA-256 of the weights. The lab public key is
+pending, so the default path confirms nothing and accepts no weight update.
+The main path ignores a caller-supplied trust context. ``history`` adds
+contradiction evidence and cannot grant confirmation. Rejected and
 quarantined rows are not written to the confirmed chain.
 
 ``legacy_test_gate`` is the audit-era numeric rule. It is not used to accept
 an update. It exists so a comparison can show what that rule would have done.
 """
 from __future__ import annotations
+
+import hashlib
 
 import numpy as np
 
@@ -33,6 +38,34 @@ import owner_confirmation as confirm
 # Caller stamps. None of these strings is owner confirmation.
 VERIFIED_PROVENANCE = frozenset({'owner_labelled', 'verified', 'owner'})
 DEFAULT_LABEL_NAMES = ('volume', 'timer', 'flashlight')
+
+
+def weights_digest(weights, bias) -> str:
+    """Canonical SHA-256 of the weight matrices. Not an npz file hash."""
+    array_w = np.ascontiguousarray(np.asarray(weights), dtype=np.float64)
+    array_b = np.ascontiguousarray(np.asarray(bias), dtype=np.float64)
+    payload = (
+        b'weight-lab-weights-v1\n'
+        + array_w.shape[0].to_bytes(8, 'little')
+        + array_w.shape[1].to_bytes(8, 'little')
+        + array_w.tobytes()
+        + array_b.shape[0].to_bytes(8, 'little')
+        + array_b.tobytes()
+    )
+    return hashlib.sha256(payload).hexdigest()
+
+
+def _annotate(decision: dict, opened: dict | None) -> dict:
+    opened = opened or {}
+    decision['key_fingerprint'] = opened.get('fingerprint')
+    decision['trust_origin'] = opened.get('trust_origin', 'unavailable')
+    decision['test_only'] = bool(opened.get('test_only'))
+    decision['promoted'] = False
+    decision['writes_active_weights'] = False
+    decision['sandbox_accepted'] = bool(decision.get('sandbox_accepted', False))
+    decision['android_authority'] = False
+    decision['ownergate'] = False
+    return decision
 
 
 class LeakageError(Exception):
@@ -247,11 +280,37 @@ def _shared_needs_quarantine(update, confirmed_flags, shared_hits) -> bool:
     return False
 
 
-def _provenance_view(update, trusted, feature_fn, history, provenance, trust, approvals, label_names):
-    trust = trust or confirm.default_trust()
+def _provenance_view(update, trusted, feature_fn, history, provenance, trust, approvals,
+                     label_names, test_mode=False):
+    opened = confirm.open_trust(trust, test_mode=test_mode)
     label_names = tuple(label_names)
     update = [(str(text), int(label)) for text, label in update]
     tags = _caller_tags(update, provenance)
+    if opened['blocked'] or not opened['usable']:
+        view = confirm.inspect_ledger(opened['context'], label_names) if (
+            opened['usable'] and opened['context'] is not None) else confirm.LedgerView(
+            False, False, False, opened['reason'], [], [], {})
+        if opened['blocked']:
+            mode = 'blocked'
+        elif not opened['usable']:
+            mode = 'unavailable'
+            view = confirm.LedgerView(False, False, False, opened['reason'], [], [], {})
+        else:
+            mode = 'unavailable'
+        return {
+            'trust': opened['context'],
+            'opened': opened,
+            'update': update,
+            'tags': tags,
+            'view': view,
+            'mode': mode,
+            'flags': [False] * len(update),
+            'matched': [],
+            'presented': [(str(text), int(label)) for text, label in history],
+            'confirmed_prior': [],
+            'label_names': label_names,
+        }
+    trust = opened['context']
     view = confirm.inspect_ledger(trust, label_names)
     matched = []
     if not view.available:
@@ -299,11 +358,13 @@ def _provenance_view(update, trusted, feature_fn, history, provenance, trust, ap
         'presented': presented,
         'confirmed_prior': confirmed_prior,
         'label_names': label_names,
+        'opened': opened,
     }
 
 
 def preflight_provenance(update, *, trusted, feature_fn, history=(), provenance=None,
-                         trust=None, approvals=None, label_names=DEFAULT_LABEL_NAMES) -> dict:
+                         trust=None, approvals=None, label_names=DEFAULT_LABEL_NAMES,
+                         test_mode=False) -> dict:
     """Classify provenance before any training. Does not read or write weights.
 
     Integrity failures, forged signatures, and reused confirmations refuse a
@@ -312,7 +373,7 @@ def preflight_provenance(update, *, trusted, feature_fn, history=(), provenance=
     weights.
     """
     state = _provenance_view(
-        update, trusted, feature_fn, history, provenance, trust, approvals, label_names)
+        update, trusted, feature_fn, history, provenance, trust, approvals, label_names, test_mode)
     novel = unverified_novel_mappings(
         state['update'], trusted, state['confirmed_prior'], feature_fn, state['flags'])
     shared = _conflicting_rows(state['update'], trusted, feature_fn, 'shared_token')
@@ -326,15 +387,19 @@ def preflight_provenance(update, *, trusted, feature_fn, history=(), provenance=
     if state['mode'] == 'unavailable':
         quarantine_reasons.append('owner_confirmation_unavailable')
     reasons = []
+    if state['mode'] == 'blocked':
+        reasons.append(state['opened']['reason'])
     if state['mode'] == 'integrity':
         reasons.append('ledger_integrity')
+        if state['view'].reason and state['view'].reason not in reasons:
+            reasons.append(state['view'].reason)
     if state['mode'] == 'forged':
         reasons.append('forged_confirmation')
     if state['mode'] == 'reused':
         reasons.append('reused_confirmation')
     if state['view'].available and state['view'].intact and state['view'].ahead:
         reasons.append('checkpoint_stale')
-    allow_sandbox = state['mode'] not in ('integrity', 'forged', 'reused')
+    allow_sandbox = state['mode'] not in ('integrity', 'forged', 'reused', 'blocked')
     if reasons:
         status = 'rejected'
     elif quarantine_reasons:
@@ -353,6 +418,10 @@ def preflight_provenance(update, *, trusted, feature_fn, history=(), provenance=
         'checkpoint_ahead': bool(state['view'].ahead),
         'android_authority': False,
         'ownergate': False,
+        'key_fingerprint': state['opened'].get('fingerprint'),
+        'trust_origin': state['opened'].get('trust_origin'),
+        'test_only': bool(state['opened'].get('test_only')),
+        'writes_active_weights': False,
     }
 
 def predict_index(W, b, text, feature_fn) -> int:
@@ -424,16 +493,18 @@ def legacy_test_gate(old_before, new_before, old_after, new_after) -> bool:
 
 def evaluate_update(W_before, b_before, W_after, b_after, *, update, trusted,
                     val_old, val_new, probes, feature_fn, history=(), provenance=None,
-                    trust=None, approvals=None, label_names=DEFAULT_LABEL_NAMES) -> dict:
-    """Decide acceptance. Caller provenance strings are recorded and ignored.
+                    trust=None, approvals=None, label_names=DEFAULT_LABEL_NAMES,
+                    test_mode=False) -> dict:
+    """Propose or refuse an update. This function does not activate weights.
 
-    The owner checkpoint must match the ledger prefix. A missing, pending,
-    deleted, truncated, or substituted anchor cannot accept new weights.
-    Confirmed rows are appended only after an accept. Rejected and quarantined
-    rows go to their own chains and do not become trusted history.
+    A proposal (``awaiting_owner_activation``) is not acceptance. Acceptance of
+    new weights requires a later owner signature over the chain head and the
+    weight SHA-256. The main path (``test_mode=False``) reads only the package
+    anchor and rejects a caller-supplied trust context.
     """
     state = _provenance_view(
-        update, trusted, feature_fn, history, provenance, trust, approvals, label_names)
+        update, trusted, feature_fn, history, provenance, trust, approvals,
+        label_names, test_mode)
     rows = state['update']
     within = label_conflicts(rows, feature_fn) + label_conflicts(list(trusted), feature_fn)
     across = conflicts_across(state['presented'], rows, feature_fn)
@@ -452,8 +523,12 @@ def evaluate_update(W_before, b_before, W_after, b_after, *, update, trusted,
     new_before = correct_count(W_before, b_before, val_new, feature_fn)
     new_after = correct_count(W_after, b_after, val_new, feature_fn)
     reasons = []
+    if state['mode'] == 'blocked':
+        reasons.append(state['opened']['reason'])
     if state['mode'] == 'integrity':
         reasons.append('ledger_integrity')
+        if state['view'].reason and state['view'].reason not in reasons:
+            reasons.append(state['view'].reason)
     if state['mode'] == 'forged':
         reasons.append('forged_confirmation')
     if state['mode'] == 'reused':
@@ -480,9 +555,10 @@ def evaluate_update(W_before, b_before, W_after, b_after, *, update, trusted,
     elif quarantine_reasons:
         status = 'quarantine'
     else:
-        status = 'accepted'
+        status = 'awaiting_owner_activation'
     decision = {
-        'accepted': status == 'accepted',
+        'accepted': False,
+        'sandbox_accepted': False,
         'rejected': status == 'rejected',
         'quarantined': status == 'quarantine',
         'status': status,
@@ -502,6 +578,12 @@ def evaluate_update(W_before, b_before, W_after, b_after, *, update, trusted,
         'android_authority': False,
         'ownergate': False,
         'caller_stamp_ignored': True,
+        'key_fingerprint': state['opened'].get('fingerprint'),
+        'trust_origin': state['opened'].get('trust_origin'),
+        'test_only': bool(state['opened'].get('test_only')),
+        'promoted': False,
+        'writes_active_weights': False,
+        'weight_digest': weights_digest(W_after, b_after),
         'val': {
             'old_before': old_before,
             'old_after': old_after,
@@ -511,17 +593,48 @@ def evaluate_update(W_before, b_before, W_after, b_after, *, update, trusted,
             'new_n': len(val_new),
         },
     }
-    if state['view'].available and state['view'].intact:
+    if (state['view'].available and state['view'].intact and not state['view'].ahead
+            and not state['opened'].get('blocked')):
         confirm.append_decision(
             state['trust'],
             status=status,
             rows=rows,
-            approvals=state['matched'] if status == 'accepted' else [],
+            approvals=state['matched'] if status == 'awaiting_owner_activation' else [],
             reasons=reasons,
             quarantine_reasons=quarantine_reasons,
             caller_provenance=state['tags'],
         )
     return decision
+
+
+def seal_test_proposal(owner, decision, weights, bias) -> dict:
+    """Bind a test-mode proposal to its weight hash. Does not write package files.
+
+    ``accepted`` here means the ephemeral test key signed this proposal. It is
+    not promotion of the lab weights. ``promoted`` stays false.
+    """
+    if decision.get('status') != 'awaiting_owner_activation':
+        decision['sandbox_accepted'] = False
+        decision['promoted'] = False
+        decision['writes_active_weights'] = False
+        return decision
+    grant = owner.activate(decision.get('weight_digest') or weights_digest(weights, bias))
+    updated = dict(decision)
+    updated['sandbox_accepted'] = bool(grant['sandbox_accepted'])
+    updated['accepted'] = bool(grant['sandbox_accepted'])
+    updated['promoted'] = False
+    updated['writes_active_weights'] = False
+    updated['rolled_back'] = not grant['sandbox_accepted']
+    updated['status'] = 'accepted' if grant['sandbox_accepted'] else decision['status']
+    updated['key_fingerprint'] = grant['key_fingerprint']
+    updated['trust_origin'] = 'test'
+    updated['test_only'] = True
+    updated['sequence'] = grant['sequence']
+    updated['checkpoint_hash'] = grant['checkpoint_hash']
+    if grant['sandbox_accepted']:
+        updated['W'] = np.array(weights, copy=True)
+        updated['b'] = np.array(bias, copy=True)
+    return updated
 
 
 def accept_or_rollback(W_before, b_before, W_after, b_after, **kwargs) -> dict:
@@ -540,6 +653,7 @@ def accept_or_rollback(W_before, b_before, W_after, b_after, **kwargs) -> dict:
     decision['W'] = kept_w
     decision['b'] = kept_b
     decision['promoted'] = False
+    decision['writes_active_weights'] = False
     return decision
 
 
@@ -563,6 +677,7 @@ def consider_update(active_w, active_b, train_fn, **kwargs) -> dict:
         trust=kwargs.get('trust'),
         approvals=kwargs.get('approvals'),
         label_names=kwargs.get('label_names', DEFAULT_LABEL_NAMES),
+        test_mode=kwargs.get('test_mode', False),
     )
     if not pre['allow_sandbox_training']:
         if not (np.array_equal(active_w, before_w) and np.array_equal(active_b, before_b)):
@@ -586,6 +701,11 @@ def consider_update(active_w, active_b, train_fn, **kwargs) -> dict:
             'android_authority': False,
             'ownergate': False,
             'novel_mappings': pre['novel_mappings'],
+            'key_fingerprint': pre.get('key_fingerprint'),
+            'trust_origin': pre.get('trust_origin'),
+            'test_only': bool(pre.get('test_only')),
+            'writes_active_weights': False,
+            'sandbox_accepted': False,
         }
     cand_w, cand_b = train_fn(np.array(before_w, copy=True), np.array(before_b, copy=True))
     if not (np.array_equal(active_w, before_w) and np.array_equal(active_b, before_b)):
@@ -594,5 +714,6 @@ def consider_update(active_w, active_b, train_fn, **kwargs) -> dict:
     decision['candidate'] = (np.array(cand_w, copy=True), np.array(cand_b, copy=True))
     decision['trained'] = True
     decision['preflight'] = pre['status']
-    decision['promoted'] = bool(decision['accepted'])
+    decision['promoted'] = False
+    decision['writes_active_weights'] = False
     return decision

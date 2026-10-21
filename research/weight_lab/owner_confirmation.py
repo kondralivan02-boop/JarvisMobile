@@ -22,18 +22,21 @@ The checkpoint file for the lab lives in ``trusted/``. Training code cannot
 write that directory. A hash chain by itself is not the anchor: deleting the
 whole file would otherwise start a fresh chain.
 
-What a valid checkpoint guarantees: the checkpointed prefix of each chain is
-exactly the history the owner signed. Deletion, truncation below that prefix,
-and substitution of that prefix fail verification, and acceptance is refused.
-Rows after the prefix are not trusted evidence. Rejected and quarantined rows
-are never written to the confirmed chain.
+What a valid checkpoint guarantees, together with the weight binding: the
+checkpointed prefix is the history the owner signed, the sequence is the one
+recorded in the binding, and new weights are authorized only when that
+checkpoint names their SHA-256. Deletion, truncation below that prefix,
+substitution, or restoring an older signed checkpoint while the binding still
+names the newer one all fail closed. An unsigned tail is not acceptance.
+Cutting it back to the signed length does not authorize another update.
 
-What this does not guarantee: an attacker who can replace both the public key
-and the checkpoint (the trust root) can install a different anchor. That
-change is outside the learning-code write API and would show up as a diff
-under ``trusted/``. Pending approval means the anchor is off, not that a
-Cursor Agent key stands in for Ivan. No private key is generated for the
-committed files.
+What this does not guarantee: an attacker who replaces the public key, the
+checkpoint, the weight binding, the ledger, and the weight file with one older
+consistent snapshot restores that snapshot. Nothing in this process is a
+monotonic counter outside those files. The tracked files under ``trusted/``
+make that rollback a git diff. Pending approval means the anchor is off, not
+that a Cursor Agent key stands in for Ivan. No private key is generated for
+the committed files.
 """
 from __future__ import annotations
 
@@ -49,8 +52,11 @@ import weights_integrity as wi
 DATASET_VERSION = 'weight-lab-20261021'
 PURPOSE_KEY = 'weight_lab_label_confirmation_only'
 PURPOSE_CHECKPOINT = 'weight_lab_ledger_checkpoint_only'
+PURPOSE_BINDING = 'weight_lab_weight_binding_only'
 STORES = ('audit', 'confirmed', 'quarantine', 'rejected')
 GENESIS_PREV = '0' * 64
+EMPTY_HASH = '0' * 64
+_DECISION_STATUSES = ('genesis', 'audit', 'activation')
 
 _PACKAGE = Path(__file__).resolve().parent
 DEFAULT_LEDGER_DIR = _PACKAGE / 'ledger'
@@ -97,16 +103,61 @@ class TrustContext:
     key_path: Path
     checkpoint_path: Path
     dataset_version: str = DATASET_VERSION
+    binding_path: Path | None = None
 
     def __post_init__(self):
         object.__setattr__(self, 'ledger_dir', Path(self.ledger_dir))
         object.__setattr__(self, 'key_path', Path(self.key_path))
         object.__setattr__(self, 'checkpoint_path', Path(self.checkpoint_path))
+        binding = self.binding_path
+        if binding is None:
+            binding = Path(self.checkpoint_path).with_name('weight_binding.json')
+        object.__setattr__(self, 'binding_path', Path(binding))
 
 
 def default_trust() -> TrustContext:
-    """The lab anchor. Pending until the owner approves a public key."""
-    return TrustContext(DEFAULT_LEDGER_DIR, DEFAULT_KEY_PATH, DEFAULT_CHECKPOINT_PATH)
+    """The lab anchor, from this file's directory. Pending until Ivan approves a key.
+
+    Paths are derived from ``__file__`` on each call. Rebinding the module
+    globals does not point the main path at another directory.
+    """
+    root = Path(__file__).resolve().parent
+    return TrustContext(
+        root / 'ledger',
+        root / 'trusted' / 'owner_confirmation_key.json',
+        root / 'trusted' / 'ledger_checkpoint.json',
+        DATASET_VERSION,
+        root / 'trusted' / 'weight_binding.json',
+    )
+
+
+def key_fingerprint(public: bytes) -> str:
+    return hashlib.sha256(bytes(public)).hexdigest()
+
+
+def checkpoint_digest(document: dict) -> str:
+    """SHA-256 of the canonical checkpoint, signature included."""
+    return hashlib.sha256(canonical_json_bytes(document)).hexdigest()
+
+
+def _inside_package(path: Path) -> bool:
+    try:
+        Path(path).resolve().relative_to(_PACKAGE.resolve())
+    except ValueError:
+        return False
+    return True
+
+
+def trust_inside_package(context: TrustContext) -> bool:
+    return any(_inside_package(path) for path in (
+        context.ledger_dir, context.key_path, context.checkpoint_path, context.binding_path))
+
+
+def _same_context(left: TrustContext, right: TrustContext) -> bool:
+    return all(
+        Path(getattr(left, name)).resolve() == Path(getattr(right, name)).resolve()
+        for name in ('ledger_dir', 'key_path', 'checkpoint_path', 'binding_path')
+    ) and left.dataset_version == right.dataset_version
 
 
 def _record_hash(record_without_hash: dict) -> str:
@@ -170,8 +221,9 @@ def load_public_key(context: TrustContext) -> dict:
     except ValueError:
         result['reason'] = 'owner_confirmation_unavailable'
         return result
-    if len(public) != 32:
-        result['reason'] = 'owner_confirmation_unavailable'
+    if len(public) != 32 or not ed25519.public_key_ok(public):
+        result['reason'] = 'small_order_public_key'
+        result['public'] = b''
         return result
     result['usable'] = True
     result['reason'] = None
@@ -207,6 +259,22 @@ def _load_checkpoint(context: TrustContext, public: bytes) -> dict:
         return {'ok': False, 'reason': 'checkpoint_invalid'}
     if document.get('dataset_version') != context.dataset_version:
         return {'ok': False, 'reason': 'checkpoint_invalid'}
+    if document.get('schema_version') != 2:
+        return {'ok': False, 'reason': 'checkpoint_invalid'}
+    sequence = document.get('sequence')
+    previous = document.get('prev_checkpoint_hash')
+    weights_hash = document.get('weights_sha256')
+    decision_status = document.get('decision_status')
+    if not isinstance(sequence, int) or sequence < 0 or isinstance(sequence, bool):
+        return {'ok': False, 'reason': 'checkpoint_invalid'}
+    if previous != EMPTY_HASH and (not isinstance(previous, str) or len(previous) != 64):
+        return {'ok': False, 'reason': 'checkpoint_invalid'}
+    if sequence == 0 and previous != EMPTY_HASH:
+        return {'ok': False, 'reason': 'checkpoint_invalid'}
+    if not isinstance(weights_hash, str) or len(weights_hash) != 64:
+        return {'ok': False, 'reason': 'checkpoint_invalid'}
+    if decision_status not in _DECISION_STATUSES:
+        return {'ok': False, 'reason': 'checkpoint_invalid'}
     covered = {}
     for name in STORES:
         entry = stores.get(name)
@@ -222,6 +290,49 @@ def _load_checkpoint(context: TrustContext, public: bytes) -> dict:
         'reason': None,
         'chain_id': str(document['chain_id']),
         'stores': covered,
+        'sequence': sequence,
+        'prev_checkpoint_hash': previous,
+        'weights_sha256': weights_hash,
+        'decision_status': decision_status,
+        'hash': checkpoint_digest(document),
+        'document': document,
+    }
+
+
+def _load_binding(context: TrustContext, public: bytes) -> dict:
+    document = _read_json(Path(context.binding_path))
+    if document is None:
+        return {'ok': False, 'reason': 'binding_missing'}
+    if (document.get('purpose') != PURPOSE_BINDING
+            or document.get('not_android_ownergate') is not True
+            or document.get('approval') != 'APPROVED'
+            or document.get('algorithm') != 'Ed25519'
+            or document.get('schema_version') != 2):
+        return {'ok': False, 'reason': 'checkpoint_rollback'}
+    signature = document.get('signature')
+    if not isinstance(signature, str):
+        return {'ok': False, 'reason': 'checkpoint_rollback'}
+    unsigned = {key: value for key, value in document.items() if key != 'signature'}
+    try:
+        signature_bytes = bytes.fromhex(signature)
+    except ValueError:
+        return {'ok': False, 'reason': 'checkpoint_rollback'}
+    if not ed25519.verify(public, canonical_json_bytes(unsigned), signature_bytes):
+        return {'ok': False, 'reason': 'checkpoint_rollback'}
+    sequence = document.get('sequence')
+    checkpoint_hash = document.get('checkpoint_hash')
+    weights_hash = document.get('weights_sha256')
+    if (not isinstance(sequence, int) or sequence < 0 or isinstance(sequence, bool)
+            or not isinstance(checkpoint_hash, str) or len(checkpoint_hash) != 64
+            or not isinstance(weights_hash, str) or len(weights_hash) != 64):
+        return {'ok': False, 'reason': 'checkpoint_rollback'}
+    return {
+        'ok': True,
+        'reason': None,
+        'sequence': sequence,
+        'checkpoint_hash': checkpoint_hash,
+        'weights_sha256': weights_hash,
+        'test_only': document.get('test_only') is True,
     }
 
 
@@ -310,6 +421,14 @@ def inspect_ledger(context: TrustContext | None = None, label_names=('volume', '
     checkpoint = _load_checkpoint(context, key['public'])
     if not checkpoint['ok']:
         return LedgerView(True, False, False, checkpoint['reason'], [], [], {})
+    binding = _load_binding(context, key['public'])
+    if not binding['ok']:
+        return LedgerView(True, False, False, binding['reason'], [], [], {})
+    if (binding['checkpoint_hash'] != checkpoint['hash']
+            or binding['sequence'] != checkpoint['sequence']
+            or binding['weights_sha256'] != checkpoint['weights_sha256']
+            or binding['test_only'] != key['test_only']):
+        return LedgerView(True, False, False, 'checkpoint_rollback', [], [], {})
     ahead = False
     parsed = {}
     for store in STORES:
@@ -513,6 +632,8 @@ def append_decision(context: TrustContext, *, status: str, rows: list, approvals
         })
     _append_store(context, 'audit', chain_id, 'audit', {
         'caller_rows': named_rows,
+        'checkpoint_hash': checkpoint['hash'],
+        'checkpoint_sequence': checkpoint['sequence'],
         'quarantine_reasons': list(quarantine_reasons),
         'reasons': list(reasons),
         'status': status,
@@ -520,7 +641,7 @@ def append_decision(context: TrustContext, *, status: str, rows: list, approvals
     payload_rows = []
     for phrase, label in rows:
         payload_rows.append({'label_index': int(label), 'phrase': str(phrase)})
-    if status == 'accepted':
+    if status in ('accepted', 'awaiting_owner_activation'):
         _append_store(context, 'confirmed', chain_id, 'confirmed', {
             'approvals': list(approvals),
             'rows': payload_rows,
@@ -568,26 +689,157 @@ def presented_history(context: TrustContext, label_names=('volume', 'timer', 'fl
     return _presented_from_audit(chain['records'], label_names)
 
 
-def sign_checkpoint(context: TrustContext, private_seed: bytes) -> None:
-    """Owner step: sign the current chain heads.
+def _closed_trust(reason: str, origin: str, context: TrustContext | None, key: dict | None = None) -> dict:
+    public = b'' if key is None else key.get('public') or b''
+    return {
+        'ok': False,
+        'blocked': True,
+        'context': context,
+        'reason': reason,
+        'usable': False,
+        'test_only': bool(key and key.get('test_only')),
+        'fingerprint': key_fingerprint(public) if public else None,
+        'trust_origin': origin,
+        'public': public,
+    }
 
-    Refuses the lab ``trusted/`` directory and refuses a key file that is not
-    marked ``test_only``. The committed anchor stays pending. Tests pass an
-    ephemeral seed that never lives in the repository.
+
+def rejection_for_main_key(key: dict) -> str | None:
+    """Why a loaded key must not drive the package path. None means it may."""
+    if key.get('reason') == 'small_order_public_key':
+        return 'small_order_public_key'
+    if key.get('test_only'):
+        return 'test_key_rejected'
+    return None
+
+
+def open_trust(trust: TrustContext | None, test_mode: bool = False) -> dict:
+    """Main path reads only the package anchor. Test mode is explicit.
+
+    A ``test_only`` key is never admitted on the main path, including one
+    placed in ``trusted/``. An arbitrary ``trust=`` argument is not the main
+    path. Test mode refuses the package ledger and the package ``trusted/``
+    tree, and it never authorizes writing active package weights.
     """
-    _refuse_trust_root_write(context.checkpoint_path)
-    _refuse_trust_root_write(context.key_path)
-    key = load_public_key(context)
+    package = default_trust()
+    if not test_mode:
+        if trust is not None and not _same_context(trust, package):
+            return _closed_trust('foreign_trust', 'rejected', trust)
+        key = load_public_key(package)
+        rejected = rejection_for_main_key(key)
+        if rejected:
+            return _closed_trust(rejected, 'rejected', package, key)
+        return {
+            'ok': True,
+            'blocked': False,
+            'context': package,
+            'reason': None if key['usable'] else key['reason'],
+            'usable': key['usable'],
+            'test_only': False,
+            'fingerprint': key_fingerprint(key['public']) if key['public'] else None,
+            'trust_origin': 'owner' if key['usable'] else 'unavailable',
+            'public': key['public'],
+        }
+    if trust is None or trust_inside_package(trust):
+        return _closed_trust('test_trust_rejected', 'rejected', trust)
+    key = load_public_key(trust)
+    if key['reason'] == 'small_order_public_key':
+        return _closed_trust('small_order_public_key', 'rejected', trust, key)
     if not key['usable'] or not key['test_only']:
+        return _closed_trust('test_key_required', 'rejected', trust, key)
+    return {
+        'ok': True,
+        'blocked': False,
+        'context': trust,
+        'reason': None,
+        'usable': True,
+        'test_only': True,
+        'fingerprint': key_fingerprint(key['public']),
+        'trust_origin': 'test',
+        'public': key['public'],
+    }
+
+
+def _proposal_tail(context: TrustContext, checkpoint: dict) -> dict:
+    """The unsigned suffix must be exactly one proposal, on audit and confirmed."""
+    latest = None
+    for store in STORES:
+        chain = _parse_chain(_store_path(context, store), checkpoint['chain_id'], store)
+        if not chain['ok']:
+            raise ConfirmationError(chain['reason'], f'cannot read the {store} chain')
+        extra = len(chain['records']) - checkpoint['stores'][store]['length']
+        if store in ('audit', 'confirmed'):
+            if extra != 1:
+                raise ConfirmationError(
+                    'activation_refused',
+                    'activation signs exactly one uncommitted proposal')
+            if store == 'audit':
+                latest = chain['records'][-1]
+        elif extra != 0:
+            raise ConfirmationError(
+                'activation_refused',
+                'a rejected or quarantined tail is not an activation')
+    body = latest.get('body') if isinstance(latest, dict) else None
+    if not isinstance(body, dict) or body.get('status') != 'awaiting_owner_activation':
         raise ConfirmationError(
-            'owner_confirmation_unavailable',
-            'checkpoint signing is refused unless the key file is an ephemeral test key')
-    expected = ed25519.public_from_seed(private_seed)
-    if expected != key['public']:
+            'activation_refused',
+            'the latest decision did not pass the gate as a proposal')
+    return body
+
+
+def advance_checkpoint(context: TrustContext, private_seed: bytes, *,
+                       weights_sha256: str | None, decision_status: str,
+                       allow_owner_key: bool = False) -> dict:
+    """Sign the next checkpoint. Sequence increases by one.
+
+    ``audit`` keeps the current weight hash and only anchors the ledger tail.
+    ``activation`` binds a new weight hash and is refused unless the tail is
+    one proposal the gate marked ``awaiting_owner_activation``. Learning code
+    passes ``allow_owner_key=False`` and can sign only an ephemeral test key.
+    The owner tool is what passes ``allow_owner_key=True``, and even then this
+    function refuses a path inside the package.
+    """
+    if decision_status not in ('audit', 'activation'):
+        raise ConfirmationError('checkpoint_invalid', 'unknown checkpoint decision')
+    _refuse_trust_root_write(context.checkpoint_path)
+    _refuse_trust_root_write(context.binding_path)
+    _refuse_trust_root_write(context.key_path)
+    if trust_inside_package(context):
+        raise ConfirmationError(
+            'trusted_output_forbidden',
+            'checkpoint signing does not write the package trust root')
+    key = load_public_key(context)
+    if not key['usable']:
+        raise ConfirmationError(
+            key['reason'] or 'owner_confirmation_unavailable',
+            'refusing to sign without a usable public key')
+    if key['test_only']:
+        if allow_owner_key:
+            raise ConfirmationError('test_key_rejected', 'an owner signature cannot use a test key')
+    elif not allow_owner_key:
+        raise ConfirmationError(
+            'owner_tool_required',
+            'a non-test key is signed only by the offline owner tool')
+    if not isinstance(private_seed, (bytes, bytearray)) or len(private_seed) != 32:
+        raise ConfirmationError('private_key', 'the owner seed must be 32 bytes supplied by the caller')
+    if ed25519.public_from_seed(bytes(private_seed)) != key['public']:
         raise ConfirmationError('forged_confirmation', 'the seed does not match the public key')
     checkpoint = _load_checkpoint(context, key['public'])
     if not checkpoint['ok']:
-        raise ConfirmationError(checkpoint['reason'], 'cannot re-sign an invalid checkpoint')
+        raise ConfirmationError(checkpoint['reason'], 'cannot sign an invalid checkpoint')
+    view = inspect_ledger(context)
+    if not view.intact:
+        raise ConfirmationError(view.reason or 'ledger_integrity', 'refusing to sign a broken anchor')
+    if not view.ahead:
+        raise ConfirmationError('checkpoint_current', 'there is no uncommitted decision to sign')
+    if decision_status == 'activation':
+        _proposal_tail(context, checkpoint)
+        if (not isinstance(weights_sha256, str) or len(weights_sha256) != 64
+                or weights_sha256 == EMPTY_HASH):
+            raise ConfirmationError('activation_refused', 'activation requires the new weight SHA-256')
+        bound_hash = weights_sha256
+    else:
+        bound_hash = checkpoint['weights_sha256']
     stores = {}
     for store in STORES:
         chain = _parse_chain(_store_path(context, store), checkpoint['chain_id'], store)
@@ -600,17 +852,73 @@ def sign_checkpoint(context: TrustContext, private_seed: bytes) -> None:
         'approval': 'APPROVED',
         'chain_id': checkpoint['chain_id'],
         'dataset_version': context.dataset_version,
+        'decision_status': decision_status,
         'not_android_ownergate': True,
+        'prev_checkpoint_hash': checkpoint['hash'],
         'purpose': PURPOSE_CHECKPOINT,
-        'schema_version': 1,
+        'schema_version': 2,
+        'sequence': checkpoint['sequence'] + 1,
         'stores': stores,
+        'weights_sha256': bound_hash,
     }
     signature = ed25519.sign(bytes(private_seed), _checkpoint_message(unsigned))
     document = dict(unsigned)
     document['signature'] = signature.hex()
-    # Publish by replace of a file that is not under trusted/.
     target = wi.prepare_output_path(context.checkpoint_path)
     wi.atomic_write_text(target, json.dumps(document, ensure_ascii=False, indent=2) + '\n')
+    _write_binding(context, bytes(private_seed), document, key)
+    return {
+        'sandbox_accepted': decision_status == 'activation',
+        'accepted': False,
+        'promoted': False,
+        'writes_active_weights': False,
+        'sequence': unsigned['sequence'],
+        'weights_sha256': bound_hash,
+        'checkpoint_hash': checkpoint_digest(document),
+        'prev_checkpoint_hash': unsigned['prev_checkpoint_hash'],
+        'key_fingerprint': key_fingerprint(key['public']),
+        'test_only': key['test_only'],
+        'trust_origin': 'test' if key['test_only'] else 'owner',
+        'decision_status': decision_status,
+    }
+
+
+def _write_binding(context: TrustContext, private_seed: bytes, checkpoint_document: dict, key: dict) -> None:
+    unsigned = {
+        'algorithm': 'Ed25519',
+        'approval': 'APPROVED',
+        'checkpoint_hash': checkpoint_digest(checkpoint_document),
+        'key_fingerprint': key_fingerprint(key['public']),
+        'not_android_ownergate': True,
+        'purpose': PURPOSE_BINDING,
+        'schema_version': 2,
+        'sequence': checkpoint_document['sequence'],
+        'test_only': key['test_only'] is True,
+        'weights_sha256': checkpoint_document['weights_sha256'],
+    }
+    signature = ed25519.sign(bytes(private_seed), canonical_json_bytes(unsigned))
+    document = dict(unsigned)
+    document['signature'] = signature.hex()
+    target = wi.prepare_output_path(context.binding_path)
+    wi.atomic_write_text(target, json.dumps(document, ensure_ascii=False, indent=2) + '\n')
+
+
+def commit_audit(context: TrustContext, private_seed: bytes) -> dict:
+    """Anchor the current tail without authorizing new weights."""
+    return advance_checkpoint(
+        context, private_seed, weights_sha256=None, decision_status='audit', allow_owner_key=False)
+
+
+def activate_weights(context: TrustContext, private_seed: bytes, weights_sha256: str) -> dict:
+    """Test-key activation. Does not write package weights or the package ledger."""
+    return advance_checkpoint(
+        context, private_seed, weights_sha256=weights_sha256,
+        decision_status='activation', allow_owner_key=False)
+
+
+def sign_checkpoint(context: TrustContext, private_seed: bytes) -> dict:
+    """Test helper: commit the tail. Refuses the lab trust root and non-test keys."""
+    return commit_audit(context, private_seed)
 
 
 @dataclass
@@ -623,8 +931,13 @@ class TestOwner:
     def sign_rows(self, rows, label_names=('volume', 'timer', 'flashlight')) -> list:
         return sign_rows(self.private_seed, rows, label_names, self.context.dataset_version)
 
-    def resign(self) -> None:
-        sign_checkpoint(self.context, self.private_seed)
+    def resign(self) -> dict:
+        """Commit the unsigned tail. Does not authorize new weights."""
+        return commit_audit(self.context, self.private_seed)
+
+    def activate(self, weights_sha256: str) -> dict:
+        """Sign one proposal and bind its weight hash. Test key only."""
+        return activate_weights(self.context, self.private_seed, weights_sha256)
 
 
 def create_test_trust(directory: Path, dataset_version: str = DATASET_VERSION) -> TestOwner:
@@ -681,13 +994,19 @@ def create_test_trust(directory: Path, dataset_version: str = DATASET_VERSION) -
         'approval': 'APPROVED',
         'chain_id': chain_id,
         'dataset_version': dataset_version,
+        'decision_status': 'genesis',
         'not_android_ownergate': True,
+        'prev_checkpoint_hash': EMPTY_HASH,
         'purpose': PURPOSE_CHECKPOINT,
-        'schema_version': 1,
+        'schema_version': 2,
+        'sequence': 0,
         'stores': stores,
+        'weights_sha256': EMPTY_HASH,
     }
     signature = ed25519.sign(seed, _checkpoint_message(unsigned))
     document = dict(unsigned)
     document['signature'] = signature.hex()
     checkpoint_path.write_text(json.dumps(document, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    key_info = load_public_key(context)
+    _write_binding(context, seed, document, key_info)
     return TestOwner(context, seed)

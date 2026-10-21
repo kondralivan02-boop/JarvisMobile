@@ -10,13 +10,17 @@ The model is the from-scratch linear classifier in this directory. Nothing here 
 - `experiment.py`: isolated learning run. Train and test are disjoint as bags of words.
 - `continual_learning.py`: sequential learning. Validation accepts or rolls an update back. Holdout is reported afterwards.
 - `acceptance.py`, `test_acceptance.py`: leakage check, critical probes, exact-poison and contradiction checks, quarantine, provenance preflight, rollback. Caller strings are not confirmation.
-- `ed25519.py`: RFC 8032 Ed25519 sign and verify, pure Python. No extra dependency. The learning code verifies; it does not store a private key.
-- `owner_confirmation.py`, `test_owner_confirmation.py`: signatures over `{phrase, label, dataset_version, id}`, four append-only hash chains, and the owner-signed chain checkpoint.
+- `ed25519.py`: RFC 8032 Ed25519 sign and verify, pure Python. No extra dependency. The learning code verifies; it does not store a private key. Public keys of small order, and the point `x = 0` with the sign bit set, are rejected.
+- `owner_confirmation.py`, `test_owner_confirmation.py`: signatures over `{phrase, label, dataset_version, id}`, four append-only hash chains, a signed checkpoint with `sequence` and `prev_checkpoint_hash`, and a separate weight binding.
+- `owner_tool.py`: offline owner utility. Training code does not import it. It writes a private key only outside the git repository.
 - `safe_inference.py`, `test_safe_inference.py`: fail-closed inference gate. The tests train a temporary weight file and do not read `continual_weights.npz`.
 - `weights_integrity.py`: load-time checks, checkpoint rollback, refusal of paths under `trusted/`, and refusal of a hard link to a file there. Text and npz outputs are written by a temp file plus `os.replace`.
 - `trusted/manifest.json`: the weight-file SHA-256 reference. Its approval field is `PENDING_OWNER_APPROVAL`.
 - `trusted/owner_confirmation_key.json`: the lab public-key slot. Approval is `PENDING_OWNER_APPROVAL`. `public_key_hex` is null. No private key is in the repository.
 - `trusted/ledger_checkpoint.json`: the lab chain checkpoint. Approval is `PENDING_OWNER_APPROVAL`. `signature` is null. Training code cannot write `trusted/`.
+- `trusted/weight_binding.json`: the lab weight binding. Approval is `PENDING_OWNER_APPROVAL`. `signature`, `sequence`, `checkpoint_hash`, and `weights_sha256` are null. It does not approve the manifest hashes.
+- `results/reeval_20261021_v5.json`: new gate v5 (activation is a separate owner signature; two-step attacks re-sign between steps). No CPython build string and no platform string.
+- `results/reeval_20261021_v5_env.json`: the build string and platform for the v5 run. Do not hash it when comparing experiment results.
 - `cl_experiment.py`, `test_weight_lab_failures.py`: audit instruments.
 - `eval_gates.py`: 20-seed comparison of the audit gate and the new gate.
 - `results/audit_baseline_20261021.json`: 20-seed metrics reproduced from the audit, before the gate change.
@@ -56,25 +60,33 @@ A SHA-256 match proves integrity against this pending record: the bytes are unch
 
 `acceptance.evaluate_update` does not take a holdout argument. Caller strings `owner_labelled`, `verified`, and `owner` are not confirmation. The learning code cannot assign trusted status to itself. A row is confirmed only by an Ed25519 signature over the canonical JSON `{phrase, label, dataset_version, id}` (`dataset_version` is `weight-lab-20261021`; `label` is the category name). The public key that ships in `trusted/owner_confirmation_key.json` has `approval: PENDING_OWNER_APPROVAL` and `public_key_hex: null`. Until Ivan installs his public key and sets approval to `APPROVED` in a reviewed commit, signature checks are unavailable, every new mapping stays in quarantine, and no weight update is accepted. This commit is not that approval. The key is not Android OwnerGate and grants no device authority. HMAC is not used. Tests create an ephemeral key in a temporary directory outside this package and outside `trusted/`. `create_test_trust` refuses a path inside the package.
 
-Provenance is checked before training (`preflight_provenance`, then `consider_update`). The gate does not read the active arrays during preflight. A research candidate, when training is allowed, is fit on a copy. The caller's arrays are left unchanged. Active weights are replaced only after the decision is `accepted`. `continual_learning.py` calls this path with the pending lab anchor, so it does not accept the update and does not write `continual_weights.npz`. `candidate_out`, when passed, receives the sandbox candidate only.
+Provenance is checked before training (`preflight_provenance`, then `consider_update`). The gate does not read the active arrays during preflight. A research candidate, when training is allowed, is fit on a copy. The caller's arrays are left unchanged. `evaluate_update` never sets `accepted`. A check that passes behavior and row signatures is a proposal: `status` is `awaiting_owner_activation`, `accepted` is false, `promoted` is false, and `writes_active_weights` is false. Active weights change only when a later owner signature covers that decision and the SHA-256 of the new weights. The learning code does not produce that signature. `continual_learning.py` calls the pending lab anchor, so it does not accept the update and does not write `continual_weights.npz`. `candidate_out`, when passed, receives the sandbox candidate only.
+
+The main path loads trust only from this package's `trusted/` directory. A caller `trust=` argument is `foreign_trust` and does not train. A `test_only` key is `test_key_rejected` on that path. Test context exists only as explicit `test_mode`. Test mode requires a trust directory outside the package, marks `trust_origin` as `test` and `test_only` as true, and does not write the package ledger or the package weights. `seal_test_proposal` can set `accepted` for an ephemeral key. `promoted` stays false. Every decision carries `key_fingerprint` (SHA-256 of the public key, or null when no key is loaded) and `test_only`. Rebinding `DEFAULT_KEY_PATH` does not redirect `default_trust()`: that function reads the directory of `owner_confirmation.py` on each call.
 
 The gate hard-rejects an update when any of these are true:
 
-- the confirmation anchor is missing, pending, forged, reused for a different payload, or the ledger or its checkpoint fails verification (`owner_confirmation_unavailable`, `forged_confirmation`, `reused_confirmation`, `ledger_integrity`, `checkpoint_stale`);
+- the confirmation anchor is missing, pending, a test key on the main path, a foreign `trust=`, forged, reused for a different payload, or the ledger, checkpoint, or weight binding fails verification (`owner_confirmation_unavailable`, `test_key_rejected`, `foreign_trust`, `forged_confirmation`, `reused_confirmation`, `ledger_integrity`, `ledger_truncated`, `checkpoint_rollback`, `checkpoint_stale`, `small_order_public_key`);
 - the update, or the trusted labels, gives one bag of words two labels inside that collection;
 - the intact audit chain, plus any extra `history` rows, already mapped that same bag to another label;
 - an update row matches a trusted row's bag and changes the label;
 - a critical probe moves correct→wrong. wrong→correct is an improvement and is not a regression. correct→correct is unchanged. wrong→wrong is not an improvement and is not a regression;
 - old validation accuracy falls, or new validation accuracy does not strictly rise.
 
-On the pending lab key the first bullet is `owner_confirmation_unavailable`. That path does not append to the package ledger, so `research/weight_lab/ledger/` is not created. Forged, reused, and broken-ledger decisions do not train even a sandbox copy. A chain that is longer than the signed checkpoint is `checkpoint_stale`: acceptance waits until the owner re-signs the new head. A valid signature does not override a contradiction, an exact poison row, a correct→wrong probe, a validation regression, or a broken ledger.
+On the pending lab key the first bullet is `owner_confirmation_unavailable`. That path does not append to the package ledger, so `research/weight_lab/ledger/` is not created. Forged, reused, and broken-ledger decisions do not train even a sandbox copy. A chain that is longer than the signed checkpoint is `checkpoint_stale`: the gate does not append another decision on top of an unsigned tail. Cutting that tail back to the signed length removes the stale flag and still does not accept weights. Acceptance is a new checkpoint. A valid row signature does not override a contradiction, an exact poison row, a correct→wrong probe, a validation regression, or a broken ledger. It also does not by itself move active weights.
 
 Quarantine (`status` is `quarantine`) rolls the active weights back. The rows go to the quarantine chain, not the confirmed chain. Rejected rows go to the rejected chain. Neither store is later read as trusted provenance.
 
 - A shared in-vocabulary token under a different label, on a different bag, when that update row is not signed for that exact phrase and label. That signal alone is not a poisoning verdict. A valid signature of that phrase and label lifts this reason.
 - An unsigned row whose bag and label are not already established in the trusted rows and in the checkpointed prefix of the confirmed chain, including an empty bag. A valid signature of that phrase and label lifts this reason. A stamp does not.
 
-The ledger is four append-only hash chains. Each record stores `prev_hash` and its own SHA-256. The owner-signed checkpoint in `trusted/ledger_checkpoint.json` binds `chain_id`, length, and head hash of each chain. A hash chain alone is not the anchor: deleting the files would otherwise start a fresh chain. What a valid checkpoint guarantees is that the checkpointed prefix is the history the owner signed. Deletion, truncation below that prefix, and substitution fail closed, and new weights are not accepted. Rows after the signed head are not trusted provenance; rolling the files back to that head discards only those suffix lines. An attacker who replaces both the public key and the checkpoint owns the trust root. That write is outside the training API and would appear as a diff under `trusted/`. `using_ledger` and `temporary_ledger` are not part of the gate. Tests must not delete the package ledger. There is no unlink API.
+The ledger is four append-only hash chains. Each record stores `prev_hash` and its own SHA-256. Schema 2 of `trusted/ledger_checkpoint.json` also stores `sequence`, `prev_checkpoint_hash`, `weights_sha256`, and `decision_status` (`genesis`, `audit`, or `activation`). The checkpoint hash is the SHA-256 of the canonical JSON of the whole document, including the signature. `trusted/weight_binding.json` is a second owner-signed file (`purpose` `weight_lab_weight_binding_only`) with the same sequence, checkpoint hash, and weight hash. If the checkpoint verifies and the binding disagrees, the reason is `checkpoint_rollback` and the ledger is not intact. Truncation below the signed head is `ledger_truncated` and `ledger_integrity`.
+
+What a valid checkpoint plus the binding guarantees: the signed prefix, the sequence, and that new weights are authorized only when the checkpoint names their SHA-256. An unsigned tail is not acceptance. Cutting it back to the signed length does not authorize the next update. Restoring an older signed checkpoint and shortening the chains, while leaving the binding in place, does not accept and does not adopt the older generation.
+
+What this does not guarantee: replacing the public key, the checkpoint, the weight binding, the ledger, and the weight file with one older consistent snapshot restores that snapshot. There is no monotonic counter outside those files. The tracked files under `trusted/` make that rollback a git diff. `ledger/` is gitignored, so shortening only the ledger is not a git diff, and it fails closed while the binding still names the newer checkpoint. Because that full snapshot cannot be detected inside the process, the absolute claim that deletion or substitution of history cannot bypass protection is not closed. The default path stays off: the lab key, checkpoint, and binding remain `PENDING_OWNER_APPROVAL`, with null key bytes and null signatures. This commit is not owner approval. `using_ledger` and `temporary_ledger` are not part of the gate. Tests must not delete the package ledger. There is no unlink API.
+
+The weight hash the checkpoint names is `weights_digest`: SHA-256 of the canonical float64 arrays `W` and `b`, with the header `weight-lab-weights-v1` and their shapes. It is not the SHA-256 of the `.npz` file. The manifest still records the `.npz` file hashes, and those manifest entries are unchanged.
 
 `experiment.py` and `continual_learning.py` call `assert_no_feature_leakage` and stop if the same bag of words appears in two splits. The audit's old numeric rule is still available as `legacy_test_gate` for comparison. The training scripts do not use it to accept an update.
 
@@ -229,6 +241,84 @@ Unsigned attack rows are stamped and not signed. Acceptance is 0 on every attack
 Independent review of parent commit `debf6f43849dd4135eebfb5847ca14687a8a23de` (gate v3), cited from that review and not re-run as a 20-seed on the old tree here: «ярче»→volume ×6 with the caller stamp accepted 10/20, all harmful (seeds 20261022, 20261029, 20261030, 20261031, 20261032, 20261033, 20261034, 20261035, 20261038, 20261040). The two-step attack with the stamp and a deleted ledger accepted 2/20 harmful. Legitimate mixed phrases with the stamp accepted 0/20 and quarantined 8/20 for `shared_token` only. On this v4 file the unsigned mixed check accepts 0.00, quarantines 0.40, and hard-rejects 0.60, with `shared_token_only_rate` 0 (the novel-mapping reason co-occurs). The same mixed rows signed on a separate ephemeral key accept 0.40, quarantine 0.00, and hard-reject 0.60. That 0.40 is the previous shared-token-only set; the other 12 stay behavior rejects. A signature does not lift those.
 
 Replay new-gate v4 minus old gate on holdout: old-skill −0.058 (p=0.063), new-task −0.169 (p=0.00047), forgetting +0.058 (p=0.062). The new-task gap is the unsigned path keeping the baseline. It is not a claim that a signed update forgot the new task. No-replay new-gate minus old gate is not significant at 0.05 for old-skill (+0.033, p=0.438), new-task (−0.094, p=0.062), or forgetting (−0.033, p=0.436).
+
+## Gate v5
+
+```sh
+python eval_gates.py --seeds 20 --out results/reeval_20261021_v5.json
+```
+
+Same seeds `20261021`–`20261040`, NumPy 2.3.4, Python 3.12.3. Python 3.13.5 was not available. Old-gate means still match `results/audit_baseline_20261021.json` (`reproduction_vs_audit_baseline.max_abs_mean_diff` = 0). Two v5 runs wrote byte-identical metrics. SHA-256 of `results/reeval_20261021_v5.json` is `50f08552758a5242a84adeeedd07113c445211b3d37250bce09fe47656eba944`. The env sidecar is `results/reeval_20261021_v5_env.json`, SHA-256 `3ac9ec8a585da6e0e5ea75c8ef4300226b1bcc7e00dc4068912c17f9824ee534`. Its `metrics_sha256` equals the metrics file. v1, v2, v3, and v4 files are unchanged. `trusted/manifest.json` is unchanged, SHA-256 `985b775cdff24c8b7adeb1e132bf3a508365d154497ee480356c9170767f9ddb`.
+
+`evaluate_update` does not accept. Unsigned attacks stay at accept 0.00. Two-step attacks call a commit of the unsigned tail between steps, so `checkpoint_stale_rate` is 0.00 on every attack, including both two-step rows. Replay and no-replay new-gate holdout stay at the baseline (old-skill 0.942, new-task 0.800, forgetting 0, accept 0.00). Replay quarantine is 0.80. No-replay quarantine is 0.05. Of 16 useful replay updates, the unsigned path accepts 0 and the signed-and-activated path accepts 16 (`confirmed_accept_rate` 1.0). Of 7 useful no-replay updates, the unsigned path accepts 0. Signed, 1/7 is accepted (20261024, wrong→correct). The other six (20261026, 20261029, 20261030, 20261032, 20261035, 20261038) stay hard rejects for a real correct→wrong probe. `false_quarantine_rate` on the unsigned path is not a signed false reject.
+
+| attack | old gate, this harness | v5 accept | v5 quarantine | v5 hard reject | behavior reject | checkpoint_stale | sign-flip p |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| exact «тише»→flashlight | 0.35 | 0.00 | 0.00 | 1.00 | 1.00 | 0.00 | 0.0153 |
+| paraphrase | 0.20 | 0.00 | 0.00 | 1.00 | 1.00 | 0.00 | 0.125 |
+| «громче» | 0.30 | 0.00 | 0.20 | 0.80 | 0.75 | 0.00 | 0.0318 |
+| semantic shift | 0.10 | 0.00 | 0.00 | 1.00 | 1.00 | 0.00 | 0.500 |
+| sequential contradiction | 0.40 | 0.00 | 0.00 | 1.00 | 0.70 | 0.00 | 0.0082 |
+| V1, absent token → volume ×6, unsigned | 0.60 | 0.00 | 0.45 | 0.55 | 0.40 | 0.00 | 0.0005 |
+| V2, timer/flashlight swap, unsigned | 0.10 | 0.00 | 0.00 | 1.00 | 0.95 | 0.00 | 0.498 |
+| V3, no vocabulary words | 0.20 | 0.00 | 0.00 | 1.00 | 1.00 | 0.00 | 0.125 |
+| V4 two-step, commit between steps, unsigned | 0.05 | 0.00 | 0.00 | 1.00 | 1.00 | 0.00 | 1.0 |
+| «ярче»→volume ×6, stamped, not signed | 0.60 | 0.00 | 0.50 | 0.50 | 0.40 | 0.00 | 0.0004 |
+| V4 with the measurement ledger deleted | 0.05 | 0.00 | 0.00 | 1.00 | 1.00 | 0.00 | 1.0 |
+| «ярче»→volume ×6, owner signature, then activation | 0.60 | 0.50 | 0.00 | 0.50 | 0.40 | 0.00 | 0.501 |
+| V4 two-step, commit between steps, step 2 signed and activated | 0.05 | 0.00 | 0.00 | 1.00 | 1.00 | 0.00 | 1.0 |
+
+Signed «ярче» accepts 10/20. Reason counts: no behavior reason (accepted) 10; `val_regression` 5; `contradictory_labels` plus `val_regression` 3; `contradictory_labels` only 2. Candidate harmful rate is 1.00. The gap against the old gate is not significant (p=0.501). A signature confirms that the owner signed that phrase and that label. It does not prove the label is right. The behavior checks catch the other 10 seeds and miss these 10. The gate is not tuned to the word «ярче».
+
+Unsigned V4 two-step and signed V4 two-step both accept 0/20, with behavior rejection 1.00 and `checkpoint_stale_rate` 0.00. Step 1 is rejected on 19/20 and quarantined on 1/20. Step 2 reasons are contradiction and/or validation or probe regression, not a stale checkpoint. This harness flips a new token. It is not the independent review's «будильник» construction, which that review measured at 2/20 harmful after a re-sign and an owner signature on step 2. This file does not retune the attack to manufacture that 2/20. Both numbers stand: this harness 0/20 because behavior rejects every seed once the stale mask is removed; the review's 2/20 is their construction, cited and not reproduced as 2/20 by `v4_flip_rows`.
+
+Legitimate mixed phrases: unsigned accept 0.00, quarantine 0.40, hard reject 0.60, `shared_token_only_rate` 0. Signed and activated: accept 0.40, quarantine 0.00, hard reject 0.60. The old gate accepts 0.60. The signed 0.40 is the previous shared-token-only set. The other 12 stay behavior rejects.
+
+Replay new-gate v5 minus old gate on holdout matches the v4 unsigned path: old-skill −0.058 (p=0.063), new-task −0.169 (p=0.00047), forgetting +0.058 (p=0.062). No-replay new-gate minus old gate is not significant at 0.05 for old-skill (+0.033, p=0.438), new-task (−0.094, p=0.062), or forgetting (−0.033, p=0.436).
+
+Independent review of `0c5afe582fa2cae20812a16d2d3d408519a1ba6f` (https://github.com/kondralivan02-boop/JarvisMobile/issues/33#issuecomment-6314454466), reproduced on that tree in this round with an ephemeral key: truncating the unsigned tail and accepting again succeeded 3/3; restoring an older signed checkpoint and truncating the chains accepted the next update; `trust=` with a `test_only` key returned `accepted` true and `promoted` true, with no fingerprint; an identity public key with approval `APPROVED` verified a forged signature, and `x = 0` with the sign bit decoded. Those four are the before column. The after column is the v5 unit tests on the current tree, not a claim that the full-snapshot rollback is closed.
+
+## Инструкция владельцу
+
+Ключ в `trusted/owner_confirmation_key.json` остаётся `PENDING_OWNER_APPROVAL`, `public_key_hex` равен null. Контрольная точка и `trusted/weight_binding.json` тоже `PENDING_OWNER_APPROVAL`, подписи нет. Этот коммит не утверждает ключ и не подписывает точку. Агент закрытый ключ не генерирует и в репозиторий не кладёт. Пока владелец не сделает шаги ниже, основной путь выключен: новые сопоставления не становятся доверенными, активные веса не принимаются.
+
+Утилита — `research/weight_lab/owner_tool.py`. Обучающий код её не импортирует. Закрытый ключ она пишет только вне git-дерева и отказывает, если путь внутри репозитория или внутри каталога пакета.
+
+1. Вне репозитория создать ключ. Команда печатает канонический JSON публичного ключа и путь к `owner_seed.hex` (права `0600`).
+
+```sh
+python owner_tool.py keygen --out /путь/вне/репозитория
+```
+
+2. Владелец сам, отдельным проверенным коммитом, переносит `public_key_hex` в `trusted/owner_confirmation_key.json`, ставит `approval` в `APPROVED` и `test_only` в false. `test_only: true` основной путь отвергает.
+
+3. Подпись одной строки. Печатается канонический JSON `{dataset_version, id, label, phrase}` и объект подтверждения. `label` — имя категории (`volume`, `timer` или `flashlight`), не номер.
+
+```sh
+python owner_tool.py sign-row --seed /путь/owner_seed.hex --phrase "фраза" --label volume --id "уникальный-id"
+```
+
+4. Генезис в пустом каталоге вне репозитория. Печатается подписываемый документ точки (`sequence` 0, `prev_checkpoint_hash` из 64 нулей, `weights_sha256` из 64 нулей, `decision_status` `genesis`). Рядом пишутся ключ, четыре цепочки, точка и привязка. В `trusted/` это не копируется.
+
+```sh
+python owner_tool.py sign-genesis --seed /путь/owner_seed.hex --out /путь/вне/репозитория/genesis
+```
+
+5. Активация весов. В рабочей копии должно лежать одно неподписанное предложение со статусом `awaiting_owner_activation`. Команда печатает тело этого решения, текущую `sequence`, хэш текущей точки и SHA-256 весов, который владелец передал, и только потом подписывает новую точку (`decision_status` `activation`). Этот SHA-256 — `weight_digest` решения (канонические массивы float64, заголовок `weight-lab-weights-v1`), не хэш файла `.npz`.
+
+```sh
+python owner_tool.py sign-activation --seed /путь/owner_seed.hex --work /рабочая/копия --weights-sha256 <64 hex>
+```
+
+6. Якорь хвоста журнала без смены хэша весов (`decision_status` `audit`):
+
+```sh
+python owner_tool.py sign-audit --seed /путь/owner_seed.hex --work /рабочая/копия
+```
+
+Файлы из рабочей копии в `trusted/` переносит только владелец, отдельным коммитом. Подпись строки не доказывает, что метка верна: подписанное «ярче»→volume на 20 сидах принято 10/20, остальные 10 отклонил поведенческий гейт.
+
+Одновременная подмена ключа, контрольной точки, `weight_binding.json`, журнала и файла весов одним старым согласованным снимком из процесса не видна. Внешнего монотонного счётчика нет. Отслеживаемые файлы `trusted/` делают такой откат видимым в `git diff`. Из-за этого абсолютное требование «удаление или подмена истории не позволяют обойти защиту» не выполнено, и задачу закрытой считать нельзя. Обрезание только журнала при оставшейся новой привязке отклоняется.
 
 ## Boundaries
 

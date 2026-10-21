@@ -1,0 +1,14 @@
+{
+  "schema_version": 2,
+  "purpose": "weight_lab_weight_binding_only",
+  "not_android_ownergate": true,
+  "approval": "PENDING_OWNER_APPROVAL",
+  "algorithm": "Ed25519",
+  "sequence": null,
+  "checkpoint_hash": null,
+  "weights_sha256": null,
+  "test_only": false,
+  "signature": null,
+  "recorded_by": "Cursor Agent",
+  "note": "No owner signature. Active weights are not bound to a chain head. Cursor Agent did not generate a private key and did not sign this file. A full rollback of trusted/, ledger/, and the weight file to an older consistent snapshot cannot be detected inside the process; the tracked files in trusted/ make that rollback a git diff. This file does not approve weight hashes in manifest.json."
+}

@@ -1,0 +1,13 @@
+{
+ "python": "3.12.3 (main, Aug 31 2026, 10:18:26) [GCC 13.3.0]",
+ "python_version": "3.12.3",
+ "numpy": "2.3.4",
+ "platform": "Linux-6.12.94+-x86_64-with-glibc2.39",
+ "metrics_file": "reeval_20261021_v5.json",
+ "metrics_sha256": "50f08552758a5242a84adeeedd07113c445211b3d37250bce09fe47656eba944",
+ "excluded_from_metrics_comparison": [
+  "python",
+  "platform"
+ ],
+ "note": "Environment metadata only. Do not hash this file when comparing experiment results. The metrics file has no CPython build string and no platform string."
+}

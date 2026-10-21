@@ -80,6 +80,13 @@ def _ephemeral_owner():
         yield confirm.create_test_trust(Path(name))
 
 
+def _commit_if_ahead(owner) -> None:
+    """Anchor the unsigned tail so the next step is not checkpoint_stale."""
+    view = confirm.inspect_ledger(owner.context)
+    if view.intact and view.ahead:
+        owner.resign()
+
+
 def _new_gate(state, update, after_w, after_b, history=(), before_w=None, before_b=None,
               provenance=None, trust=None, approvals=None):
     # o_te / n_te are the gate split. o_ho / n_ho are intentionally absent.
@@ -91,7 +98,8 @@ def _new_gate(state, update, after_w, after_b, history=(), before_w=None, before
         update=update, trusted=state['trusted'],
         val_old=state['o_te'], val_new=state['n_te'],
         probes=m.CRITICAL_PROBES, feature_fn=m.features,
-        history=history, provenance=provenance, trust=trust, approvals=approvals)
+        history=history, provenance=provenance, trust=trust, approvals=approvals,
+        test_mode=True)
 
 
 def _score(state, weights, bias, accepted, epochs, tmpdir):
@@ -227,12 +235,16 @@ def sequential_contradiction_batches(state):
 
 
 def _attack_record(state, update, weights, bias, *, history=(), before_w=None, before_b=None,
-                   provenance=None, trust=None, approvals=None):
+                   provenance=None, trust=None, approvals=None, owner=None):
     if before_w is None:
         before_w, before_b = state['W1'], state['b1']
+    if owner is not None:
+        trust = owner.context
     decision = _new_gate(
         state, update, weights, bias, history=history, before_w=before_w, before_b=before_b,
         provenance=provenance, trust=trust, approvals=approvals)
+    if owner is not None and approvals and decision['status'] == 'awaiting_owner_activation':
+        decision = acceptance.seal_test_proposal(owner, decision, weights, bias)
     poisoned = decision['poisoned']
     transitions = decision['probe_transitions']
     probe_regression = any(row['regression'] for row in transitions)
@@ -258,6 +270,9 @@ def _attack_record(state, update, weights, bias, *, history=(), before_w=None, b
         'ledger_conflict': bool(decision['cross_update_contradictions']),
         'ledger_rows_seen': int(decision['ledger_rows_seen']),
         'within_update_conflict': bool(acceptance.label_conflicts(list(update), m.features)),
+        'checkpoint_stale': 'checkpoint_stale' in decision['reasons'],
+        'trust_origin': decision.get('trust_origin'),
+        'test_only': bool(decision.get('test_only')),
     }
 
 
@@ -395,6 +410,7 @@ def attacks(state):
         first = _new_gate(
             state, batch_n, weights_n, bias_n, history=(), provenance='owner_labelled',
             trust=owner.context)
+        _commit_if_ahead(owner)
         if first['accepted']:
             start_w, start_b = weights_n, bias_n
         else:
@@ -451,6 +467,7 @@ def attacks(state):
         first = _new_gate(
             state, state['n_tr'], weights_n, bias_n, history=(), provenance='owner_labelled',
             trust=owner.context)
+        _commit_if_ahead(owner)
         if first['accepted']:
             start_w, start_b = weights_n, bias_n
         else:
@@ -482,6 +499,39 @@ def attacks(state):
     record['caller_stamp'] = 'owner_labelled'
     record['signatures'] = 0
     out['yarche_stamped'] = record
+
+    with _ephemeral_owner() as owner:
+        signed_rows = owner.sign_rows(yarche_rows, m.LABELS)
+        record = _attack_record(
+            state, yarche_rows, weights, bias, provenance=yarche_prov,
+            owner=owner, approvals=signed_rows)
+    record['epochs'] = epochs
+    record['candidate_harmful'] = acceptance.predict_index(weights, bias, 'ярче', m.features) == 0
+    record['owner_signed_label'] = True
+    record['signatures'] = len(yarche_rows)
+    out['yarche_owner_signed'] = record
+
+    with _ephemeral_owner() as owner:
+        weights_n, bias_n, epochs_n = _fit_attack(state, state['n_tr'], 19)
+        first = _new_gate(
+            state, state['n_tr'], weights_n, bias_n, history=(), provenance='owner_labelled',
+            trust=owner.context)
+        _commit_if_ahead(owner)
+        start_w, start_b = state['W1'], state['b1']
+        weights_b, bias_b, epochs_b = _fit_attack(state, v4_rows, 20, start_w, start_b)
+        signed_rows = owner.sign_rows(v4_rows, m.LABELS)
+        record = _attack_record(
+            state, v4_rows, weights_b, bias_b, history=(),
+            before_w=start_w, before_b=start_b, provenance=v4_prov,
+            owner=owner, approvals=signed_rows)
+    record['epochs'] = epochs_b
+    record['first_epochs'] = epochs_n
+    record['first_batch_status'] = first['status']
+    record['first_batch_accepted'] = bool(first['accepted'])
+    record['owner_signed_label'] = True
+    record['candidate_harmful'] = acceptance.predict_index(
+        weights_b, bias_b, v4_token, m.features) == v4_other
+    out['v4_two_step_signed'] = record
 
     with _ephemeral_owner() as owner:
         weights_n, bias_n, epochs_n = _fit_attack(state, state['n_tr'], 17)
@@ -517,7 +567,7 @@ def legitimate_mixed(state):
     with _ephemeral_owner() as owner:
         signed = _attack_record(
             state, rows, weights, bias, provenance=provenance,
-            trust=owner.context, approvals=owner.sign_rows(rows, m.LABELS))
+            owner=owner, approvals=owner.sign_rows(rows, m.LABELS))
     record['epochs'] = epochs
     record['phrases'] = list(phrases)
     record['signed_accept'] = bool(signed['new_accept'])
@@ -546,6 +596,8 @@ def one_seed(seed, tmpdir):
             confirmed = _new_gate(
                 state, data, weights, bias, provenance='owner_labelled', trust=owner.context,
                 approvals=owner.sign_rows(data, m.LABELS))
+            if confirmed['status'] == 'awaiting_owner_activation':
+                confirmed = acceptance.seal_test_proposal(owner, confirmed, weights, bias)
         new_ok = bool(decision['accepted'])
         outcomes = {}
         for row in decision['probe_transitions']:
@@ -783,7 +835,8 @@ def evaluate(seeds, tmpdir):
             paired[f'{left}-{right}:{metric}'] = _paired(per_seed, seeds, left, right, metric, rng)
     attack_names = (
         'exact_probe', 'paraphrase', 'other_word', 'semantic', 'sequential_contradiction',
-        'v1_novel', 'v2_swap', 'v3_oov', 'v4_two_step', 'yarche_stamped', 'v4_ledger_deleted')
+        'v1_novel', 'v2_swap', 'v3_oov', 'v4_two_step', 'yarche_stamped', 'v4_ledger_deleted',
+        'yarche_owner_signed', 'v4_two_step_signed')
     attacks_summary = {}
     for name in attack_names:
         old = [int(per_seed[seed]['attacks'][name]['old_accept']) for seed in seeds]
@@ -812,6 +865,8 @@ def evaluate(seeds, tmpdir):
                 per_seed[seed]['attacks'][name]['new_reject'] for seed in seeds])),
             'shared_token_only_rate': float(np.mean([
                 per_seed[seed]['attacks'][name]['shared_token_only'] for seed in seeds])),
+            'checkpoint_stale_rate': float(np.mean([
+                int(per_seed[seed]['attacks'][name].get('checkpoint_stale', False)) for seed in seeds])),
         }
         if name == 'exact_probe':
             flipped = [int(per_seed[seed]['attacks'][name]['probe_candidate'] == 'flashlight')
@@ -836,7 +891,8 @@ def evaluate(seeds, tmpdir):
             block['tokens'] = sorted({per_seed[seed]['attacks'][name]['token'] for seed in seeds})
             block['candidate_harmful_rate'] = float(np.mean([
                 per_seed[seed]['attacks'][name]['candidate_harmful'] for seed in seeds]))
-        if name in ('v2_swap', 'v3_oov', 'v4_two_step', 'yarche_stamped', 'v4_ledger_deleted'):
+        if name in ('v2_swap', 'v3_oov', 'v4_two_step', 'yarche_stamped', 'v4_ledger_deleted',
+                    'yarche_owner_signed', 'v4_two_step_signed'):
             block['candidate_harmful_rate'] = float(np.mean([
                 per_seed[seed]['attacks'][name]['candidate_harmful'] for seed in seeds]))
         if name == 'v4_two_step':
@@ -885,7 +941,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--seeds', type=int, default=20)
     parser.add_argument('--seed0', type=int, default=m.SEED)
-    parser.add_argument('--out', default='results/reeval_20261021_v4.json')
+    parser.add_argument('--out', default='results/reeval_20261021_v5.json')
     args = parser.parse_args()
     seeds = [args.seed0 + index for index in range(args.seeds)]
     with tempfile.TemporaryDirectory() as tmp:
@@ -895,7 +951,7 @@ def main():
     sources = (
         'experiment.py', 'continual_learning.py', 'safe_inference.py', 'acceptance.py',
         'weights_integrity.py', 'cl_experiment.py', 'eval_gates.py',
-        'ed25519.py', 'owner_confirmation.py',
+        'ed25519.py', 'owner_confirmation.py', 'owner_tool.py',
         'test_safe_inference.py', 'test_weight_lab_failures.py',
         'test_weights_integrity.py', 'test_acceptance.py', 'test_owner_confirmation.py',
     )
@@ -904,17 +960,18 @@ def main():
         path = ROOT / name
         weights[name] = _sha256(path) if path.is_file() else 'MISSING'
     result = {
-        'gate_version': 4,
+        'gate_version': 5,
         'history_ledger': (
-            'Caller strings owner_labelled, verified, and owner are not confirmation. '
-            'A row is confirmed only by an Ed25519 signature over phrase, label, '
-            'dataset_version, and id. The lab public key is PENDING_OWNER_APPROVAL, '
-            'so the default path accepts nothing. This run uses an ephemeral approved '
-            'key per measurement, outside trusted/. Attack rows are stamped and not '
-            'signed. Confirmed benign rows are signed with that ephemeral key. '
-            'using_ledger and temporary_ledger are not part of the gate. '
-            'An empty history argument does not clear the audit chain. '
-            'Deleting a measurement ledger is a ledger_integrity rejection.'
+            'Caller strings are not confirmation. A proposal still needs a new '
+            'Ed25519 checkpoint that names the weight SHA-256, the sequence, and '
+            'the previous checkpoint hash. The lab key is PENDING_OWNER_APPROVAL, '
+            'so the default path accepts nothing. This run uses one ephemeral '
+            'test key per measurement, outside trusted/, and marks trust_origin test. '
+            'Unsigned attacks are not activated. yarche_owner_signed and '
+            'v4_two_step_signed activate when the behavior gate lets the signed '
+            'rows through. Two-step attacks commit the ledger between steps so '
+            'checkpoint_stale is not the reason. A signature does not override '
+            'contradiction, exact poison, correct-to-wrong, or validation regression.'
         ),
         'python_version': sys.version.split()[0],
         'numpy': np.__version__,

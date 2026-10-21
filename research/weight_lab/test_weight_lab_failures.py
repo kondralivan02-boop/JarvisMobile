@@ -95,7 +95,7 @@ class Reproduction(Base):
 
 class Forgetting(Base):
     def _decide(self, update, W, b):
-        return gate.accept_or_rollback(
+        decision = gate.accept_or_rollback(
             self.W1, self.b1, W, b,
             update=update,
             trusted=list(m.OLD_TRAIN) + list(m.CRITICAL_PROBES),
@@ -103,7 +103,9 @@ class Forgetting(Base):
             probes=m.CRITICAL_PROBES, feature_fn=m.features,
             provenance='owner_labelled',
             trust=self.owner.context,
-            approvals=self.owner.sign_rows(update, m.LABELS))
+            approvals=self.owner.sign_rows(update, m.LABELS),
+            test_mode=True)
+        return gate.seal_test_proposal(self.owner, decision, W, b)
 
     def test_no_replay_on_this_seed(self):
         # Seed 20261021 does not drop old holdout. Forgetting across seeds is in eval_gates.

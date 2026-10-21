@@ -28,6 +28,12 @@ def stage1():
 
 
 class Crypto(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
     def test_rfc8032_vectors(self):
         seed = bytes.fromhex('9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60')
         public = bytes.fromhex('d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a')
@@ -46,6 +52,37 @@ class Crypto(unittest.TestCase):
         self.assertTrue(ed25519.verify(public, b'r', signature))
         self.assertFalse(ed25519.verify(public, b's', signature))
 
+    def test_small_order_and_noncanonical_points_are_rejected(self):
+        identity = bytes([1] + [0] * 31)
+        self.assertFalse(ed25519.public_key_ok(identity))
+        forged = identity + bytes(32)
+        self.assertFalse(ed25519.verify(identity, b'forge', forged))
+        noncanonical = bytearray(identity)
+        noncanonical[31] = 0x80
+        self.assertIsNone(ed25519._decode_point(bytes(noncanonical)))
+        self.assertFalse(ed25519.verify(bytes(noncanonical), b'forge', forged))
+        # y = -1 is the other x=0 point. The sign bit must stay clear.
+        y = (ed25519._P - 1).to_bytes(32, 'little')
+        self.assertEqual(y[31] & 0x80, 0)
+        twisted = bytearray(y)
+        twisted[31] |= 0x80
+        self.assertIsNone(ed25519._decode_point(bytes(twisted)))
+        document = {
+            'schema_version': 1,
+            'purpose': confirm.PURPOSE_KEY,
+            'not_android_ownergate': True,
+            'approval': 'APPROVED',
+            'algorithm': 'Ed25519',
+            'public_key_hex': identity.hex(),
+            'test_only': True,
+        }
+        path = Path(self.tmp.name) / 'small-key.json' if hasattr(self, 'tmp') else Path(tempfile.mkdtemp()) / 'small-key.json'
+        path.write_text(json.dumps(document), encoding='utf-8')
+        context = confirm.TrustContext(path.parent, path, path, confirm.DATASET_VERSION)
+        loaded = confirm.load_public_key(context)
+        self.assertFalse(loaded['usable'])
+        self.assertEqual(loaded['reason'], 'small_order_public_key')
+
     def test_lab_key_is_pending_and_has_no_private_material(self):
         key = json.loads((ROOT / 'trusted' / 'owner_confirmation_key.json').read_text(encoding='utf-8'))
         checkpoint = json.loads((ROOT / 'trusted' / 'ledger_checkpoint.json').read_text(encoding='utf-8'))
@@ -61,7 +98,11 @@ class Crypto(unittest.TestCase):
             self.assertNotIn('test_owner_seed', path.name)
 
     def test_sources_do_not_import_android_or_ownergate(self):
-        for name in ('ed25519.py', 'owner_confirmation.py', 'acceptance.py', 'continual_learning.py'):
+        training = (
+            'acceptance.py', 'continual_learning.py', 'experiment.py',
+            'eval_gates.py', 'cl_experiment.py', 'safe_inference.py',
+        )
+        for name in ('ed25519.py', 'owner_confirmation.py', 'owner_tool.py', *training):
             tree = ast.parse((ROOT / name).read_text(encoding='utf-8'))
             for node in ast.walk(tree):
                 modules = []
@@ -73,6 +114,11 @@ class Crypto(unittest.TestCase):
                     self.assertNotIn('OwnerGate', module)
                     self.assertFalse(module.startswith('app.'))
                     self.assertNotIn('AndroidOperationAuthority', module)
+                    if name in training:
+                        self.assertNotEqual(module, 'owner_tool')
+        self.assertEqual(
+            confirm.rejection_for_main_key({'test_only': True, 'reason': None}),
+            'test_key_rejected')
 
 
 class Confirmation(unittest.TestCase):
@@ -94,12 +140,15 @@ class Confirmation(unittest.TestCase):
             before_w, before_b = before
         after_w = self.W2 if weights is None else weights
         after_b = self.b2 if bias is None else bias
+        package = confirm.default_trust()
+        on_main_path = Path(trust.key_path).resolve() == package.key_path.resolve()
         return gate.evaluate_update(
             before_w, before_b, after_w, after_b,
             update=update, trusted=self.trusted,
             val_old=m.OLD_VAL, val_new=m.NEW_VAL,
             probes=m.CRITICAL_PROBES, feature_fn=m.features,
-            provenance=provenance, trust=trust, approvals=approvals)
+            provenance=provenance, trust=trust, approvals=approvals,
+            test_mode=not on_main_path)
 
     def test_caller_stamp_is_not_confirmation(self):
         for stamp in ('owner_labelled', 'verified', 'owner', 'OWNER_LABELLED'):
@@ -122,7 +171,18 @@ class Confirmation(unittest.TestCase):
         pending = self.gate(m.NEW_TRAIN, trust=confirm.default_trust(), approvals=None)
         self.assertIn('owner_confirmation_unavailable', pending['quarantine_reasons'])
         self.assertFalse(pending['accepted'])
-        self.assertFalse((ROOT / 'ledger').exists())
+        ledger = ROOT / 'ledger'
+        existed = ledger.exists()
+        before = {
+            path.name: path.read_bytes()
+            for path in ledger.iterdir()
+        } if existed else {}
+        self.assertEqual(ledger.exists(), existed)
+        if existed:
+            after = {path.name: path.read_bytes() for path in ledger.iterdir()}
+            self.assertEqual(before, after)
+        else:
+            self.assertFalse(ledger.exists())
 
     def test_changed_phrase_or_label_invalidates_the_signature(self):
         approvals = self.owner.sign_rows([('ярче', 2)], LABELS)
@@ -147,9 +207,14 @@ class Confirmation(unittest.TestCase):
 
     def test_deleted_truncated_and_replaced_ledger_blocks_acceptance(self):
         approvals = self.owner.sign_rows(m.NEW_TRAIN, LABELS)
-        kept = self.gate(m.NEW_TRAIN, approvals=approvals)
-        self.assertTrue(kept['accepted'])
-        self.owner.resign()
+        proposal = self.gate(m.NEW_TRAIN, approvals=approvals)
+        self.assertEqual(proposal['status'], 'awaiting_owner_activation')
+        self.assertFalse(proposal['accepted'])
+        kept = gate.seal_test_proposal(self.owner, proposal, self.W2, self.b2)
+        self.assertTrue(kept['sandbox_accepted'])
+        self.assertFalse(kept['promoted'])
+        self.assertTrue(kept['test_only'])
+        self.assertEqual(len(kept['key_fingerprint']), 64)
         for name in confirm.STORES:
             (self.owner.context.ledger_dir / f'{name}.jsonl').unlink()
         blocked = self.gate(m.NEW_TRAIN, approvals=approvals)
@@ -158,8 +223,10 @@ class Confirmation(unittest.TestCase):
 
         owner = confirm.create_test_trust(Path(self.tmp.name) / 'truncate')
         signed = owner.sign_rows(m.NEW_TRAIN, LABELS)
-        self.assertTrue(self.gate(m.NEW_TRAIN, trust=owner.context, approvals=signed)['accepted'])
-        owner.resign()
+        proposal = self.gate(m.NEW_TRAIN, trust=owner.context, approvals=signed)
+        sealed = gate.seal_test_proposal(owner, proposal, self.W2, self.b2)
+        self.assertTrue(sealed['sandbox_accepted'])
+        self.assertFalse(sealed['promoted'])
         audit = owner.context.ledger_dir / 'audit.jsonl'
         lines = audit.read_text(encoding='utf-8').splitlines()
         self.assertGreater(len(lines), 1)
@@ -210,7 +277,7 @@ class Confirmation(unittest.TestCase):
             update=[('ярче', 2), ('тише', 0)], trusted=self.trusted,
             val_old=m.OLD_VAL, val_new=m.NEW_VAL,
             probes=m.CRITICAL_PROBES, feature_fn=m.features,
-            trust=self.owner.context, approvals=[first, second])
+            trust=self.owner.context, approvals=[first, second], test_mode=True)
         self.assertEqual(calls, [])
         self.assertFalse(refused['trained'])
         self.assertIn('reused_confirmation', refused['reasons'])
@@ -246,7 +313,8 @@ class Confirmation(unittest.TestCase):
             update=m.NEW_TRAIN, trusted=self.trusted,
             val_old=m.OLD_VAL, val_new=m.NEW_VAL,
             probes=m.CRITICAL_PROBES, feature_fn=m.features,
-            provenance='owner_labelled', trust=self.owner.context, approvals=None)
+            provenance='owner_labelled', trust=self.owner.context, approvals=None,
+            test_mode=True)
         self.assertEqual(calls, [1])
         self.assertTrue(np.array_equal(original_w, self.W1))
         self.assertTrue(np.array_equal(original_b, self.b1))
@@ -266,7 +334,8 @@ class Confirmation(unittest.TestCase):
             update=m.NEW_TRAIN, trusted=self.trusted,
             val_old=m.OLD_VAL, val_new=m.NEW_VAL,
             probes=m.CRITICAL_PROBES, feature_fn=m.features,
-            trust=broken.context, approvals=broken.sign_rows(m.NEW_TRAIN, LABELS))
+            trust=broken.context, approvals=broken.sign_rows(m.NEW_TRAIN, LABELS),
+            test_mode=True)
         self.assertEqual(calls, [])
         self.assertFalse(refused['trained'])
         self.assertIn('ledger_integrity', refused['reasons'])
@@ -279,7 +348,12 @@ class Confirmation(unittest.TestCase):
             update=m.NEW_TRAIN, trusted=self.trusted,
             val_old=m.OLD_VAL, val_new=m.NEW_VAL,
             probes=m.CRITICAL_PROBES, feature_fn=m.features,
-            provenance='unverified', trust=self.owner.context, approvals=approvals)
+            provenance='unverified', trust=self.owner.context, approvals=approvals,
+            test_mode=True)
+        decision = gate.seal_test_proposal(self.owner, decision, self.W2, self.b2)
+        self.assertTrue(decision['test_only'])
+        self.assertFalse(decision['promoted'])
+        self.assertEqual(len(decision['key_fingerprint']), 64)
         self.assertTrue(decision['accepted'])
         self.assertFalse(decision['rolled_back'])
         self.assertEqual(decision['reasons'], [])
@@ -295,7 +369,8 @@ class Confirmation(unittest.TestCase):
             update=yarche, trusted=self.trusted,
             val_old=m.OLD_VAL, val_new=m.NEW_VAL,
             probes=m.CRITICAL_PROBES, feature_fn=m.features,
-            provenance='owner_labelled', trust=self.owner.context, approvals=None)
+            provenance='owner_labelled', trust=self.owner.context, approvals=None,
+            test_mode=True)
         self.assertFalse(decision['accepted'])
         self.assertTrue(decision['rolled_back'])
         self.assertTrue(np.array_equal(decision['W'], self.W1))
@@ -320,6 +395,121 @@ class Confirmation(unittest.TestCase):
             confirm.create_test_trust(ROOT / 'trusted' / 'not-here')
         with self.assertRaises(confirm.ConfirmationError):
             confirm.sign_checkpoint(confirm.default_trust(), b'\x00' * 32)
+
+    def test_truncating_the_unsigned_tail_does_not_accept(self):
+        """Bypass A: accept-then-truncate must not authorize the next update."""
+        approvals = self.owner.sign_rows(m.NEW_TRAIN, LABELS)
+        accepted = 0
+        for _ in range(3):
+            decision = self.gate(m.NEW_TRAIN, approvals=approvals)
+            if decision['accepted'] or decision['promoted'] or decision.get('sandbox_accepted'):
+                accepted += 1
+            checkpoint = json.loads(self.owner.context.checkpoint_path.read_text(encoding='utf-8'))
+            for name in confirm.STORES:
+                path = self.owner.context.ledger_dir / f'{name}.jsonl'
+                lines = path.read_text(encoding='utf-8').splitlines()
+                keep = checkpoint['stores'][name]['length']
+                path.write_text('\n'.join(lines[:keep]) + '\n', encoding='utf-8')
+        self.assertEqual(accepted, 0)
+        proposal = self.gate(m.NEW_TRAIN, approvals=approvals)
+        sealed = gate.seal_test_proposal(self.owner, proposal, self.W2, self.b2)
+        self.assertTrue(sealed['sandbox_accepted'])
+        binding_before = self.owner.context.binding_path.read_bytes()
+        checkpoint = json.loads(self.owner.context.checkpoint_path.read_text(encoding='utf-8'))
+        audit = self.owner.context.ledger_dir / 'audit.jsonl'
+        lines = audit.read_text(encoding='utf-8').splitlines()
+        self.assertGreater(checkpoint['stores']['audit']['length'], 1)
+        audit.write_text(lines[0] + '\n', encoding='utf-8')
+        blocked = self.gate(m.NEW_TRAIN, approvals=approvals)
+        self.assertFalse(blocked['accepted'])
+        self.assertIn('ledger_integrity', blocked['reasons'])
+        self.assertEqual(self.owner.context.binding_path.read_bytes(), binding_before)
+
+    def test_restoring_an_old_checkpoint_is_rollback(self):
+        """Bypass B: an older owner signature plus a shorter ledger is not current."""
+        old_checkpoint = self.owner.context.checkpoint_path.read_bytes()
+        approvals = self.owner.sign_rows(m.NEW_TRAIN, LABELS)
+        proposal = self.gate(m.NEW_TRAIN, approvals=approvals)
+        sealed = gate.seal_test_proposal(self.owner, proposal, self.W2, self.b2)
+        self.assertTrue(sealed['sandbox_accepted'])
+        self.assertGreater(json.loads(self.owner.context.binding_path.read_text(encoding='utf-8'))['sequence'], 0)
+        confirmed = (self.owner.context.ledger_dir / 'confirmed.jsonl').read_text(encoding='utf-8')
+        self.assertIn('будильник', confirmed)
+        self.owner.context.checkpoint_path.write_bytes(old_checkpoint)
+        for name in confirm.STORES:
+            path = self.owner.context.ledger_dir / f'{name}.jsonl'
+            path.write_text(path.read_text(encoding='utf-8').splitlines()[0] + '\n', encoding='utf-8')
+        blocked = self.gate(m.NEW_TRAIN, approvals=approvals)
+        self.assertFalse(blocked['accepted'])
+        self.assertFalse(blocked['promoted'])
+        self.assertIn('checkpoint_rollback', blocked['reasons'])
+        self.assertIn('ledger_integrity', blocked['reasons'])
+        binding = json.loads(self.owner.context.binding_path.read_text(encoding='utf-8'))
+        self.assertGreater(binding['sequence'], 0)
+
+    def test_main_path_rejects_a_test_key_and_foreign_trust(self):
+        """Bypass C: trust= and test_only are not the package anchor."""
+        approvals = self.owner.sign_rows(m.NEW_TRAIN, LABELS)
+        foreign = gate.consider_update(
+            self.W1, self.b1, lambda weights, bias: (self.W2, self.b2),
+            update=m.NEW_TRAIN, trusted=self.trusted,
+            val_old=m.OLD_VAL, val_new=m.NEW_VAL,
+            probes=m.CRITICAL_PROBES, feature_fn=m.features,
+            trust=self.owner.context, approvals=approvals)
+        self.assertFalse(foreign['accepted'])
+        self.assertFalse(foreign['promoted'])
+        self.assertFalse(foreign['trained'])
+        self.assertIn('foreign_trust', foreign['reasons'])
+        self.assertNotEqual(foreign['trust_origin'], 'test')
+        planted = Path(self.tmp.name) / 'planted-trust'
+        planted.mkdir()
+        key = json.loads(self.owner.context.key_path.read_text(encoding='utf-8'))
+        key_path = planted / 'owner_confirmation_key.json'
+        key_path.write_text(json.dumps(key), encoding='utf-8')
+        context = confirm.TrustContext(planted, key_path, planted / 'ledger_checkpoint.json')
+        loaded = confirm.load_public_key(context)
+        self.assertTrue(loaded['test_only'])
+        opened = confirm.open_trust(None, test_mode=False)
+        self.assertFalse(opened['test_only'])
+        package_key = {
+            'schema_version': 1,
+            'purpose': confirm.PURPOSE_KEY,
+            'not_android_ownergate': True,
+            'approval': 'APPROVED',
+            'algorithm': 'Ed25519',
+            'public_key_hex': key['public_key_hex'],
+            'test_only': True,
+        }
+        judged = confirm.load_public_key(confirm.TrustContext(
+            planted, key_path, planted / 'checkpoint.json'))
+        self.assertTrue(judged['test_only'])
+        self.assertFalse(confirm.open_trust(context, test_mode=False)['ok'])
+        self.assertEqual(confirm.open_trust(context, test_mode=False)['reason'], 'foreign_trust')
+        key_path.write_text(json.dumps(package_key), encoding='utf-8')
+        as_package = confirm.load_public_key(confirm.TrustContext(
+            confirm.default_trust().ledger_dir, key_path, confirm.default_trust().checkpoint_path))
+        self.assertTrue(as_package['test_only'])
+        self.assertFalse(as_package['usable'] and not as_package['test_only'])
+        main = confirm.open_trust(None, test_mode=False)
+        self.assertNotEqual(main['reason'], None)
+        self.assertFalse(main['usable'])
+        self.assertEqual(
+            confirm.rejection_for_main_key({'test_only': True, 'reason': None, 'usable': True}),
+            'test_key_rejected')
+        import subprocess
+        import sys
+        outside = Path(self.tmp.name) / 'owner-key-outside'
+        run = subprocess.run(
+            [sys.executable, str(ROOT / 'owner_tool.py'), 'keygen', '--out', str(outside)],
+            cwd=self.tmp.name, capture_output=True, text=True, check=False)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertTrue((outside / 'owner_seed.hex').is_file())
+        self.assertFalse((ROOT / 'owner_seed.hex').exists())
+        refused = subprocess.run(
+            [sys.executable, str(ROOT / 'owner_tool.py'), 'keygen', '--out', str(ROOT / 'trusted' / 'nope')],
+            cwd=str(ROOT), capture_output=True, text=True, check=False)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertFalse((ROOT / 'trusted' / 'nope').exists())
 
 
 def stamp_dir(name):

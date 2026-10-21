@@ -32,7 +32,9 @@ class SafeInferenceTest(unittest.TestCase):
             probes=m.CRITICAL_PROBES, feature_fn=m.features,
             provenance='owner_labelled',
             trust=cls.owner.context,
-            approvals=cls.owner.sign_rows(m.NEW_TRAIN, m.LABELS))
+            approvals=cls.owner.sign_rows(m.NEW_TRAIN, m.LABELS),
+            test_mode=True)
+        decision = acceptance.seal_test_proposal(cls.owner, decision, trained_w, trained_b)
         if not decision['accepted']:
             raise AssertionError(decision['reasons'] or decision['quarantine_reasons'])
         cls.weights = root / 'continual_weights.npz'
