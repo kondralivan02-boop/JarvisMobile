@@ -16,6 +16,7 @@ import hashlib
 import json
 import os
 import shutil
+import tempfile
 import zipfile
 from pathlib import Path
 
@@ -295,7 +296,7 @@ def record_verified_checkpoint(source, checkpoint_dir, manifest_path, **kwargs) 
         'hash_proves': 'integrity_not_quality',
         'note': 'Copied only after load_verified. This does not modify the owner manifest.',
     }
-    meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    atomic_write_text(meta_path, json.dumps(meta, ensure_ascii=False, indent=2) + '\n')
     return dest
 
 
@@ -345,12 +346,59 @@ def output_targets_trusted(path) -> bool:
     return False
 
 
+def _trusted_files():
+    trusted = Path(__file__).resolve().parent / 'trusted'
+    if not trusted.is_dir():
+        return
+    for dirpath, dirnames, filenames in os.walk(trusted, followlinks=False):
+        dirnames[:] = [
+            name for name in dirnames if not (Path(dirpath) / name).is_symlink()
+        ]
+        for name in filenames:
+            yield Path(dirpath) / name
+
+
+def output_aliases_trusted_file(path) -> bool:
+    """True when ``path`` is the same inode as a file under ``trusted/``.
+
+    ``Path.resolve`` does not follow hard links, so a lexical check misses a
+    pre-created link to ``trusted/manifest.json``. This compares
+    ``os.path.samefile`` and ``(st_dev, st_ino)``. A link count above 1 is
+    checked the same way. An unrelated file with ``st_nlink > 1`` is not a match.
+    """
+    raw = Path(os.path.expanduser(str(path)))
+    if not raw.is_absolute():
+        raw = Path.cwd() / raw
+    if not raw.exists():
+        return False
+    try:
+        stat = raw.stat()
+    except OSError:
+        return False
+    for trusted_file in _trusted_files():
+        try:
+            trusted_stat = trusted_file.stat()
+        except OSError:
+            continue
+        same_inode = (stat.st_dev, stat.st_ino) == (trusted_stat.st_dev, trusted_stat.st_ino)
+        try:
+            same_name = os.path.samefile(raw, trusted_file)
+        except OSError:
+            same_name = False
+        if stat.st_nlink > 1 and (same_name or same_inode):
+            return True
+        if same_name or same_inode:
+            return True
+    return False
+
+
 def refuse_trusted_output(path) -> Path:
-    """Return the resolved output path, or refuse a write under ``trusted/``."""
-    if output_targets_trusted(path):
+    """Return the resolved output path, or refuse a write onto trusted bytes."""
+    if output_targets_trusted(path) or output_aliases_trusted_file(path):
         raise WeightsIntegrityError(
             'trusted_output_forbidden',
-            'refusing an output path inside the trusted reference directory')
+            'refusing an output path inside the trusted reference directory '
+            'or a hard link to a file there')
     raw = Path(os.path.expanduser(str(path)))
     if not raw.is_absolute():
         raw = Path.cwd() / raw
@@ -360,11 +408,51 @@ def refuse_trusted_output(path) -> Path:
 def prepare_output_path(path) -> Path:
     """Create the parent of an allowed output path. Does not touch ``trusted/``."""
     target = refuse_trusted_output(path)
-    if output_targets_trusted(target.parent):
+    if output_targets_trusted(target.parent) or output_aliases_trusted_file(target.parent):
         raise WeightsIntegrityError(
             'trusted_output_forbidden',
-            'refusing an output path inside the trusted reference directory')
+            'refusing an output path inside the trusted reference directory '
+            'or a hard link to a file there')
     target.parent.mkdir(parents=True, exist_ok=True)
+    return target
+
+
+def _replace_new_file(temporary: Path, target: Path) -> None:
+    """Publish ``temporary`` as ``target`` without truncating an existing inode."""
+    with open(temporary, 'rb') as handle:
+        os.fsync(handle.fileno())
+    os.replace(temporary, target)
+
+
+def atomic_write_text(path, text: str) -> Path:
+    """Write text via a temp file and ``os.replace``. Refuses trusted aliases."""
+    target = prepare_output_path(path)
+    fd, name = tempfile.mkstemp(prefix='.wl-', suffix='.tmp', dir=target.parent)
+    temporary = Path(name)
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, target)
+    except Exception:
+        temporary.unlink(missing_ok=True)
+        raise
+    return target
+
+
+def atomic_savez(path, **arrays) -> Path:
+    """Write an npz via a temp file and ``os.replace``. Refuses trusted aliases."""
+    target = prepare_output_path(path)
+    fd, name = tempfile.mkstemp(prefix='.wl-', suffix='.npz', dir=target.parent)
+    os.close(fd)
+    temporary = Path(name)
+    try:
+        np.savez(temporary, **arrays)
+        _replace_new_file(temporary, target)
+    except Exception:
+        temporary.unlink(missing_ok=True)
+        raise
     return target
 
 

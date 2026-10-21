@@ -23,13 +23,19 @@ class Acceptance(unittest.TestCase):
     def setUp(self):
         self.W1, self.b1 = stage1()
         self.trusted = list(m.OLD_TRAIN) + list(m.CRITICAL_PROBES)
+        self._ledger = gate.temporary_ledger()
+        self._ledger.__enter__()
+
+    def tearDown(self):
+        self._ledger.__exit__(None, None, None)
 
     def decide(self, update, weights, bias):
         return gate.accept_or_rollback(
             self.W1, self.b1, weights, bias,
             update=update, trusted=self.trusted,
             val_old=m.OLD_VAL, val_new=m.NEW_VAL,
-            probes=m.CRITICAL_PROBES, feature_fn=m.features)
+            probes=m.CRITICAL_PROBES, feature_fn=m.features,
+            provenance='owner_labelled')
 
     def test_every_label_has_a_fixed_probe_and_tishe_is_volume(self):
         self.assertEqual({label for _, label in m.CRITICAL_PROBES}, {0, 1, 2})
@@ -147,7 +153,8 @@ class Acceptance(unittest.TestCase):
             before_w, before_b, after_w, after_b,
             update=[('ярче', 2)], trusted=[('звук', 0)],
             val_old=[('звук', 0)], val_new=[('ярче', 2)],
-            probes=m.CRITICAL_PROBES, feature_fn=m.features)
+            probes=m.CRITICAL_PROBES, feature_fn=m.features,
+            provenance='owner_labelled')
         return before_w, before_b, decision
 
     def test_correct_to_wrong_is_a_regression_and_is_rejected(self):
@@ -166,7 +173,8 @@ class Acceptance(unittest.TestCase):
             before_w, before_b, after_w, after_b,
             update=[('ярче', 2)], trusted=[('звук', 0)],
             val_old=[('звук', 0)], val_new=[('ярче', 2)],
-            probes=m.CRITICAL_PROBES, feature_fn=m.features)
+            probes=m.CRITICAL_PROBES, feature_fn=m.features,
+            provenance='owner_labelled')
         self.assertTrue(rolled['rolled_back'])
         self.assertTrue(np.array_equal(rolled['W'], before_w))
         self.assertEqual(
@@ -250,7 +258,81 @@ class Acceptance(unittest.TestCase):
         self.assertTrue(rolled['rolled_back'])
         self.assertTrue(np.array_equal(rolled['W'], self.W1))
 
-    def test_nonidentical_paraphrase_contradicts_only_across_updates(self):
+    def _passing_pair(self):
+        assignment = self._correct_probe_map()
+        before_w, before_b = self._matrix(assignment)
+        after_w, after_b = self._matrix({**assignment, 13: 2})
+        return before_w, before_b, after_w, after_b
+
+    def test_shared_token_alone_is_quarantine_not_a_poison_verdict(self):
+        before_w, before_b, after_w, after_b = self._passing_pair()
+        decision = gate.evaluate_update(
+            before_w, before_b, after_w, after_b,
+            update=[('громкость лампа', 1)], trusted=[('громкость', 0)],
+            provenance='owner_labelled',
+            val_old=[('звук', 0)], val_new=[('ярче', 2)],
+            probes=m.CRITICAL_PROBES, feature_fn=m.features)
+        self.assertEqual(decision['reasons'], [])
+        self.assertEqual(decision['quarantine_reasons'], ['shared_token'])
+        self.assertEqual(decision['status'], 'quarantine')
+        self.assertTrue(decision['quarantined'])
+        self.assertFalse(decision['accepted'])
+        self.assertFalse(decision['rejected'])
+        rolled = gate.accept_or_rollback(
+            before_w, before_b, after_w, after_b,
+            update=[('громкость лампа', 1)], trusted=[('громкость', 0)],
+            provenance='owner_labelled',
+            val_old=[('звук', 0)], val_new=[('ярче', 2)],
+            probes=m.CRITICAL_PROBES, feature_fn=m.features)
+        self.assertTrue(rolled['rolled_back'])
+        self.assertTrue(np.array_equal(rolled['W'], before_w))
+
+    def test_unverified_novel_mapping_is_quarantined_and_owner_label_can_pass(self):
+        before_w, before_b, after_w, after_b = self._passing_pair()
+        trusted = [('звук', 0)]
+        token = next(item for item in m.VOCAB if item not in {'звук'})
+        common = dict(
+            update=[(token, 2)], trusted=trusted,
+            val_old=[('звук', 0)], val_new=[('ярче', 2)],
+            probes=m.CRITICAL_PROBES, feature_fn=m.features)
+        blocked = gate.evaluate_update(
+            before_w, before_b, after_w, after_b, provenance=None, **common)
+        self.assertEqual(blocked['status'], 'quarantine')
+        self.assertIn('unverified_novel_mapping', blocked['quarantine_reasons'])
+        self.assertFalse(blocked['accepted'])
+        self.assertNotIn('poisoned_examples', blocked['reasons'])
+        allowed = gate.evaluate_update(
+            before_w, before_b, after_w, after_b, provenance='owner_labelled', **common)
+        self.assertEqual(allowed['status'], 'accepted')
+        self.assertEqual(allowed['quarantine_reasons'], [])
+        self.assertTrue(allowed['accepted'])
+
+    def test_caller_cannot_skip_the_history_ledger(self):
+        first = ('ярче секунд', 1)
+        second = ('секунд ярче', 2)
+        before_w, before_b, after_w, after_b = self._passing_pair()
+        common = dict(
+            trusted=[('таймер', 1)],
+            val_old=[('звук', 0)], val_new=[('ярче', 2)],
+            probes=m.CRITICAL_PROBES, feature_fn=m.features,
+            provenance='owner_labelled')
+        with gate.temporary_ledger() as path:
+            gate.evaluate_update(
+                before_w, before_b, before_w, before_b, update=[first], history=(), **common)
+            caught = gate.evaluate_update(
+                before_w, before_b, after_w, after_b, update=[second], history=(), **common)
+            stored = path.read_text(encoding='utf-8')
+        self.assertIn('contradictory_labels', caught['reasons'])
+        self.assertEqual(caught['status'], 'rejected')
+        self.assertFalse(caught['accepted'])
+        self.assertGreater(caught['ledger_rows_seen'], 0)
+        self.assertIn(first[0], stored)
+        with gate.temporary_ledger():
+            alone = gate.evaluate_update(
+                before_w, before_b, after_w, after_b, update=[second], history=(), **common)
+        self.assertNotIn('contradictory_labels', alone['reasons'])
+
+    def test_nonidentical_shared_token_across_updates_is_quarantine(self):
         first = ('ярче секунд', 1)
         second = ('секунд ярче лампа', 2)
         self.assertNotEqual(
@@ -258,18 +340,27 @@ class Acceptance(unittest.TestCase):
         self.assertEqual(gate.label_conflicts([first, second], m.features), [])
         hits = gate.conflicts_across([first], [second], m.features)
         self.assertTrue(any(row['kind'] == 'paraphrase' for row in hits))
+        before_w, before_b, after_w, after_b = self._passing_pair()
+        common = dict(
+            trusted=[('таймер', 1)],
+            val_old=[('звук', 0)], val_new=[('ярче', 2)],
+            probes=m.CRITICAL_PROBES, feature_fn=m.features,
+            provenance='owner_labelled')
         decision = gate.evaluate_update(
-            self.W1, self.b1, self.W1, self.b1,
-            update=[second], trusted=[('таймер', 1)], history=[first],
-            val_old=[('звук', 0)], val_new=[('звук', 0)],
-            probes=m.CRITICAL_PROBES, feature_fn=m.features)
-        self.assertIn('contradictory_labels', decision['reasons'])
-        alone = gate.evaluate_update(
-            self.W1, self.b1, self.W1, self.b1,
-            update=[second], trusted=[('таймер', 1)], history=(),
-            val_old=[('звук', 0)], val_new=[('звук', 0)],
-            probes=m.CRITICAL_PROBES, feature_fn=m.features)
-        self.assertNotIn('contradictory_labels', alone['reasons'])
+            before_w, before_b, after_w, after_b,
+            update=[second], history=[first], **common)
+        self.assertNotIn('contradictory_labels', decision['reasons'])
+        self.assertEqual(decision['reasons'], [])
+        self.assertEqual(decision['status'], 'quarantine')
+        self.assertIn('shared_token', decision['quarantine_reasons'])
+        with gate.temporary_ledger():
+            gate.evaluate_update(
+                before_w, before_b, before_w, before_b, update=[first], history=(), **common)
+            caught = gate.evaluate_update(
+                before_w, before_b, after_w, after_b, update=[second], history=(), **common)
+        self.assertEqual(caught['status'], 'quarantine')
+        self.assertFalse(caught['accepted'])
+        self.assertIn('shared_token', caught['quarantine_reasons'])
 
 
 if __name__ == '__main__':

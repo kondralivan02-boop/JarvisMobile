@@ -55,7 +55,7 @@ def main():
     assert final == len(TEST), f'Expected all held-out toy examples correct, got {final}'
     assert final > initial, f'No demonstrated improvement: {initial} -> {final}'
     path = wi.prepare_output_path(Path(__file__).with_name('weights.npz'))
-    np.savez(path, W=W, b=b, vocabulary=np.array(VOCAB), labels=np.array(LABELS))
+    wi.atomic_savez(path, W=W, b=b, vocabulary=np.array(VOCAB), labels=np.array(LABELS))
     reloaded = np.load(path, allow_pickle=False)
     assert score(reloaded['W'], reloaded['b'], TEST) == final
     result = {'seed': SEED, 'training_examples': len(TRAIN), 'held_out_examples': len(TEST),

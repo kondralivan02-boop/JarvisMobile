@@ -6,6 +6,7 @@ Temporary manifests stand in for an owner approval of a fixture. Nothing here wr
 import contextlib
 import io
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -234,7 +235,7 @@ class Integrity(unittest.TestCase):
         with self.assertRaises(wi.WeightsIntegrityError) as caught:
             wi.refuse_trusted_output(target)
         self.assertEqual(caught.exception.reason, 'trusted_output_forbidden')
-        escaped = ROOT / 'results' / '..' / '..' / 'weight_lab' / 'trusted' / 'new.json'
+        escaped = ROOT.parent / 'other' / '..' / ROOT.name / 'trusted' / 'new.json'
         with self.assertRaises(wi.WeightsIntegrityError) as caught:
             wi.refuse_trusted_output(escaped)
         self.assertEqual(caught.exception.reason, 'trusted_output_forbidden')
@@ -277,6 +278,32 @@ class Integrity(unittest.TestCase):
                     wi.refuse_trusted_output(path)
                 self.assertEqual(caught.exception.reason, 'trusted_output_forbidden')
 
+    def test_refuse_hardlink_alias_of_trusted_manifest(self):
+        before = OWNER_MANIFEST.read_bytes()
+        link = self.dir / 'hardlink.json'
+        os.link(OWNER_MANIFEST, link)
+        self.assertGreater(link.stat().st_nlink, 1)
+        self.assertTrue(os.path.samefile(link, OWNER_MANIFEST))
+        self.assertTrue(wi.output_aliases_trusted_file(link))
+        with self.assertRaises(wi.WeightsIntegrityError) as caught:
+            wi.atomic_write_text(link, '{"overwrite": true}\n')
+        self.assertEqual(caught.exception.reason, 'trusted_output_forbidden')
+        with self.assertRaises(wi.WeightsIntegrityError) as caught:
+            wi.prepare_output_path(link)
+        self.assertEqual(caught.exception.reason, 'trusted_output_forbidden')
+        self.assertEqual(OWNER_MANIFEST.read_bytes(), before)
+        self.assertEqual(link.read_bytes(), before)
+        original = self.dir / 'plain.json'
+        alias = self.dir / 'plain-link.json'
+        original.write_text('keep', encoding='utf-8')
+        os.link(original, alias)
+        self.assertGreater(alias.stat().st_nlink, 1)
+        self.assertFalse(wi.output_aliases_trusted_file(alias))
+        written = wi.atomic_write_text(alias, 'replaced')
+        self.assertEqual(written.read_text(encoding='utf-8'), 'replaced')
+        self.assertEqual(original.read_text(encoding='utf-8'), 'keep')
+        self.assertEqual(OWNER_MANIFEST.read_bytes(), before)
+
     def test_output_outside_trusted_is_allowed(self):
         allowed = wi.refuse_trusted_output(self.dir / 'out.json')
         self.assertFalse(wi.output_targets_trusted(allowed))
@@ -304,6 +331,9 @@ class Integrity(unittest.TestCase):
 
     def test_owner_manifest_matches_regenerated_scripts(self):
         before = OWNER_MANIFEST.read_bytes()
+        ledger = ROOT / 'ledger' / 'presented.jsonl'
+        if ledger.exists():
+            ledger.unlink()
         document = json.loads(before)
         by_name = {entry['name']: entry for entry in document['entries']}
         stdout = io.StringIO()

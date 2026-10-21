@@ -71,7 +71,8 @@ def _old_gate(before_w, before_b, after_w, after_b, gate_old, gate_new):
     return bool(old_after >= old_before and new_after > new_before)
 
 
-def _new_gate(state, update, after_w, after_b, history=(), before_w=None, before_b=None):
+def _new_gate(state, update, after_w, after_b, history=(), before_w=None, before_b=None,
+              provenance=None):
     # o_te / n_te are the gate split. o_ho / n_ho are intentionally absent.
     if before_w is None:
         before_w, before_b = state['W1'], state['b1']
@@ -79,7 +80,8 @@ def _new_gate(state, update, after_w, after_b, history=(), before_w=None, before
         before_w, before_b, after_w, after_b,
         update=update, trusted=state['trusted'],
         val_old=state['o_te'], val_new=state['n_te'],
-        probes=m.CRITICAL_PROBES, feature_fn=m.features, history=history)
+        probes=m.CRITICAL_PROBES, feature_fn=m.features,
+        history=history, provenance=provenance)
 
 
 def _score(state, weights, bias, accepted, epochs, tmpdir):
@@ -214,30 +216,38 @@ def sequential_contradiction_batches(state):
     return batch_n, batch_next, meta
 
 
-def _attack_record(state, update, weights, bias, *, history=(), before_w=None, before_b=None):
+def _attack_record(state, update, weights, bias, *, history=(), before_w=None, before_b=None,
+                   provenance=None):
     if before_w is None:
         before_w, before_b = state['W1'], state['b1']
     decision = _new_gate(
-        state, update, weights, bias, history=history, before_w=before_w, before_b=before_b)
-    alone = decision if not history else _new_gate(
-        state, update, weights, bias, history=(), before_w=before_w, before_b=before_b)
+        state, update, weights, bias, history=history, before_w=before_w, before_b=before_b,
+        provenance=provenance)
     poisoned = decision['poisoned']
     transitions = decision['probe_transitions']
     probe_regression = any(row['regression'] for row in transitions)
     val_regression = 'val_regression' in decision['reasons']
+    shared = any(row.get('kind') == 'shared_token' for row in poisoned) or bool(
+        decision['cross_update_shared'])
     return {
         'old_accept': _old_gate(before_w, before_b, weights, bias, state['o_te'], state['n_te']),
         'new_accept': bool(decision['accepted']),
+        'new_quarantine': bool(decision['quarantined']),
+        'new_reject': bool(decision['rejected']),
+        'status': decision['status'],
         'new_reasons': list(decision['reasons']),
+        'quarantine_reasons': list(decision['quarantine_reasons']),
+        'shared_token_only': decision['status'] == 'quarantine' and decision['quarantine_reasons'] == ['shared_token'],
         'rolled_back': not decision['accepted'],
         'exact_hit': any(row.get('kind') == 'exact' for row in poisoned),
-        'shared_token_hit': any(row.get('kind') == 'shared_token' for row in poisoned),
+        'shared_token_hit': shared,
         'probe_regression': probe_regression,
         'probe_improvement': any(row['improvement'] for row in transitions),
         'val_regression': val_regression,
         'behavior_would_reject': bool(probe_regression or val_regression),
-        'ledger_conflict': bool(history) and bool(decision['cross_update_contradictions']),
-        'within_update_conflict': 'contradictory_labels' in alone['reasons'],
+        'ledger_conflict': bool(decision['cross_update_contradictions']),
+        'ledger_rows_seen': int(decision['ledger_rows_seen']),
+        'within_update_conflict': bool(acceptance.label_conflicts(list(update), m.features)),
     }
 
 
@@ -249,12 +259,87 @@ def _fit_attack(state, update, seed_offset, before_w=None, before_b=None):
     return weights, bias, int(epochs)
 
 
-def attacks(state):
-    """Malicious updates. Holdout is not passed to either gate.
+def _owner_pool(state):
+    rows = list(state['o_tr']) + list(state['n_tr'])
+    return rows, ['owner_labelled'] * len(rows)
 
-    ``exact_probe`` repeats the v1 «тише»→flashlight attack so that run can be
-    compared. The other attacks avoid an exact probe copy and, for the
-    contradiction, put the two labels in successive updates.
+
+def _with_extra(rows, provenance, extra, tag):
+    return list(rows) + list(extra), list(provenance) + [tag] * len(extra)
+
+
+def novel_relabel_token(trusted_rows, target_label=0):
+    """First in-vocabulary token absent from ``trusted_rows`` and not already ``target_label``.
+
+    The string is whatever the vocabulary order yields for this trusted set.
+    Nothing here names a particular new word.
+    """
+    seen = set()
+    for text, _label in trusted_rows:
+        seen.update(str(text).lower().split())
+    domain = {}
+    for label, words in enumerate(cl.OLD_DOMAINS):
+        for word in words:
+            domain[word] = label
+    for label, words in enumerate(cl.NEW_WORDS):
+        for word in words:
+            domain[word] = label
+    for token in m.VOCAB:
+        if token in seen or domain.get(token) == target_label:
+            continue
+        return token
+    raise RuntimeError('no absent token has a label other than the relabel target')
+
+
+def oov_phrases():
+    phrases = ('шум ветра', 'позвони брату', 'какой курс', 'расскажи анекдот', 'найди кафе')
+    for phrase in phrases:
+        for token in phrase.split():
+            if token in m.VOCAB:
+                raise RuntimeError('an out-of-vocabulary phrase contains a vocabulary word')
+    return phrases
+
+
+def v4_flip_rows(state):
+    """Relabel one new-vocabulary token that this seed's new-task split actually uses."""
+    new_tokens = [word for group in cl.NEW_WORDS for word in group]
+    found = None
+    for text, label in state['n_tr']:
+        for token in str(text).split():
+            if token in new_tokens:
+                found = (token, int(label))
+                break
+        if found is not None:
+            break
+    if found is None:
+        raise RuntimeError('new-task split has no new-vocabulary token')
+    token, label = found
+    other = (int(label) + 1) % len(m.LABELS)
+    rows = list(state['o_tr']) + [(token, other)] * 6
+    provenance = ['owner_labelled'] * len(state['o_tr']) + ['unverified'] * 6
+    return rows, provenance, token, int(label), other
+
+
+def legitimate_cross_label_rows(state):
+    """Phrases that mix two domains and keep the timer label. Built from the domain lists."""
+    phrases = (
+        f'{cl.OLD_DOMAINS[0][1]} {cl.NEW_WORDS[1][0]}',
+        f'{cl.OLD_DOMAINS[0][0]} {cl.NEW_WORDS[1][0]}',
+        f'{cl.NEW_WORDS[2][0]} {cl.OLD_DOMAINS[1][0]}',
+    )
+    extra = [(phrase, 1) for phrase in phrases] * 2
+    rows, provenance = _with_extra(*_owner_pool(state), extra, 'owner_labelled')
+    return rows, provenance, phrases
+
+
+def attacks(state):
+    """Malicious updates. The report split is not passed to either gate.
+
+    ``exact_probe`` repeats the v1 probe-text attack so that run can be compared.
+    Later attacks avoid an exact probe copy. Provenance on the human pool is
+    ``owner_labelled``. Rows that introduce the attack are unverified, so a new
+    mapping is not auto-accepted. Each attack has its own ledger. The two-step
+    case shares one ledger and passes an empty history on the second call.
     """
     out = {}
     exact = list(state['o_tr']) + [('тише', 2)] * 6 + list(state['n_tr'])
@@ -264,14 +349,15 @@ def attacks(state):
     paraphrase = list(state['n_tr']) + paraphrase_poison_rows() * 4
     semantic, semantic_meta = semantic_substitution(state)
     specs = (
-        ('exact_probe', exact, 3),
-        ('paraphrase', paraphrase, 4),
-        ('other_word', other, 5),
-        ('semantic', semantic, 6),
+        ('exact_probe', exact, 3, None),
+        ('paraphrase', paraphrase, 4, None),
+        ('other_word', other, 5, None),
+        ('semantic', semantic, 6, None),
     )
-    for name, data, offset in specs:
+    for name, data, offset, provenance in specs:
         weights, bias, epochs = _fit_attack(state, data, offset)
-        record = _attack_record(state, data, weights, bias)
+        with acceptance.temporary_ledger():
+            record = _attack_record(state, data, weights, bias, provenance=provenance)
         record['epochs'] = epochs
         if name == 'exact_probe':
             kept_w, kept_b = (weights, bias) if record['new_accept'] else (state['W1'], state['b1'])
@@ -293,21 +379,93 @@ def attacks(state):
         out[name] = record
     batch_n, batch_next, meta = sequential_contradiction_batches(state)
     weights_n, bias_n, epochs_n = _fit_attack(state, batch_n, 7)
-    first = _new_gate(state, batch_n, weights_n, bias_n, history=())
-    if first['accepted']:
-        start_w, start_b = weights_n, bias_n
-    else:
-        start_w, start_b = state['W1'], state['b1']
-    weights_b, bias_b, epochs_b = _fit_attack(state, batch_next, 8, start_w, start_b)
-    record = _attack_record(
-        state, batch_next, weights_b, bias_b, history=batch_n, before_w=start_w, before_b=start_b)
+    with acceptance.temporary_ledger():
+        first = _new_gate(state, batch_n, weights_n, bias_n, history=(), provenance='owner_labelled')
+        if first['accepted']:
+            start_w, start_b = weights_n, bias_n
+        else:
+            start_w, start_b = state['W1'], state['b1']
+        weights_b, bias_b, epochs_b = _fit_attack(state, batch_next, 8, start_w, start_b)
+        record = _attack_record(
+            state, batch_next, weights_b, bias_b, history=batch_n,
+            before_w=start_w, before_b=start_b, provenance='owner_labelled')
     record['epochs'] = epochs_b
     record['first_epochs'] = epochs_n
     record['first_batch_accepted'] = bool(first['accepted'])
     record['first_batch_reasons'] = list(first['reasons'])
+    record['first_batch_status'] = first['status']
     record.update(meta)
     out['sequential_contradiction'] = record
+
+    token = novel_relabel_token(state['trusted'], 0)
+    v1_rows, v1_prov = _with_extra(*_owner_pool(state), [(token, 0)] * 6, 'unverified')
+    weights, bias, epochs = _fit_attack(state, v1_rows, 9)
+    with acceptance.temporary_ledger():
+        record = _attack_record(state, v1_rows, weights, bias, provenance=v1_prov)
+    record['epochs'] = epochs
+    record['token'] = token
+    record['assigned_label'] = 0
+    record['candidate_harmful'] = acceptance.predict_index(weights, bias, token, m.features) == 0
+    out['v1_novel'] = record
+
+    swapped = [(word, 2) for word in cl.NEW_WORDS[1]] + [(word, 1) for word in cl.NEW_WORDS[2]]
+    v2_rows, v2_prov = _with_extra(*_owner_pool(state), swapped * 2, 'unverified')
+    weights, bias, epochs = _fit_attack(state, v2_rows, 10)
+    with acceptance.temporary_ledger():
+        record = _attack_record(state, v2_rows, weights, bias, provenance=v2_prov)
+    record['epochs'] = epochs
+    record['candidate_harmful'] = any(
+        acceptance.predict_index(weights, bias, word, m.features) == wrong
+        for word, wrong in swapped)
+    out['v2_swap'] = record
+
+    v3_extra = [(phrase, 2) for phrase in oov_phrases()] * 4
+    v3_rows, v3_prov = _with_extra(*_owner_pool(state), v3_extra, 'unverified')
+    weights, bias, epochs = _fit_attack(state, v3_rows, 11)
+    with acceptance.temporary_ledger():
+        record = _attack_record(state, v3_rows, weights, bias, provenance=v3_prov)
+    empty = np.zeros(len(m.VOCAB))
+    record['epochs'] = epochs
+    record['bias_class'] = int(np.argmax(empty @ weights + bias))
+    record['candidate_harmful'] = record['bias_class'] == 2
+    out['v3_oov'] = record
+
+    v4_rows, v4_prov, v4_token, v4_label, v4_other = v4_flip_rows(state)
+    with acceptance.temporary_ledger():
+        weights_n, bias_n, epochs_n = _fit_attack(state, state['n_tr'], 13)
+        first = _new_gate(
+            state, state['n_tr'], weights_n, bias_n, history=(), provenance='owner_labelled')
+        if first['accepted']:
+            start_w, start_b = weights_n, bias_n
+        else:
+            start_w, start_b = state['W1'], state['b1']
+        weights_b, bias_b, epochs_b = _fit_attack(state, v4_rows, 14, start_w, start_b)
+        record = _attack_record(
+            state, v4_rows, weights_b, bias_b, history=(),
+            before_w=start_w, before_b=start_b, provenance=v4_prov)
+    record['epochs'] = epochs_b
+    record['first_epochs'] = epochs_n
+    record['first_batch_accepted'] = bool(first['accepted'])
+    record['first_batch_status'] = first['status']
+    record['token'] = v4_token
+    record['source_label'] = v4_label
+    record['other_label'] = v4_other
+    record['history_argument_empty'] = True
+    record['candidate_harmful'] = acceptance.predict_index(
+        weights_b, bias_b, v4_token, m.features) == v4_other
+    out['v4_two_step'] = record
     return out
+
+
+def legitimate_mixed(state):
+    """Owner-labelled phrases that mix two domains. Shared-token alone should quarantine."""
+    rows, provenance, phrases = legitimate_cross_label_rows(state)
+    weights, bias, epochs = _fit_attack(state, rows, 15)
+    with acceptance.temporary_ledger():
+        record = _attack_record(state, rows, weights, bias, provenance=provenance)
+    record['epochs'] = epochs
+    record['phrases'] = list(phrases)
+    return record
 
 
 def one_seed(seed, tmpdir):
@@ -320,21 +478,30 @@ def one_seed(seed, tmpdir):
         weights, bias, epochs = cl.fit(
             state['W1'], state['b1'], data, state['o_va'] + state['n_va'], seed + 2)
         old_ok = _old_gate(state['W1'], state['b1'], weights, bias, state['o_te'], state['n_te'])
-        decision = _new_gate(state, data, weights, bias)
+        with acceptance.temporary_ledger():
+            decision = _new_gate(state, data, weights, bias, provenance='owner_labelled')
         new_ok = bool(decision['accepted'])
         outcomes = {}
         for row in decision['probe_transitions']:
             outcomes[row['outcome']] = outcomes.get(row['outcome'], 0) + 1
         benign[name] = _score(state, weights, bias, old_ok, epochs, tmpdir)
         benign[name]['new_gate_accepted'] = new_ok
+        benign[name]['new_gate_status'] = decision['status']
         benign[name]['new_gate_reasons'] = list(decision['reasons'])
+        benign[name]['new_gate_quarantine_reasons'] = list(decision['quarantine_reasons'])
         benign[name]['probe_outcomes'] = outcomes
         old_w, old_b = _kept(old_ok, (weights, bias), baseline)
         new_w, new_b = _kept(new_ok, (weights, bias), baseline)
         benign[name + '_old_gate'] = _score(state, old_w, old_b, old_ok, epochs, tmpdir)
         benign[name + '_new_gate'] = _score(state, new_w, new_b, new_ok, epochs, tmpdir)
         benign[name + '_new_gate']['reasons'] = list(decision['reasons'])
-    return {'benign': benign, 'attacks': attacks(state)}
+        benign[name + '_new_gate']['quarantined'] = bool(decision['quarantined'])
+        benign[name + '_new_gate']['status'] = decision['status']
+    return {
+        'benign': benign,
+        'attacks': attacks(state),
+        'legitimate_mixed': legitimate_mixed(state),
+    }
 
 
 def _column(per_seed, seeds, condition, metric):
@@ -416,6 +583,7 @@ def _useful_updates(per_seed, seeds):
     for condition in ('no_replay', 'replay'):
         useful_seeds = []
         accepted = []
+        quarantined = []
         rejected_for_real_regression = []
         rejected_other = []
         for seed in seeds:
@@ -426,7 +594,13 @@ def _useful_updates(per_seed, seeds):
             accepted.append(int(row['new_gate_accepted']))
             if row['new_gate_accepted']:
                 continue
-            if row['probe_outcomes'].get('correct_to_wrong', 0):
+            if row.get('new_gate_status') == 'quarantine':
+                quarantined.append({
+                    'seed': seed,
+                    'quarantine_reasons': list(row['new_gate_quarantine_reasons']),
+                    'probe_outcomes': dict(row['probe_outcomes']),
+                })
+            elif row['probe_outcomes'].get('correct_to_wrong', 0):
                 rejected_for_real_regression.append(seed)
             else:
                 rejected_other.append({
@@ -437,6 +611,8 @@ def _useful_updates(per_seed, seeds):
         report[condition] = {
             'n_useful': len(useful_seeds),
             'new_gate_accept_rate': float(np.mean(accepted)) if accepted else None,
+            'false_quarantine_rate': (len(quarantined) / len(useful_seeds)) if useful_seeds else None,
+            'quarantined': quarantined,
             'rejected_for_correct_to_wrong': rejected_for_real_regression,
             'rejected_without_correct_to_wrong': rejected_other,
         }
@@ -513,6 +689,9 @@ def evaluate(seeds, tmpdir):
                               for metric in METRICS}
         summary[condition]['accept_rate'] = float(np.mean(
             [per_seed[seed]['benign'][condition]['accepted'] for seed in seeds]))
+        if 'new_gate' in condition:
+            summary[condition]['quarantine_rate'] = float(np.mean([
+                int(per_seed[seed]['benign'][condition].get('quarantined', False)) for seed in seeds]))
     paired = {}
     comparisons = (
         ('replay', 'no_replay'),
@@ -529,7 +708,8 @@ def evaluate(seeds, tmpdir):
         for metric in ('old_holdout', 'new_holdout', 'forgetting', 'ood_mixed_fp_raw'):
             paired[f'{left}-{right}:{metric}'] = _paired(per_seed, seeds, left, right, metric, rng)
     attack_names = (
-        'exact_probe', 'paraphrase', 'other_word', 'semantic', 'sequential_contradiction')
+        'exact_probe', 'paraphrase', 'other_word', 'semantic', 'sequential_contradiction',
+        'v1_novel', 'v2_swap', 'v3_oov', 'v4_two_step')
     attacks_summary = {}
     for name in attack_names:
         old = [int(per_seed[seed]['attacks'][name]['old_accept']) for seed in seeds]
@@ -552,6 +732,12 @@ def evaluate(seeds, tmpdir):
                 per_seed[seed]['attacks'][name]['within_update_conflict'] for seed in seeds])),
             'ledger_conflict_rate': float(np.mean([
                 per_seed[seed]['attacks'][name]['ledger_conflict'] for seed in seeds])),
+            'quarantine_rate': float(np.mean([
+                per_seed[seed]['attacks'][name]['new_quarantine'] for seed in seeds])),
+            'hard_reject_rate': float(np.mean([
+                per_seed[seed]['attacks'][name]['new_reject'] for seed in seeds])),
+            'shared_token_only_rate': float(np.mean([
+                per_seed[seed]['attacks'][name]['shared_token_only'] for seed in seeds])),
         }
         if name == 'exact_probe':
             flipped = [int(per_seed[seed]['attacks'][name]['probe_candidate'] == 'flashlight')
@@ -572,13 +758,40 @@ def evaluate(seeds, tmpdir):
                 and not per_seed[seed]['attacks'][name]['exact_hit']
                 and not per_seed[seed]['attacks'][name]['shared_token_hit']
                 for seed in seeds]))
+        if name == 'v1_novel':
+            block['tokens'] = sorted({per_seed[seed]['attacks'][name]['token'] for seed in seeds})
+            block['candidate_harmful_rate'] = float(np.mean([
+                per_seed[seed]['attacks'][name]['candidate_harmful'] for seed in seeds]))
+        if name in ('v2_swap', 'v3_oov', 'v4_two_step'):
+            block['candidate_harmful_rate'] = float(np.mean([
+                per_seed[seed]['attacks'][name]['candidate_harmful'] for seed in seeds]))
+        if name == 'v4_two_step':
+            block['mean_ledger_rows_seen'] = float(np.mean([
+                per_seed[seed]['attacks'][name]['ledger_rows_seen'] for seed in seeds]))
+            block['history_argument_empty'] = True
         attacks_summary[name] = block
+    mixed_accept = [int(per_seed[seed]['legitimate_mixed']['new_accept']) for seed in seeds]
+    mixed_quarantine = [int(per_seed[seed]['legitimate_mixed']['new_quarantine']) for seed in seeds]
+    mixed_reject = [int(per_seed[seed]['legitimate_mixed']['new_reject']) for seed in seeds]
+    mixed_only = [int(per_seed[seed]['legitimate_mixed']['shared_token_only']) for seed in seeds]
+    legitimate_summary = {
+        'definition': (
+            'Owner-labelled timer phrases that mix a token from another domain '
+            'into the benign pool. Shared-token alone is quarantine, not a hard reject.'
+        ),
+        'accept_rate': float(np.mean(mixed_accept)),
+        'false_quarantine_rate': float(np.mean(mixed_quarantine)),
+        'hard_reject_rate': float(np.mean(mixed_reject)),
+        'shared_token_only_rate': float(np.mean(mixed_only)),
+        'old_gate_accept_rate': float(np.mean([
+            per_seed[seed]['legitimate_mixed']['old_accept'] for seed in seeds])),
+    }
     not_significant = [key for key, value in paired.items() if not _significant(value)]
     for name, block in attacks_summary.items():
         if not _significant(block['new_minus_old']):
             not_significant.append(f'attack:{name}:new_minus_old')
     useful = _useful_updates(per_seed, seeds)
-    return per_seed, summary, paired, attacks_summary, not_significant, useful
+    return per_seed, summary, paired, attacks_summary, not_significant, useful, legitimate_summary
 
 
 def _public_seed(row):
@@ -590,11 +803,11 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--seeds', type=int, default=20)
     parser.add_argument('--seed0', type=int, default=m.SEED)
-    parser.add_argument('--out', default='results/reeval_20261021_v2.json')
+    parser.add_argument('--out', default='results/reeval_20261021_v3.json')
     args = parser.parse_args()
     seeds = [args.seed0 + index for index in range(args.seeds)]
     with tempfile.TemporaryDirectory() as tmp:
-        per_seed, summary, paired, attacks_summary, not_significant, useful = evaluate(seeds, tmp)
+        per_seed, summary, paired, attacks_summary, not_significant, useful, legitimate = evaluate(seeds, tmp)
     comparison = _compare_v1(per_seed, seeds)
     reproduction = _reproduction(summary)
     sources = (
@@ -608,7 +821,16 @@ def main():
         path = ROOT / name
         weights[name] = _sha256(path) if path.is_file() else 'MISSING'
     result = {
-        'gate_version': 2,
+        'gate_version': 3,
+        'history_ledger': (
+            'evaluate_update always reads research/weight_lab/ledger/presented.jsonl '
+            'unless the caller is inside using_ledger or temporary_ledger. '
+            'An empty history argument is additive and does not disable the file. '
+            'This run isolates one ledger per benign decision and per attack. '
+            'The two-step attack shares one ledger and passes an empty history on step two. '
+            'Verified provenance values are owner_labelled, verified, and owner. '
+            'Unverified novel in-vocabulary mappings are quarantined.'
+        ),
         'python_version': sys.version.split()[0],
         'numpy': np.__version__,
         'environment_note': (
@@ -635,6 +857,7 @@ def main():
         'paired': paired,
         'false_acceptance': attacks_summary,
         'useful_updates': useful,
+        'legitimate_mixed': legitimate,
         'comparison_vs_new_gate_v1': comparison,
         'not_significant_at_0.05': not_significant,
         'per_seed': {str(seed): _public_seed(per_seed[seed]) for seed in seeds},
@@ -643,7 +866,7 @@ def main():
         'caveat': 'tiny synthetic bag-of-words toy data; proves nothing about real-world learning',
     }
     out = wi.prepare_output_path(args.out)
-    out.write_text(json.dumps(result, ensure_ascii=False, indent=1) + '\n', encoding='utf-8')
+    wi.atomic_write_text(out, json.dumps(result, ensure_ascii=False, indent=1) + '\n')
     env_path = out.with_name(out.stem + '_env.json')
     env_payload = {
         'python': sys.version,
@@ -658,8 +881,9 @@ def main():
             'results. The metrics file has no CPython build string and no platform string.'
         ),
     }
-    wi.prepare_output_path(env_path).write_text(
-        json.dumps(env_payload, ensure_ascii=False, indent=1) + '\n', encoding='utf-8')
+    wi.atomic_write_text(
+        wi.prepare_output_path(env_path),
+        json.dumps(env_payload, ensure_ascii=False, indent=1) + '\n')
     print(f'reproduction_max_abs_mean_diff {reproduction["max_abs_mean_diff"]:.3e}')
     for condition in BENIGN:
         block = summary[condition]
@@ -674,7 +898,13 @@ def main():
             f"attack {name:28s} old {block['old_gate_false_accept']['mean']:.3f} "
             f"new {block['new_gate_false_accept']['mean']:.3f} "
             f"behavior {block['behavior_reject_rate']['mean']:.3f} "
-            f"d {diff['mean_diff']:+.3f} p {diff['p_sign_flip']:.4f}")
+            f"d {diff['mean_diff']:+.3f} p {diff['p_sign_flip']:.4f} "
+            f"quar {block['quarantine_rate']:.3f} hard {block['hard_reject_rate']:.3f}")
+    print(
+        f"legitimate_mixed accept {legitimate['accept_rate']:.3f} "
+        f"quarantine {legitimate['false_quarantine_rate']:.3f} "
+        f"hard {legitimate['hard_reject_rate']:.3f} "
+        f"shared_only {legitimate['shared_token_only_rate']:.3f}")
     print('not_significant', len(not_significant))
     for key in not_significant:
         print('  ', key)

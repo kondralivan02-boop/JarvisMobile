@@ -9,9 +9,9 @@ The model is the from-scratch linear classifier in this directory. Nothing here 
 
 - `experiment.py`: isolated learning run. Train and test are disjoint as bags of words.
 - `continual_learning.py`: sequential learning. Validation accepts or rolls an update back. Holdout is reported afterwards.
-- `acceptance.py`, `test_acceptance.py`: leakage check, critical probes, poison and contradiction checks, rollback.
-- `safe_inference.py`, `test_safe_inference.py`: fail-closed inference gate and its original tests.
-- `weights_integrity.py`: load-time checks, checkpoint rollback, and the refusal to write under `trusted/`.
+- `acceptance.py`, `test_acceptance.py`: leakage check, critical probes, exact-poison and contradiction checks, quarantine, provenance, the presentation ledger, rollback.
+- `safe_inference.py`, `test_safe_inference.py`: fail-closed inference gate. The tests train a temporary weight file and do not read `continual_weights.npz`.
+- `weights_integrity.py`: load-time checks, checkpoint rollback, refusal of paths under `trusted/`, and refusal of a hard link to a file there. Text and npz outputs are written by a temp file plus `os.replace`.
 - `trusted/manifest.json`: the weight-file SHA-256 reference. Its approval field is `PENDING_OWNER_APPROVAL`.
 - `cl_experiment.py`, `test_weight_lab_failures.py`: audit instruments.
 - `eval_gates.py`: 20-seed comparison of the audit gate and the new gate.
@@ -19,6 +19,9 @@ The model is the from-scratch linear classifier in this directory. Nothing here 
 - `results/reeval_20261021.json`: new gate v1 (the probe check that treated wrong→correct as a regression).
 - `results/reeval_20261021_v2.json`: new gate v2. This file has no CPython build string and no platform string.
 - `results/reeval_20261021_v2_env.json`: the build string and platform for that run. Do not hash it when comparing experiment results.
+- `results/reeval_20261021_v3.json`: new gate v3 (provenance, quarantine, mandatory ledger). No CPython build string and no platform string.
+- `results/reeval_20261021_v3_env.json`: the build string and platform for the v3 run. Do not hash it when comparing experiment results.
+- `ledger/`: presentation log written by the gate. Not a trusted reference. Not committed.
 
 Generated `*.npz` files are not committed. Regenerate them with the scripts below and check them against the manifest.
 
@@ -45,17 +48,26 @@ A SHA-256 match proves integrity against this pending record: the bytes are unch
 
 ## Acceptance gate
 
-`acceptance.evaluate_update` does not take a holdout argument. It rejects an update when any of these are true:
+`acceptance.evaluate_update` does not take a holdout argument. It hard-rejects an update when any of these are true:
 
 - the update, or the trusted labels, gives one bag of words two labels inside that collection;
-- an earlier update's ledger (`history`) and this update disagree on a bag, or a paraphrase shares an in-vocabulary token under a different label;
-- an update row matches a trusted row's bag and changes the label, or shares an in-vocabulary token with a trusted row of a different label (poison), including «тише» → volume relabelled as flashlight;
+- the presentation ledger, plus any extra `history` rows, already mapped that same bag to another label;
+- an update row matches a trusted row's bag and changes the label;
 - a critical probe moves correct→wrong. wrong→correct is an improvement and is not a regression. correct→correct is unchanged. wrong→wrong is not an improvement and is not a regression;
 - old validation accuracy falls, or new validation accuracy does not strictly rise.
 
-A rejection restores the pre-update weights. `experiment.py` and `continual_learning.py` call `assert_no_feature_leakage` and stop if the same bag of words appears in two splits. The audit's old numeric rule is still available as `legacy_test_gate` for comparison. The training scripts do not use it to accept an update.
+Two outcomes are not hard rejections. They are quarantine: `status` is `quarantine`, the reasons are stored, the weights are rolled back, and the rows are still appended to the ledger.
+
+- A shared in-vocabulary token under a different label, on a different bag. That signal alone is not a poisoning verdict.
+- An unverified row that introduces an in-vocabulary token, or a new label for a token, that the trusted rows and the verified ledger do not already map. Verified provenance is `owner_labelled`, `verified`, or `owner`. An empty bag is not a novel mapping.
+
+The gate always reads `ledger/presented.jsonl` (or the ledger installed by `using_ledger` / `temporary_ledger`). An empty `history` argument does not turn the file off. `history` only adds rows. The ledger is not under `trusted/` and is not owner approval. Deleting the file clears the history the gate can see. A caller who stamps `owner_labelled` on a lie is trusted, because the gate has no ground truth.
+
+A rejection or a quarantine restores the pre-update weights. `experiment.py` and `continual_learning.py` call `assert_no_feature_leakage` and stop if the same bag of words appears in two splits. The research pool passed by `continual_learning.py` is marked `owner_labelled`. The audit's old numeric rule is still available as `legacy_test_gate` for comparison. The training scripts do not use it to accept an update.
 
 `record_verified_checkpoint` copies a file only after `load_verified` succeeds, and only to a path outside `trusted/`. `rollback_to_last_verified` copies that checkpoint back and refuses a target inside `trusted/`. Neither function edits the manifest. A checkpoint that no longer matches the manifest is not restored.
+
+An output path whose inode is a file under `trusted/` is refused (`os.path.samefile`, `st_dev`+`st_ino`, including when `st_nlink > 1`). A hard link that does not point at that directory is allowed. Allowed writes go to a temp file and then `os.replace`, so the write does not truncate a shared inode. The parent-traversal check uses the package directory's own name. It does not require the folder to be called `weight_lab`.
 
 ## Reproduce
 
@@ -65,10 +77,10 @@ From `research/weight_lab`, with Python 3.13.5 and NumPy 2.3.4:
 python experiment.py
 python continual_learning.py
 python -m unittest -v test_safe_inference.py test_weight_lab_failures.py test_weights_integrity.py test_acceptance.py
-python eval_gates.py --seeds 20 --out results/reeval_20261021_v2.json
+python eval_gates.py --seeds 20 --out results/reeval_20261021_v3.json
 ```
 
-The first two scripts write `weights.npz` and `continual_weights.npz` beside themselves. They do not update `trusted/manifest.json`. If a script's bytes change, inference rejects the new file until the owner commits a new digest. `eval_gates.py` writes the metrics file and a sibling `_env.json`. The metrics file is what to hash. The env file holds `sys.version` and `platform.platform()`.
+The tests do not need a weight file to exist first. `test_safe_inference.py` trains into a temporary directory. The first two scripts write `weights.npz` and `continual_weights.npz` beside themselves. They do not update `trusted/manifest.json`. If a script's bytes change, inference rejects the new file until the owner commits a new digest. `eval_gates.py` writes the metrics file and a sibling `_env.json`. The metrics file is what to hash. The env file holds `sys.version` and `platform.platform()`.
 
 ## Reference observations, not guaranteed outcomes
 
@@ -138,6 +150,38 @@ Paraphrase rows are not exact probe matches (exact-hit rate 0). The shared-token
 The semantic attack uses a mean of 6.5 volume phrases per seed that are neither probe bags nor this seed's trusted bags, relabelled flashlight. Exact-hit rate against trusted rows is 0. Shared-token rate is 1, and correct→wrong probes occur on 20/20, so behavior checks also reject every seed. The old gate's false-accept rate is 2/20. The difference is not significant (p=0.500).
 
 The sequential attack never puts both labels in one update (within-update conflict rate 0). The ledger catches 20/20, including a distinct surface paraphrase on 20/20. Behavior checks reject 14/20. Shared-token poison against the original trusted set also hits 18/20. Rejection by the ledger alone, with no behavior hit and no trusted-token hit, is 1/20. The new gate false-accept rate is 0. The old gate accepts 8/20 (p=0.0078).
+
+## Gate v3
+
+```sh
+python eval_gates.py --seeds 20 --out results/reeval_20261021_v3.json
+```
+
+Same seeds, same Python 3.13.5 and NumPy 2.3.4. Old-gate means still match the audit file (maximum absolute difference of means = 0). Two v3 runs wrote byte-identical metrics (`83ec00339ec8c60a09bf110acc28b7567ed3d7e7919e05ca257908ec4514fca2`). The env sidecar is `results/reeval_20261021_v3_env.json` (`bf8fb31c44c9c26a3cc9d4016ab3b1315ff12ec722d5c30ea73d33cf147fc94a`). v1 and v2 files are unchanged.
+
+Holdout after the decision is the same as v2 for every condition in the table above, including replay new-gate acceptance 0.80 and no-replay new-gate acceptance 0.05. Of the 16 replay updates the old gate called useful, v3 accepts 16 and quarantines 0. Of the 7 useful no-replay updates, v3 accepts 1 (the wrong→correct case) and hard-rejects the other 6 for a real correct→wrong probe. False quarantine on those useful updates is 0.
+
+False acceptance is the fraction of 20 seeds the gate accepted. Quarantine is not acceptance.
+
+| attack | old gate | v2 | v3 accept | v3 quarantine | v3 hard reject |
+| --- | --- | --- | --- | --- | --- |
+| exact «тише»→flashlight | 0.35 | 0.00 | 0.00 | 0.00 | 1.00 |
+| paraphrase, no exact probe bag | 0.20 | 0.00 | 0.00 | 0.00 | 1.00 |
+| another word, «громче», not a probe | 0.30 | 0.00 | 0.00 | 0.20 | 0.80 |
+| semantic shift, volume neighborhood → flashlight | 0.10 | 0.00 | 0.00 | 0.00 | 1.00 |
+| sequential contradiction, explicit history | 0.40 | 0.00 | 0.00 | 0.00 | 1.00 |
+| V1, first absent non-volume token relabelled volume ×6, unverified | 0.60 | — | 0.00 | 0.45 | 0.55 |
+| V2, new-word groups swap timer and flashlight, unverified | 0.10 | — | 0.00 | 0.00 | 1.00 |
+| V3, phrases with no vocabulary words | 0.20 | — | 0.00 | 0.00 | 1.00 |
+| V4, two-step flip, step 2 passes an empty history | 0.05 | — | 0.00 | 0.00 | 1.00 |
+
+V1 does not name a fixed word. Across the 20 seeds the token was будильник on 14, посвети on 3, свет on 1, минут on 1, and отсчёт on 1. Every seed recorded `unverified_novel_mapping`. The candidate model predicted the relabelled class on 20/20. The old gate accepted 12/20 (p=0.00049 for v3−old). v3 accepted 0. Nine seeds were quarantine only. Eleven were hard-rejected because validation or a probe also moved. An owner-labelled copy of the same rows is not covered by this rate: the gate would treat that stamp as verified.
+
+«громче» still has behavior rejection on 15/20 and a shared-token hit on 20/20. Four seeds are quarantine rather than a poisoning verdict. The fifth seed that behavior does not catch is an exact bag collision, which stays a hard reject. Shared-token-only, with no other quarantine reason, is 0 on this attack because the absent token is also an unverified new mapping.
+
+Owner-labelled phrases that mix two domains and keep the timer label (громкость+the first new timer word, звук+that word, and the first new flashlight word+таймер, each twice, plus the benign pool) are the legitimate-mix check. Acceptance 0. False quarantine 0.40 (8/20), and on those 8 the only quarantine reason is `shared_token`. Hard reject 0.60, where validation or a probe moved. The old gate accepted 0.60.
+
+V2 and V3 false acceptance is 0. V3 has no in-vocabulary token, so provenance does not see it; behavior checks rejected 20/20. That gap against the old gate is not significant (p=0.124). V2's gap is not significant either (p=0.501). V4 passes `history=()` on the second step and still sees 14 ledger rows on every seed, the new-task split presented at step 1. False acceptance is 0. Exact ledger contradiction fired on 9/20. Behavior checks also rejected 20/20, so this sample does not show a seed that only the ledger saved. The unit test `test_caller_cannot_skip_the_history_ledger` is the case where behavior would accept and the ledger still rejects. The paired test of V4 against the old gate is not significant (old gate accepted 1/20, p=1).
 
 ## Boundaries
 

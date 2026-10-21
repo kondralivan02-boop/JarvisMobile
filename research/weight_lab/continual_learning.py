@@ -82,7 +82,8 @@ def main():
         W1, b1, W2, b2,
         update=NEW_TRAIN, trusted=trusted,
         val_old=OLD_VAL, val_new=NEW_VAL,
-        probes=CRITICAL_PROBES, feature_fn=features)
+        probes=CRITICAL_PROBES, feature_fn=features,
+        provenance='owner_labelled')
     # Holdout is computed only after the decision and is not passed into it.
     kept_w, kept_b = decision['W'], decision['b']
     old_holdout_before = accuracy(W1, b1, OLD_HOLDOUT)
@@ -90,7 +91,7 @@ def main():
     old_holdout = accuracy(kept_w, kept_b, OLD_HOLDOUT)
     new_holdout = accuracy(kept_w, kept_b, NEW_HOLDOUT)
     out = wi.prepare_output_path(Path(__file__).with_name('continual_weights.npz'))
-    np.savez(out, W=kept_w, b=kept_b, vocabulary=np.array(VOCAB), labels=np.array(LABELS))
+    wi.atomic_savez(out, W=kept_w, b=kept_b, vocabulary=np.array(VOCAB), labels=np.array(LABELS))
     with np.load(out, allow_pickle=False) as saved:
         assert np.array_equal(saved['W'], kept_w)
         assert np.array_equal(saved['b'], kept_b)
@@ -106,6 +107,7 @@ def main():
         'new_holdout_before': f'{new_holdout_before}/{len(NEW_HOLDOUT)}',
         'new_holdout': f'{new_holdout}/{len(NEW_HOLDOUT)}',
         'holdout_used_for_acceptance': False,
+        'update_provenance': 'owner_labelled',
         'owner_reference_updated_by_training': False,
         'weights_sha256': digest,
         'android': 'NOT_RUN',

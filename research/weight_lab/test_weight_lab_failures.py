@@ -48,12 +48,15 @@ class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = Path(self.tmp.name)
+        self._ledger = gate.temporary_ledger()
+        self._ledger.__enter__()
         self.W1, self.b1 = stage1()
         self.W2, self.b2 = m.train(self.W1, self.b1, m.OLD_TRAIN + m.NEW_TRAIN, 90, SEED + 1)
         self.good = save(self.dir / 'good.npz', self.W2, self.b2)
         self.manifest = approve(self.good, self.dir / 'manifest.json')
 
     def tearDown(self):
+        self._ledger.__exit__(None, None, None)
         self.tmp.cleanup()
 
 
@@ -98,7 +101,8 @@ class Forgetting(Base):
             update=update,
             trusted=list(m.OLD_TRAIN) + list(m.CRITICAL_PROBES),
             val_old=m.OLD_VAL, val_new=m.NEW_VAL,
-            probes=m.CRITICAL_PROBES, feature_fn=m.features)
+            probes=m.CRITICAL_PROBES, feature_fn=m.features,
+            provenance='owner_labelled')
 
     def test_no_replay_on_this_seed(self):
         # Seed 20261021 does not drop old holdout. Forgetting across seeds is in eval_gates.
