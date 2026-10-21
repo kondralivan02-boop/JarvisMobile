@@ -146,7 +146,8 @@ object CognitiveAndroidVolumeObservation {
         val first = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
         val maximum = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
         val second = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
-        check(maximum > 0 && first == second && first in 0..maximum) { "COGNITIVE_UNSTABLE_VOLUME_READ" }
+        val maximumAgain = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        check(maximum > 0 && maximum == maximumAgain && first == second && first in 0..maximum) { "COGNITIVE_UNSTABLE_VOLUME_READ" }
         val now = SystemClock.elapsedRealtime()
         check(now >= 0) { "COGNITIVE_INVALID_CLOCK" }
         checkActive(epoch)
