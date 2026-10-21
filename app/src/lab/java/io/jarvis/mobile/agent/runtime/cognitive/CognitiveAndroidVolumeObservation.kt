@@ -111,6 +111,7 @@ object CognitiveAndroidVolumeObservation {
         val observed = readback(context, preview).getOrThrow()
         checkActive(expectedEpoch)
         check(preview.sameOwner(AndroidOperationAuthority.requireOwner(context))) { "COGNITIVE_OWNER_CHANGED" }
+        checkActive(expectedEpoch)
         DiagnosticCycle(
             taskId = taskId,
             initialCaptureId = preview.captureId,
