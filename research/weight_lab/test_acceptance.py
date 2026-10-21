@@ -9,6 +9,7 @@ import numpy as np
 
 import acceptance as gate
 import continual_learning as m
+import eval_gates
 
 
 def stage1():
@@ -93,6 +94,17 @@ class Acceptance(unittest.TestCase):
             probes=m.CRITICAL_PROBES, feature_fn=m.features)
         self.assertTrue(rolled['rolled_back'])
         self.assertTrue(np.array_equal(rolled['W'], self.W1))
+
+    def test_eval_seed_new_gate_rejects_bad_updates(self):
+        state = eval_gates.prepare(m.SEED)
+        result = eval_gates.attacks(state)
+        self.assertEqual(result['poison']['new_accept'], 0)
+        self.assertTrue(result['poison']['rolled_back'])
+        self.assertIn('poisoned_examples', result['poison']['new_reasons'])
+        self.assertEqual(result['poison']['probe_kept'], 'volume')
+        self.assertEqual(result['contradiction']['new_accept'], 0)
+        self.assertIn('contradictory_labels', result['contradiction']['new_reasons'])
+        self.assertNotIn('o_ho', inspect.signature(gate.evaluate_update).parameters)
 
     def test_relabelled_flashlight_phrases_are_poison_and_contradiction(self):
         flipped = [(text, 0) for text, label in m.OLD_TRAIN if label == 2]

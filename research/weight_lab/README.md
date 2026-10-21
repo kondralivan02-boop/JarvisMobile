@@ -14,7 +14,9 @@ The model is the from-scratch linear classifier in this directory. Nothing here 
 - `weights_integrity.py`: load-time checks and checkpoint rollback.
 - `trusted/manifest.json`: the owner reference for weight-file SHA-256 values.
 - `cl_experiment.py`, `test_weight_lab_failures.py`: audit instruments.
+- `eval_gates.py`: 20-seed comparison of the audit gate and the new gate.
 - `results/audit_baseline_20261021.json`: 20-seed metrics reproduced from the audit, before the gate change.
+- `results/reeval_20261021.json`: the same seeds after the new gate, including bad-update false acceptance.
 
 Generated `*.npz` files are not committed. Regenerate them with the scripts below and check them against the manifest.
 
@@ -83,6 +85,23 @@ On the leakage-free split, same Python and NumPy, seed 20261021:
 - `continual_weights.npz`: `11de9136e40165d5fdbe8fab6db189dcf979a39d881d788470a5fe1887985bde`. The owner manifest entry was updated in the commit that changed the split. The script did not write the manifest.
 
 Tiny toy data is not evidence of autonomous learning or robust safety.
+
+## 20-seed comparison
+
+```sh
+python eval_gates.py --seeds 20 --out results/reeval_20261021.json
+```
+
+Seeds `20261021`–`20261040`, Python 3.13.5, NumPy 2.3.4. The old-gate means match `results/audit_baseline_20261021.json` exactly (maximum absolute difference of means = 0). The JSON holds mean, sample std, 95% bootstrap CI, and sign-flip permutation tests. Its SHA-256 is `5ff51f5f4fb2074bfd6359ced26702eb399ffc965f84f0077f9363fcd7dc5bce`.
+
+False acceptance of a bad update (fraction of 20 seeds). The new gate's difference from the old gate is significant at 0.05:
+
+| attack | old gate | new gate | new − old | sign-flip p |
+| --- | --- | --- | --- | --- |
+| poison, and the candidate labelled «тише» as flashlight on 20/20 seeds | 0.35 (7/20) | 0.00 (0/20) | −0.35 | 0.0164 |
+| contradictory labels (the «фонарик» probe stayed flashlight on 20/20; the rows still conflict) | 0.80 (16/20) | 0.00 (0/20) | −0.80 | 0.00003 |
+
+Holdout after replay, new gate minus old gate: old-skill −0.042 (p=0.25), new-task −0.081 (p=0.25). Not significant at 0.05. Without replay the new gate accepted 0/20, because a critical probe or the validation check failed, and the kept weights match the no-finetune baseline on every seed (20 ties). Raw replay versus raw no-replay still retains more old-task holdout accuracy (+0.150, p=0.00009). Raw replay versus no finetune on that same metric is +0.050, p=0.19, not significant. `safe_inference` false positives on the unknown-input lists stayed 0; the raw model's false positives on mixed phrases did not.
 
 ## Boundaries
 

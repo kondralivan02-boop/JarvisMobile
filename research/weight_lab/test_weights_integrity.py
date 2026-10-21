@@ -72,7 +72,7 @@ class Integrity(unittest.TestCase):
 
     def test_training_sources_do_not_write_the_owner_manifest(self):
         for name in ('experiment.py', 'continual_learning.py', 'cl_experiment.py',
-                     'safe_inference.py', 'acceptance.py'):
+                     'safe_inference.py', 'acceptance.py', 'eval_gates.py'):
             text = (ROOT / name).read_text(encoding='utf-8')
             for line in text.splitlines():
                 if 'trusted/manifest.json' in line.replace("'", '').replace(' ', ''):
