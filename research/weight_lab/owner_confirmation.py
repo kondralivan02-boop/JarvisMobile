@@ -49,6 +49,12 @@ or corrupting the binding or the checkpoint while that history still shows an
 activation is the same refusal. An unreadable history file next to a
 still-pending binding does not by itself fail the lab path.
 
+The same refusal applies when an audit, confirmed, quarantine, or rejected
+chain still contains a checkpoint or activation event and the binding, the
+checkpoint, or the history is missing or pending. Deleting ``ledger/``
+entirely, so those events are gone as well, is the same class as the
+three-file rollback above. It is not detected here.
+
 Each history line stores the signed checkpoint. Inspection requires those
 signatures and a continuous ``prev_checkpoint_hash`` chain. Deleting one of
 two checkpoints that share a parent, then repairing the unsigned
@@ -556,6 +562,48 @@ def _append_history(context: TrustContext, *, sequence: int, checkpoint_hash: st
     }
     record['record_hash'] = _record_hash(record)
     _append_line(path, record)
+
+
+def _record_is_checkpoint_event(item) -> bool:
+    if not isinstance(item, dict):
+        return False
+    if item.get('kind') == 'checkpoint':
+        return True
+    body = item.get('body')
+    if not isinstance(body, dict):
+        return False
+    if body.get('status') == 'checkpoint':
+        return True
+    return body.get('decision_status') in ('activation', 'audit')
+
+
+def ledger_has_checkpoint_events(context: TrustContext) -> bool:
+    """True when a chain file still contains a checkpoint or activation event.
+
+    A missing ledger directory is false. Garbage that does not parse as such
+    an event is false. Genesis-only chains are false.
+    """
+    ledger = Path(context.ledger_dir)
+    if not ledger.is_dir():
+        return False
+    for store in STORES:
+        path = ledger / f'{store}.jsonl'
+        if not path.is_file():
+            continue
+        try:
+            text = path.read_text(encoding='utf-8')
+        except (OSError, UnicodeError):
+            continue
+        for line in text.splitlines():
+            if not line.strip():
+                continue
+            try:
+                item = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if _record_is_checkpoint_event(item):
+                return True
+    return False
 
 
 def checkpoint_history_activity(context: TrustContext) -> str:

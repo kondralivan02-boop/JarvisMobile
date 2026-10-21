@@ -850,6 +850,87 @@ class Confirmation(unittest.TestCase):
         checkpoint = json.loads(self.owner.context.checkpoint_path.read_text(encoding='utf-8'))
         self.assertEqual(checkpoint['sequence'], 0)
 
+    def test_owner_sequence_hardlink_cannot_overwrite_another_file(self):
+        """A hard link is refused. The other name keeps its bytes."""
+        import os
+        import owner_tool
+        outside = Path(self.tmp.name) / 'floor-hardlink'
+        outside.mkdir()
+        seed = outside / 'owner_seed.hex'
+        seed.write_text('ab' * 32 + '\n', encoding='utf-8')
+        protected = Path(self.tmp.name) / 'protected-manifest.json'
+        original = '{"keep":true}\n'
+        protected.write_text(original, encoding='utf-8')
+        floor = outside / 'owner_signed_sequence.json'
+        os.link(protected, floor)
+        self.assertGreater(floor.stat().st_nlink, 1)
+        with self.assertRaises(SystemExit):
+            owner_tool.record_owner_sequence(seed, 1, 'cd' * 32)
+        self.assertEqual(protected.read_text(encoding='utf-8'), original)
+        self.assertEqual(floor.stat().st_nlink, protected.stat().st_nlink)
+
+    def test_owner_sequence_symlink_swapped_after_the_check_is_not_followed(self):
+        """A symlink planted after the realpath check must not receive the write."""
+        import owner_tool
+        from unittest import mock
+        outside = Path(self.tmp.name) / 'floor-toctou'
+        outside.mkdir()
+        seed = outside / 'owner_seed.hex'
+        seed.write_text('ab' * 32 + '\n', encoding='utf-8')
+        protected = Path(self.tmp.name) / 'protected-toctou.txt'
+        protected.write_text('KEEP', encoding='utf-8')
+        real_floor = owner_tool._floor_path
+
+        def swap_after_check(seed_path):
+            path = real_floor(seed_path)
+            if path.is_symlink() or path.exists():
+                path.unlink()
+            path.symlink_to(protected)
+            return path
+
+        with mock.patch.object(owner_tool, '_floor_path', swap_after_check):
+            with self.assertRaises(SystemExit):
+                owner_tool.record_owner_sequence(seed, 1, 'cd' * 32)
+        self.assertEqual(protected.read_text(encoding='utf-8'), 'KEEP')
+        self.assertFalse((ROOT / 'owner_signed_sequence.json').exists())
+
+    def _install_lab_placeholders(self):
+        trusted = ROOT / 'trusted'
+        for name, target in (
+            ('owner_confirmation_key.json', self.owner.context.key_path),
+            ('weight_binding.json', self.owner.context.binding_path),
+            ('ledger_checkpoint.json', self.owner.context.checkpoint_path),
+        ):
+            target.write_bytes((trusted / name).read_bytes())
+
+    def test_ledger_checkpoint_events_block_a_placeholder_rollback(self):
+        """Chains that still record an activation forbid a four-file downgrade."""
+        self._activate_bound()
+        weights_path, manifest = self._unbound_manifest()
+        history = self.owner.context.ledger_dir / 'checkpoint_history.jsonl'
+        original_history = history.read_bytes()
+        self._install_lab_placeholders()
+        history.unlink()
+        self._assert_downgrade(weights_path, manifest)
+        history.write_bytes(original_history.splitlines()[0] + b'\n')
+        self._assert_downgrade(weights_path, manifest)
+        history.write_text('this is not json\n', encoding='utf-8')
+        self._assert_downgrade(weights_path, manifest)
+
+    def test_deleting_the_whole_ledger_stays_the_anchor_gap(self):
+        """No chain files left is the consistent rollback, not a new load error."""
+        import shutil
+        self._activate_bound()
+        weights_path, manifest = self._unbound_manifest()
+        self._install_lab_placeholders()
+        shutil.rmtree(self.owner.context.ledger_dir)
+        pending = wi.verify_weight_binding(self.W1, self.b1, trust=self.owner.context)
+        self.assertEqual(pending['status'], 'pending')
+        self.assertFalse(pending['enforced'])
+        loaded = wi.load_verified(weights_path, manifest, trust=self.owner.context)
+        self.assertTrue(loaded['ok'] if 'ok' in loaded else loaded['weight_binding'] == 'pending')
+        self.assertEqual(loaded['weight_binding'], 'pending')
+
 
 def stamp_dir(name):
     return name

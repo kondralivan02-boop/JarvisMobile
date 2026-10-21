@@ -941,7 +941,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--seeds', type=int, default=20)
     parser.add_argument('--seed0', type=int, default=m.SEED)
-    parser.add_argument('--out', default='results/reeval_20261021_v7.json')
+    parser.add_argument('--out', default='results/reeval_20261021_v8.json')
     args = parser.parse_args()
     seeds = [args.seed0 + index for index in range(args.seeds)]
     with tempfile.TemporaryDirectory() as tmp:
@@ -960,14 +960,17 @@ def main():
         path = ROOT / name
         weights[name] = _sha256(path) if path.is_file() else 'MISSING'
     result = {
-        'gate_version': 7,
+        'gate_version': 8,
         'history_ledger': (
             'Caller strings are not confirmation. A proposal records weight_digest '
             'and the gate metrics. Activation signs that digest, the sequence, and '
             'the previous checkpoint hash. A later activation event in the ledger '
             'blocks a restored older checkpoint. History lines carry the signed '
             'checkpoint and must form a continuous prev chain. A pending key cannot '
-            'downgrade an active binding. The lab key is PENDING_OWNER_APPROVAL, '
+            'downgrade an active binding. A ledger chain that still contains a '
+            'checkpoint event blocks a placeholder binding, checkpoint, or history. '
+            'Deleting the ledger directory entirely is the same class as a '
+            'consistent local rollback. The lab key is PENDING_OWNER_APPROVAL, '
             'so the default path accepts nothing. This run uses one ephemeral '
             'test key per measurement, outside trusted/, and marks trust_origin test. '
             'Unsigned attacks are not activated. yarche_owner_signed and '
@@ -979,13 +982,13 @@ def main():
             'while the remaining signed prev chain stays continuous is the same '
             'class as a consistent local rollback.'
         ),
-        'python_version': sys.version.split()[0],
         'numpy': np.__version__,
         'environment_note': (
-            'The CPython build string and platform.platform() are not in this file. '
-            'They are written beside it in the _env.json sibling. Hash this file when '
-            'comparing experiment results. A match does not depend on the build string '
-            'or the platform. It still requires the same code, seeds, Python x.y.z, and NumPy version.'
+            'The CPython version, the build string, and platform.platform() are not '
+            'in this file. They are written beside it in the _env.json sibling. Hash '
+            'this file when comparing experiment results. A match does not depend on '
+            'the Python version, the build string, or the platform. It still requires '
+            'the same code, seeds, and NumPy version.'
         ),
         'seeds': seeds,
         'n_seeds': len(seeds),
@@ -1023,12 +1026,12 @@ def main():
         'metrics_file': out.name,
         'metrics_sha256': hashlib.sha256(out.read_bytes()).hexdigest(),
         'weight_sha256': weights,
-        'excluded_from_metrics_comparison': ['python', 'platform', 'weight_sha256'],
+        'excluded_from_metrics_comparison': ['python', 'python_version', 'platform', 'weight_sha256'],
         'note': (
             'Environment metadata only. Do not hash this file when comparing experiment '
-            'results. The metrics file has no CPython build string, no platform string, '
-            'and no hash of a weights file that exists only in this working tree. '
-            'weight_sha256 here is that local observation, or MISSING when the file is absent.'
+            'results. The metrics file has no Python version, no CPython build string, '
+            'no platform string, and no hash of a weights file that exists only in this '
+            'working tree. python_version and weight_sha256 here are local observations.'
         ),
     }
     wi.atomic_write_text(

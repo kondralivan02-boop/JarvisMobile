@@ -224,6 +224,11 @@ def verify_weight_binding(weights, bias, trust=None) -> dict:
     history = confirm.checkpoint_history_activity(context)
     binding_active = confirm.binding_claims_active(binding_document)
     checkpoint_active = confirm.checkpoint_claims_active(checkpoint_document)
+    if confirm.ledger_has_checkpoint_events(context) and (
+            not binding_active or not checkpoint_active or history != 'active' or not key['usable']):
+        raise WeightsIntegrityError(
+            'trust_downgrade',
+            'a ledger chain still records a checkpoint, so a missing or pending file cannot skip the binding')
     if history == 'active' and (not binding_active or not checkpoint_active or not key['usable']):
         raise WeightsIntegrityError(
             'trust_downgrade',

@@ -10,8 +10,10 @@ Run ``python owner_tool.py --help`` from ``research/weight_lab``.
 from __future__ import annotations
 
 import argparse
+import errno
 import json
 import os
+import stat
 import sys
 from pathlib import Path
 
@@ -62,6 +64,126 @@ def _floor_path(seed_path: Path) -> Path:
     return _require_outside_repo(real, 'owner_signed_sequence.json')
 
 
+def _tree_inodes() -> set[tuple[int, int]]:
+    """Inodes of regular files in the git checkout. Symlinks are not followed."""
+    root = _repo_root()
+    if root is None:
+        root = confirm._PACKAGE
+    found: set[tuple[int, int]] = set()
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        kept = []
+        for name in dirnames:
+            if name == '.git':
+                continue
+            candidate = Path(dirpath) / name
+            if candidate.is_symlink():
+                continue
+            kept.append(name)
+        dirnames[:] = kept
+        for name in filenames:
+            candidate = Path(dirpath) / name
+            try:
+                info = candidate.lstat()
+            except OSError:
+                continue
+            if stat.S_ISREG(info.st_mode):
+                found.add((info.st_dev, info.st_ino))
+    return found
+
+
+def _assert_floor_destination(path: Path) -> None:
+    """Refuse a symlink, a hard link, or an inode that already belongs to the tree.
+
+    ``lstat`` does not follow a symlink. A second name for the same inode is
+    refused even when that name is not inside the checkout: ``os.replace``
+    must not be aimed at a link that shares bytes with another file.
+    """
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return
+    except OSError as exc:
+        raise SystemExit(f'owner_signed_sequence.json не читается: {exc}') from exc
+    if stat.S_ISLNK(info.st_mode):
+        raise SystemExit('отказ: owner_signed_sequence.json — символическая ссылка')
+    if not stat.S_ISREG(info.st_mode):
+        raise SystemExit('отказ: owner_signed_sequence.json — не обычный файл')
+    if info.st_nlink > 1:
+        raise SystemExit('отказ: owner_signed_sequence.json имеет больше одной ссылки')
+    if (info.st_dev, info.st_ino) in _tree_inodes():
+        raise SystemExit('отказ: owner_signed_sequence.json совпадает с файлом git-дерева')
+
+
+def _read_floor_text(path: Path) -> str:
+    flags = os.O_RDONLY | os.O_NOFOLLOW
+    try:
+        fd = os.open(path, flags)
+    except OSError as exc:
+        raise SystemExit(f'локальная запись sequence не читается: {exc}') from exc
+    try:
+        chunks = []
+        while True:
+            block = os.read(fd, 1 << 16)
+            if not block:
+                break
+            chunks.append(block)
+    finally:
+        os.close(fd)
+    try:
+        return b''.join(chunks).decode('utf-8')
+    except UnicodeError as exc:
+        raise SystemExit(f'локальная запись sequence не читается: {exc}') from exc
+
+
+def _write_floor_exclusive(path: Path, payload: bytes) -> None:
+    """Write a new file in the checked directory, then replace the floor name.
+
+    The temporary file is opened with ``O_EXCL | O_NOFOLLOW``. ``os.replace``
+    swaps the directory entry and does not write through a symlink or a hard
+    link. The destination is checked again after the replace.
+    """
+    directory = _require_outside_repo(path.parent, 'the sequence directory')
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+    fd = None
+    temporary = None
+    for _ in range(8):
+        candidate = directory / f'.owner_signed_sequence.{os.urandom(8).hex()}.tmp'
+        try:
+            fd = os.open(candidate, flags, 0o600)
+        except FileExistsError:
+            continue
+        except OSError as exc:
+            if exc.errno == errno.ELOOP:
+                raise SystemExit('отказ: временный файл sequence — символическая ссылка') from exc
+            raise SystemExit(f'отказ: временный файл sequence не создан: {exc}') from exc
+        temporary = candidate
+        break
+    if fd is None or temporary is None:
+        raise SystemExit('отказ: временный файл sequence не создан')
+    try:
+        view = payload
+        while view:
+            written = os.write(fd, view)
+            if written <= 0:
+                raise SystemExit('отказ: временный файл sequence не записан')
+            view = view[written:]
+        os.fsync(fd)
+    except OSError as exc:
+        raise SystemExit(f'отказ: временный файл sequence не записан: {exc}') from exc
+    finally:
+        os.close(fd)
+    try:
+        os.replace(temporary, path)
+    except OSError as exc:
+        try:
+            temporary.unlink()
+        except OSError:
+            pass
+        raise SystemExit(f'отказ: owner_signed_sequence.json не заменён: {exc}') from exc
+    _assert_floor_destination(path)
+    _require_outside_repo(Path(os.path.realpath(path)), 'owner_signed_sequence.json')
+
+
 def assert_owner_sequence(seed_path: Path, sequence: int) -> None:
     """Refuse sequence <= the last one this key already signed.
 
@@ -69,11 +191,14 @@ def assert_owner_sequence(seed_path: Path, sequence: int) -> None:
     owner's local note, not an external anchor. Deleting it removes the note.
     """
     path = _floor_path(seed_path)
-    if not path.is_file():
-        return
     try:
-        data = json.loads(path.read_text(encoding='utf-8'))
-    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        path.lstat()
+    except FileNotFoundError:
+        return
+    _assert_floor_destination(path)
+    try:
+        data = json.loads(_read_floor_text(path))
+    except json.JSONDecodeError as exc:
         raise SystemExit(f'локальная запись sequence не читается: {exc}') from exc
     last = data.get('last_sequence')
     if isinstance(last, int) and not isinstance(last, bool) and sequence <= last:
@@ -84,12 +209,13 @@ def assert_owner_sequence(seed_path: Path, sequence: int) -> None:
 
 def record_owner_sequence(seed_path: Path, sequence: int, checkpoint_hash: str) -> None:
     path = _floor_path(seed_path)
-    path.write_text(json.dumps({
+    _assert_floor_destination(path)
+    payload = (json.dumps({
         'last_sequence': sequence,
         'last_checkpoint_hash': checkpoint_hash,
         'note': 'Local owner floor beside the private key. Not an external anchor. Not in the repository.',
-    }, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
-    os.chmod(path, 0o600)
+    }, ensure_ascii=False, indent=2) + '\n').encode('utf-8')
+    _write_floor_exclusive(path, payload)
 
 
 def _print_signed(title: str, payload: dict) -> None:
