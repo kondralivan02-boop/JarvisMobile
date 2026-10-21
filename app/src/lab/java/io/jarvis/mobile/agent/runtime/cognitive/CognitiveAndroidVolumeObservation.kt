@@ -72,18 +72,16 @@ object CognitiveAndroidVolumeObservation {
     /** Always OFF for production; no dispatch or native permission is exposed. */
     fun evidenceRuntimeEntry(): EvidenceVerdict = EvidenceVerdict.Disabled
 
-    fun classifyReadback(preview: Preview, readback: Readback): EvidenceVerdict {
-        // Captures are ordered samples, not revisions or execution receipts.
-        if (readback.captureId <= preview.captureId ||
-            readback.capturedAtMs < preview.capturedAtMs ||
-            readback.capturedAtMs - preview.capturedAtMs > 5_000L ||
-            readback.maximum != preview.maximum ||
-            readback.actualIndex != preview.targetIndex ||
-            !readback.targetCurrentlyObserved) {
-            return EvidenceVerdict.TargetNotObserved
+    /**
+     * The only CG-04 evidence entry reads Android itself. It accepts neither a
+     * caller-constructed Readback nor a claimed execution receipt. It reuses
+     * nativeSample's owner, cancellation, package and torn-read checks.
+     */
+    fun observeEvidenceReadOnly(context: Context, preview: Preview): Result<EvidenceVerdict> =
+        readback(context, preview).map { readback ->
+            if (readback.targetCurrentlyObserved) EvidenceVerdict.TargetObservedUnattributed
+            else EvidenceVerdict.TargetNotObserved
         }
-        return EvidenceVerdict.TargetObservedUnattributed
-    }
 
     private data class Sample(val index: Int, val max: Int, val timeMs: Long, val captureId: Long, val ownerDigest: String) {
         fun world(): GoalReasoningCore.World {
