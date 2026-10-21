@@ -48,15 +48,6 @@ fun main() {
     verify(CognitiveAndroidVolumeObservation.diagnosticCycleReadOnly(context, 0, epoch(), 80).isFailure,
         "CG-04 invalid task ID must fail closed")
 
-    // STOP fired by the final owner callback must reject the entire diagnostic.
-    AndroidOperationAuthority.ownerChecks = 0
-    AndroidOperationAuthority.onCheck = {
-        if (AndroidOperationAuthority.ownerChecks == 6) AgentCommandCancellation.cancel()
-    }
-    verify(CognitiveAndroidVolumeObservation.diagnosticCycleReadOnly(context, 82, epoch(), 80).isFailure,
-        "STOP during final owner check must reject the completed diagnostic")
-    AndroidOperationAuthority.onCheck = null
-
     audio.index = 8 // host simulation of a change OUTSIDE this read-only module
     SystemClock.clockMs = 1200
     val after = CognitiveAndroidVolumeObservation.readback(context, preview).getOrThrow()
@@ -170,5 +161,14 @@ fun main() {
         "Different goals can be inspected without changing device volume")
     verify(audio.index == 4, "Observation code must never mutate device volume")
     verify(!a.toString().contains(savedPrincipal), "Do not leak owner digest in diagnostic text")
+    // STOP fired by the final owner callback must reject the entire diagnostic.
+    AndroidOperationAuthority.ownerChecks = 0
+    AndroidOperationAuthority.onCheck = {
+        if (AndroidOperationAuthority.ownerChecks == 6) AgentCommandCancellation.cancel()
+    }
+    verify(CognitiveAndroidVolumeObservation.diagnosticCycleReadOnly(context, 82, epoch(), 80).isFailure,
+        "STOP during final owner check must reject the completed diagnostic")
+    AndroidOperationAuthority.onCheck = null
+
     println("COGNITIVE CG-03 NATIVE VOLUME HOST: PASS; assertions=$assertions; dispatches=0; android=NOT_RUN")
 }
