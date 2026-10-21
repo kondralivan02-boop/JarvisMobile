@@ -1,0 +1,97 @@
+{
+  "schema_version": 1,
+  "owner": "Ivan",
+  "hash_proves": "integrity_not_quality",
+  "update_policy": "Only the owner (Ivan) may update this committed file (research/weight_lab/trusted/manifest.json), and only by an explicit reviewed commit. Training code must never write this file. A SHA-256 match proves the weight-file bytes are unchanged. It does not prove quality, correctness, or safety.",
+  "entries": [
+    {
+      "name": "weights.npz",
+      "sha256": "8d6842971eba010adf67a3339efc541c5feb45748bbf36ea75f3511fb5e6770f",
+      "hash_proves": "integrity_not_quality",
+      "keys": [
+        "W",
+        "b",
+        "vocabulary",
+        "labels"
+      ],
+      "dtypes": {
+        "W": "float64",
+        "b": "float64"
+      },
+      "shapes": {
+        "W": [
+          10,
+          3
+        ],
+        "b": [
+          3
+        ]
+      },
+      "labels": [
+        "volume",
+        "timer",
+        "flashlight"
+      ],
+      "vocabulary": [
+        "звук",
+        "громкость",
+        "тише",
+        "громче",
+        "таймер",
+        "минут",
+        "отсчёт",
+        "фонарик",
+        "свет",
+        "посвети"
+      ]
+    },
+    {
+      "name": "continual_weights.npz",
+      "sha256": "1b420b3ebc02b45b1ef8481938da22062d852a1fdfc54247b8845b8151062f95",
+      "hash_proves": "integrity_not_quality",
+      "keys": [
+        "W",
+        "b",
+        "vocabulary",
+        "labels"
+      ],
+      "dtypes": {
+        "W": "float64",
+        "b": "float64"
+      },
+      "shapes": {
+        "W": [
+          14,
+          3
+        ],
+        "b": [
+          3
+        ]
+      },
+      "labels": [
+        "volume",
+        "timer",
+        "flashlight"
+      ],
+      "vocabulary": [
+        "звук",
+        "громкость",
+        "тише",
+        "громче",
+        "таймер",
+        "минут",
+        "отсчёт",
+        "фонарик",
+        "свет",
+        "посвети",
+        "будильник",
+        "секунд",
+        "лампа",
+        "ярче"
+      ]
+    }
+  ],
+  "python": "3.13.5",
+  "numpy": "2.3.4",
+  "note": "Owner record of the files written by experiment.py and continual_learning.py. Those scripts did not write this file."
+}

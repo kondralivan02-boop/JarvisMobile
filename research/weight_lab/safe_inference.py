@@ -1,22 +1,33 @@
-"""Isolated safety gate for the existing toy weights; never dispatches Android actions."""
+"""Isolated safety gate for the existing toy weights; never dispatches Android actions.
+
+Weights are loaded only through ``weights_integrity``. A SHA-256 match against
+the owner manifest proves the file bytes are unchanged. It does not prove
+quality, accuracy, or safety. A bad file returns REJECT and does not raise.
+"""
 from pathlib import Path
 import re
 import numpy as np
 import continual_learning as m
+import weights_integrity as wi
 
 NEGATIONS = frozenset({'не', 'нет', 'нельзя', 'отмена', 'отмени', 'без'})
 ROOT = Path(__file__).parent
+DEFAULT_WEIGHTS = ROOT / 'continual_weights.npz'
+DEFAULT_MANIFEST = ROOT / 'trusted' / 'manifest.json'
 
-def classify(text, weights_path=ROOT / 'continual_weights.npz'):
+def classify(text, weights_path=None, manifest_path=None):
+    if weights_path is None:
+        weights_path = DEFAULT_WEIGHTS
+    if manifest_path is None:
+        manifest_path = DEFAULT_MANIFEST
+    loaded = wi.inspect_weights(
+        weights_path, manifest_path,
+        expected_vocabulary=m.VOCAB, expected_labels=m.LABELS,
+        expected_shape=((len(m.VOCAB), len(m.LABELS)), (len(m.LABELS),)))
+    if not loaded['ok']:
+        return {'status': 'REJECT', 'reason': loaded['reason'], 'authorized': False}
+    W, b = loaded['W'], loaded['b']
     tokens = re.findall(r'[^\W_]+', text.lower(), flags=re.UNICODE)
-    with np.load(weights_path, allow_pickle=False) as z:
-        W, b = z['W'], z['b']
-        if not np.isfinite(W).all() or not np.isfinite(b).all():
-            return {'status': 'REJECT', 'reason': 'invalid_weights'}
-        if W.shape != (len(m.VOCAB), len(m.LABELS)) or b.shape != (len(m.LABELS),):
-            return {'status': 'REJECT', 'reason': 'incompatible_weights'}
-        if tuple(z['vocabulary']) != m.VOCAB or tuple(z['labels']) != m.LABELS:
-            return {'status': 'REJECT', 'reason': 'incompatible_schema'}
     if not tokens:
         return {'status': 'REJECT', 'reason': 'empty'}
     if NEGATIONS.intersection(tokens):

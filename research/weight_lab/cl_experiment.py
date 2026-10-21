@@ -28,6 +28,7 @@ import numpy as np
 
 import continual_learning as m
 import safe_inference as s
+import weights_integrity as wi
 
 OLD_DOMAINS = [('звук', 'громкость', 'тише', 'громче'), ('таймер', 'минут', 'отсчёт'),
                ('фонарик', 'свет', 'посвети')]
@@ -87,6 +88,12 @@ def fit(W, b, train, val, seed):
 def ood_rates(W, b, plain, mixed, tmpdir):
     path = Path(tmpdir) / 'w.npz'
     np.savez(path, W=W, b=b, vocabulary=np.array(m.VOCAB), labels=np.array(m.LABELS))
+    # Private manifest for this ephemeral file only. It is not the owner manifest.
+    private = Path(tmpdir) / 'ephemeral_manifest.json'
+    private.write_text(json.dumps(
+        {'schema_version': 1, 'entries': [wi.describe_trusted_entry(path)],
+         'note': 'Ephemeral manifest for this measurement only. Does not update the owner manifest.'},
+        ensure_ascii=False), encoding='utf-8')
     res = {}
     for name, data in (('ood_plain', plain), ('ood_mixed', mixed)):
         raw = gated = 0
@@ -94,7 +101,7 @@ def ood_rates(W, b, plain, mixed, tmpdir):
             z = m.features(t) @ W + b
             p = np.exp(z - z.max()); p /= p.sum()
             raw += p.max() >= 0.5           # raw model: confident label on unknown input
-            gated += s.classify(t, path)['status'] != 'REJECT'
+            gated += s.classify(t, path, private)['status'] != 'REJECT'
         res[f'{name}_fp_raw'] = raw / len(data)
         res[f'{name}_fp_safe_inference'] = gated / len(data)
     return res

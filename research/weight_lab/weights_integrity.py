@@ -1,0 +1,306 @@
+"""Load-time integrity checks for Jarvis Weight Lab weight files.
+
+A SHA-256 match proves the file bytes are unchanged from an owner-recorded
+entry. It does not prove quality, accuracy, or safety.
+
+The committed reference is ``trusted/manifest.json``. Only the owner (Ivan)
+may update that file, in an explicit reviewed commit. Training code must
+never write it. ``manifest_document`` returns a dict and does not write a file.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import shutil
+import zipfile
+from pathlib import Path
+
+import numpy as np
+
+REQUIRED_KEYS = ('W', 'b', 'vocabulary', 'labels')
+FLOAT64 = np.dtype(np.float64)
+POLICY_TEXT = (
+    'Only the owner (Ivan) may update this committed file '
+    '(research/weight_lab/trusted/manifest.json), and only by an explicit '
+    'reviewed commit. Training code must never write this file. '
+    'A SHA-256 match proves the weight-file bytes are unchanged. '
+    'It does not prove quality, correctness, or safety.'
+)
+
+
+class WeightsIntegrityError(Exception):
+    """Typed rejection. ``reason`` is a stable code; the message is for humans."""
+
+    def __init__(self, reason: str, message: str):
+        self.reason = reason
+        super().__init__(f'{reason}: {message}')
+
+
+def file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, 'rb') as handle:
+        for chunk in iter(lambda: handle.read(1 << 16), b''):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def manifest_document(entries: list) -> dict:
+    """Return a manifest dict. This function does not write any file."""
+    return {
+        'schema_version': 1,
+        'owner': 'Ivan',
+        'hash_proves': 'integrity_not_quality',
+        'update_policy': POLICY_TEXT,
+        'entries': list(entries),
+    }
+
+
+def _read_manifest(manifest_path: Path) -> dict:
+    path = Path(manifest_path)
+    if not path.is_file():
+        raise WeightsIntegrityError('manifest_missing', f'trusted manifest not found: {path}')
+    try:
+        raw = path.read_text(encoding='utf-8')
+        data = json.loads(raw)
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise WeightsIntegrityError('manifest_invalid', f'cannot read trusted manifest: {exc}') from exc
+    if not isinstance(data, dict) or not isinstance(data.get('entries'), list):
+        raise WeightsIntegrityError('manifest_invalid', 'manifest must be an object with an entries list')
+    return data
+
+
+def _names(arr: np.ndarray, what: str) -> tuple:
+    if not isinstance(arr, np.ndarray) or arr.ndim != 1:
+        raise WeightsIntegrityError('incompatible_schema', f'{what} must be a 1-d array of names')
+    if arr.dtype.kind == 'O':
+        raise WeightsIntegrityError('pickle_or_object_array', f'{what} is an object array')
+    if arr.dtype.kind not in ('U', 'S'):
+        raise WeightsIntegrityError('incompatible_schema', f'{what} dtype {arr.dtype} is not text')
+    names = []
+    for item in arr.tolist():
+        if isinstance(item, bytes):
+            names.append(item.decode('utf-8'))
+        else:
+            names.append(str(item))
+    return tuple(names)
+
+
+def load_arrays(path: Path) -> dict:
+    """Parse an npz and enforce keys, float64, and finite values.
+
+    Raises ``WeightsIntegrityError``. Does not check the owner hash.
+    """
+    path = Path(path)
+    if not path.is_file():
+        raise WeightsIntegrityError('missing_file', f'weights file not found: {path}')
+    try:
+        size = path.stat().st_size
+    except OSError as exc:
+        raise WeightsIntegrityError('unreadable', f'cannot stat weights file: {exc}') from exc
+    if size == 0:
+        raise WeightsIntegrityError('empty_file', 'weights file is empty')
+    if not zipfile.is_zipfile(path):
+        raise WeightsIntegrityError('corrupt_archive', 'weights file is not a numpy npz archive')
+    try:
+        with np.load(path, allow_pickle=False) as archive:
+            keys = tuple(archive.keys())
+            arrays = {key: np.copy(archive[key]) for key in keys}
+    except WeightsIntegrityError:
+        raise
+    except ValueError as exc:
+        message = str(exc).lower()
+        if 'pickle' in message or 'object' in message:
+            raise WeightsIntegrityError(
+                'pickle_or_object_array', 'object or pickle arrays are refused') from exc
+        raise WeightsIntegrityError('corrupt_archive', f'weights archive cannot be read: {exc}') from exc
+    except (OSError, EOFError, zipfile.BadZipFile) as exc:
+        raise WeightsIntegrityError(
+            'corrupt_archive', f'weights archive is corrupt or truncated: {exc}') from exc
+    missing = [key for key in REQUIRED_KEYS if key not in arrays]
+    extra = [key for key in arrays if key not in REQUIRED_KEYS]
+    if missing:
+        raise WeightsIntegrityError('missing_key', f'missing keys: {missing}')
+    if extra:
+        raise WeightsIntegrityError('unexpected_key', f'unexpected keys: {extra}')
+    weights, bias = arrays['W'], arrays['b']
+    if weights.dtype == object or bias.dtype == object or weights.dtype.kind == 'O' or bias.dtype.kind == 'O':
+        raise WeightsIntegrityError('pickle_or_object_array', 'object arrays are refused')
+    if weights.dtype != FLOAT64 or bias.dtype != FLOAT64:
+        raise WeightsIntegrityError(
+            'invalid_dtype',
+            f'W dtype {weights.dtype}, b dtype {bias.dtype}; float64 required')
+    if not np.isfinite(weights).all() or not np.isfinite(bias).all():
+        raise WeightsIntegrityError('invalid_weights', 'NaN or Inf in W or b')
+    return arrays
+
+
+def _same_names(actual: tuple, expected, what: str) -> None:
+    if expected is None:
+        return
+    if tuple(expected) != tuple(actual):
+        raise WeightsIntegrityError(
+            'incompatible_schema', f'{what} names or order do not match')
+
+
+def _check_structure(arrays: dict, *, expected_vocabulary, expected_labels, expected_shape) -> tuple:
+    vocabulary = _names(arrays['vocabulary'], 'vocabulary')
+    labels = _names(arrays['labels'], 'labels')
+    weights, bias = arrays['W'], arrays['b']
+    if weights.ndim != 2 or bias.ndim != 1 or weights.shape[1] != bias.shape[0]:
+        raise WeightsIntegrityError(
+            'incompatible_weights', 'W must be 2-d and b 1-d with one bias per class')
+    if weights.shape[0] != len(vocabulary) or weights.shape[1] != len(labels):
+        raise WeightsIntegrityError(
+            'incompatible_weights',
+            f'W shape {tuple(weights.shape)} does not match vocabulary ({len(vocabulary)}) '
+            f'and labels ({len(labels)})')
+    if expected_shape is not None:
+        exp_w, exp_b = expected_shape
+        if tuple(weights.shape) != tuple(exp_w) or tuple(bias.shape) != tuple(exp_b):
+            raise WeightsIntegrityError(
+                'incompatible_weights',
+                f'W shape {tuple(weights.shape)} or b shape {tuple(bias.shape)} '
+                f'does not match the model {tuple(exp_w)} / {tuple(exp_b)}')
+    _same_names(vocabulary, expected_vocabulary, 'vocabulary')
+    _same_names(labels, expected_labels, 'labels')
+    return vocabulary, labels
+
+
+def _matching_entry(manifest: dict, digest: str) -> dict:
+    found = []
+    for entry in manifest['entries']:
+        if not isinstance(entry, dict) or not isinstance(entry.get('sha256'), str):
+            continue
+        if entry['sha256'].strip().lower() == digest:
+            found.append(entry)
+    if not found:
+        raise WeightsIntegrityError(
+            'integrity_hash_mismatch',
+            'SHA-256 is not listed in the manifest. A hash proves integrity, not quality')
+    return found[0]
+
+
+def _check_entry(arrays: dict, entry: dict, vocabulary: tuple, labels: tuple) -> None:
+    shapes = entry.get('shapes') or {}
+    if 'W' in shapes and tuple(int(x) for x in shapes['W']) != tuple(arrays['W'].shape):
+        raise WeightsIntegrityError('incompatible_weights', 'W shape does not match the manifest entry')
+    if 'b' in shapes and tuple(int(x) for x in shapes['b']) != tuple(arrays['b'].shape):
+        raise WeightsIntegrityError('incompatible_weights', 'b shape does not match the manifest entry')
+    if 'labels' in entry:
+        _same_names(labels, entry['labels'], 'manifest label')
+    if 'vocabulary' in entry:
+        _same_names(vocabulary, entry['vocabulary'], 'manifest vocabulary')
+    keys = entry.get('keys')
+    if keys is not None and tuple(keys) != REQUIRED_KEYS:
+        raise WeightsIntegrityError('unexpected_key', 'manifest entry key list is not the required set')
+
+
+def load_verified(path, manifest_path, *, expected_vocabulary=None, expected_labels=None,
+                  expected_shape=None) -> dict:
+    """Load arrays that match the model schema and a manifest hash.
+
+    Raises ``WeightsIntegrityError`` with a stable ``reason``. Structural
+    failures are reported before the hash so a truncated archive is not
+    described as a hash mismatch.
+    """
+    arrays = load_arrays(path)
+    vocabulary, labels = _check_structure(
+        arrays,
+        expected_vocabulary=expected_vocabulary,
+        expected_labels=expected_labels,
+        expected_shape=expected_shape,
+    )
+    digest = file_sha256(path)
+    manifest = _read_manifest(Path(manifest_path))
+    entry = _matching_entry(manifest, digest)
+    _check_entry(arrays, entry, vocabulary, labels)
+    return {
+        'W': arrays['W'],
+        'b': arrays['b'],
+        'vocabulary': vocabulary,
+        'labels': labels,
+        'sha256': digest,
+        'hash_proves': 'integrity_not_quality',
+    }
+
+
+def inspect_weights(path, manifest_path, **kwargs) -> dict:
+    """Never raises. Inference uses this so a bad file cannot traceback."""
+    try:
+        loaded = load_verified(path, manifest_path, **kwargs)
+    except WeightsIntegrityError as exc:
+        return {
+            'ok': False,
+            'status': 'REJECT',
+            'reason': exc.reason,
+            'message': str(exc),
+            'authorized': False,
+        }
+    except Exception as exc:
+        return {
+            'ok': False,
+            'status': 'REJECT',
+            'reason': 'corrupt_archive',
+            'message': f'{type(exc).__name__}: {exc}',
+            'authorized': False,
+        }
+    loaded['ok'] = True
+    return loaded
+
+
+def describe_trusted_entry(path, name=None) -> dict:
+    """Describe a structurally valid file. Does not write the owner manifest."""
+    path = Path(path)
+    arrays = load_arrays(path)
+    vocabulary, labels = _check_structure(
+        arrays, expected_vocabulary=None, expected_labels=None, expected_shape=None)
+    return {
+        'name': name or path.name,
+        'sha256': file_sha256(path),
+        'hash_proves': 'integrity_not_quality',
+        'keys': list(REQUIRED_KEYS),
+        'dtypes': {'W': 'float64', 'b': 'float64'},
+        'shapes': {
+            'W': [int(x) for x in arrays['W'].shape],
+            'b': [int(x) for x in arrays['b'].shape],
+        },
+        'labels': list(labels),
+        'vocabulary': list(vocabulary),
+    }
+
+
+def record_verified_checkpoint(source, checkpoint_dir, manifest_path, **kwargs) -> Path:
+    """Copy ``source`` only after ``load_verified`` succeeds. Does not edit the manifest."""
+    source = Path(source)
+    load_verified(source, manifest_path, **kwargs)
+    checkpoint_dir = Path(checkpoint_dir)
+    checkpoint_dir.mkdir(parents=True, exist_ok=True)
+    dest = checkpoint_dir / 'last_verified.npz'
+    temporary = checkpoint_dir / 'last_verified.npz.tmp'
+    shutil.copyfile(source, temporary)
+    temporary.replace(dest)
+    meta = {
+        'sha256': file_sha256(dest),
+        'source_name': source.name,
+        'hash_proves': 'integrity_not_quality',
+        'note': 'Copied only after load_verified. This does not modify the owner manifest.',
+    }
+    (checkpoint_dir / 'last_verified.json').write_text(
+        json.dumps(meta, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    return dest
+
+
+def rollback_to_last_verified(target, checkpoint_dir, manifest_path, **kwargs) -> Path:
+    """Replace ``target`` with the last checkpoint that still verifies. Does not edit the manifest."""
+    source = Path(checkpoint_dir) / 'last_verified.npz'
+    if not source.is_file():
+        raise WeightsIntegrityError('no_checkpoint', 'no verified checkpoint to roll back to')
+    load_verified(source, manifest_path, **kwargs)
+    target = Path(target)
+    if not target.parent.is_dir():
+        raise WeightsIntegrityError(
+            'missing_file', f'rollback target directory does not exist: {target.parent}')
+    temporary = target.with_suffix(target.suffix + '.rollback')
+    shutil.copyfile(source, temporary)
+    temporary.replace(target)
+    return target

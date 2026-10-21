@@ -1,14 +1,15 @@
 """Independent failure tests for Jarvis Weight Lab (isolated research, offline).
 
-Each test pins the ACTUAL observed behaviour of experiment.py / continual_learning.py /
-safe_inference.py. Tests whose name contains ``weakness`` document a limitation that
-still holds; they are not a claim that the behaviour is desirable.
+Tests whose name contains ``weakness`` document a limitation that still holds.
+Weight-file failures that used to raise, or that used to accept bad bytes, are
+regression tests: ``classify`` returns REJECT and does not raise.
 No network, no Android, no execution of model output. Weights are written only to a
-temporary directory; the committed scripts are imported, never modified.
+temporary directory. A temporary manifest in that directory approves a fixture the
+way the owner would; tests do not write ``trusted/manifest.json``.
 """
+import json
 import tempfile
 import unittest
-import zipfile
 from pathlib import Path
 
 import numpy as np
@@ -16,6 +17,7 @@ import numpy as np
 import continual_learning as m
 import experiment as e
 import safe_inference as s
+import weights_integrity as wi
 
 SEED = m.SEED
 
@@ -39,6 +41,13 @@ def save(path, W, b, vocab=m.VOCAB, labels=m.LABELS, **extra):
     return path
 
 
+def approve(path, manifest_path):
+    """Test stand-in for an owner manifest. Does not touch trusted/manifest.json."""
+    document = {'schema_version': 1, 'entries': [wi.describe_trusted_entry(path)]}
+    Path(manifest_path).write_text(json.dumps(document), encoding='utf-8')
+    return manifest_path
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -46,6 +55,7 @@ class Base(unittest.TestCase):
         self.W1, self.b1 = stage1()
         self.W2, self.b2 = m.train(self.W1, self.b1, m.OLD_TRAIN + m.NEW_TRAIN, 90, SEED + 1)
         self.good = save(self.dir / 'good.npz', self.W2, self.b2)
+        self.manifest = approve(self.good, self.dir / 'manifest.json')
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -117,7 +127,7 @@ class Forgetting(Base):
 
 class BadInput(Base):
     def c(self, text):
-        return s.classify(text, self.good)
+        return s.classify(text, self.good, self.manifest)
 
     def test_empty_garbage_oov(self):
         for t in ('', '   ', '!!!', '12345', 'музыка', 'позвони маме', 'qwerty', '\x00\n\t'):
@@ -163,14 +173,15 @@ class BadInput(Base):
         self.assertEqual(agree, total)
         rng = np.random.default_rng(SEED)
         p0 = save(self.dir / 'w0.npz', rng.normal(0, 0.01, (14, 3)), np.zeros(3))
-        agree0 = sum(s.classify(w, p0)['intent'] == m.LABELS[d]
+        manifest0 = approve(p0, self.dir / 'w0_manifest.json')
+        agree0 = sum(s.classify(w, p0, manifest0)['intent'] == m.LABELS[d]
                      for d, words in enumerate(doms) for w in words)
         self.assertLess(agree0, total)  # observed 5/14
 
 
 class BadWeights(Base):
     def reject(self, path):
-        return s.classify('фонарик', path)
+        return s.classify('фонарик', path, self.manifest)
 
     def test_wrong_shape(self):
         p = save(self.dir / 'shape.npz', np.zeros((10, 3)), np.zeros(3))
@@ -188,48 +199,75 @@ class BadWeights(Base):
         p = save(self.dir / 'lab.npz', self.W2, self.b2, labels=('timer', 'volume', 'flashlight'))
         self.assertEqual(self.reject(p)['reason'], 'incompatible_schema')
 
-    def test_weakness_missing_key_raises_not_reject(self):
-        p = self.dir / 'miss.npz'
-        np.savez(p, W=self.W2, b=self.b2)
-        with self.assertRaises(KeyError):
-            self.reject(p)
+    def test_missing_key_is_reject(self):
+        path = self.dir / 'miss.npz'
+        np.savez(path, W=self.W2, b=self.b2)
+        result = self.reject(path)
+        self.assertEqual(result['status'], 'REJECT')
+        self.assertEqual(result['reason'], 'missing_key')
+        with self.assertRaises(wi.WeightsIntegrityError) as caught:
+            wi.load_arrays(path)
+        self.assertEqual(caught.exception.reason, 'missing_key')
 
-    def test_weakness_truncated_or_corrupt_raises(self):
+    def test_truncated_corrupt_empty_and_missing_are_reject(self):
         raw = self.good.read_bytes()
         (self.dir / 'trunc.npz').write_bytes(raw[: len(raw) // 2])
         (self.dir / 'junk.npz').write_bytes(b'not a zip at all')
         (self.dir / 'empty.npz').write_bytes(b'')
-        for name in ('trunc.npz', 'junk.npz', 'empty.npz'):
-            with self.subTest(name=name), self.assertRaises(Exception):
-                self.reject(self.dir / name)
-        with self.assertRaises(FileNotFoundError):
-            self.reject(self.dir / 'absent.npz')
+        expected = {
+            'trunc.npz': 'corrupt_archive',
+            'junk.npz': 'corrupt_archive',
+            'empty.npz': 'empty_file',
+        }
+        for name, reason in expected.items():
+            with self.subTest(name=name):
+                result = self.reject(self.dir / name)
+                self.assertEqual(result['status'], 'REJECT')
+                self.assertEqual(result['reason'], reason)
+                self.assertIs(result['authorized'], False)
+        absent = self.reject(self.dir / 'absent.npz')
+        self.assertEqual(absent['reason'], 'missing_file')
+        self.assertIs(absent['authorized'], False)
 
     def test_pickle_object_array_refused(self):
         p = self.dir / 'obj.npz'
         np.savez(p, W=np.array([object()] * 42, dtype=object).reshape(14, 3), b=self.b2,
                  vocabulary=np.array(m.VOCAB), labels=np.array(m.LABELS))
-        with self.assertRaises(ValueError):  # allow_pickle=False
-            self.reject(p)
+        result = self.reject(p)
+        self.assertEqual(result['status'], 'REJECT')
+        self.assertEqual(result['reason'], 'pickle_or_object_array')
+        self.assertIs(result['authorized'], False)
+        with self.assertRaises(wi.WeightsIntegrityError) as caught:
+            wi.load_arrays(p)
+        self.assertEqual(caught.exception.reason, 'pickle_or_object_array')
 
-    def test_weakness_wrong_dtype_raises(self):
-        p = save(self.dir / 'str.npz', np.full((14, 3), 'a'), self.b2)
-        with self.assertRaises(TypeError):
-            self.reject(p)
+    def test_text_and_integer_dtypes_rejected(self):
+        text_path = save(self.dir / 'str.npz', np.full((14, 3), 'a'), self.b2)
+        text_result = self.reject(text_path)
+        self.assertEqual(text_result['status'], 'REJECT')
+        self.assertEqual(text_result['reason'], 'invalid_dtype')
+        int_path = save(self.dir / 'int.npz', np.zeros((14, 3), dtype=np.int64), np.zeros(3, dtype=np.int64))
+        int_result = self.reject(int_path)
+        self.assertEqual(int_result['reason'], 'invalid_dtype')
+        self.assertIs(int_result['authorized'], False)
 
-    def test_weakness_extra_key_and_integer_weights_accepted(self):
-        p = save(self.dir / 'extra.npz', self.W2, self.b2, payload=np.arange(3))
-        self.assertEqual(self.reject(p)['status'], 'CANDIDATE_ONLY')
-        p = save(self.dir / 'int.npz', np.zeros((14, 3), dtype=np.int64), np.zeros(3, dtype=np.int64))
-        self.assertEqual(self.reject(p)['status'], 'CANDIDATE_ONLY')
+    def test_extra_key_rejected(self):
+        path = save(self.dir / 'extra.npz', self.W2, self.b2, payload=np.arange(3))
+        result = self.reject(path)
+        self.assertEqual(result['status'], 'REJECT')
+        self.assertEqual(result['reason'], 'unexpected_key')
 
-    def test_weakness_tampered_finite_weights_not_detected(self):
-        # no integrity check (hash/signature): finite but flipped weights pass every check
-        W = self.W2.copy(); W[:, [0, 2]] = W[:, [2, 0]]
-        b = self.b2.copy(); b[[0, 2]] = b[[2, 0]]
-        r = self.reject(save(self.dir / 'swap.npz', W, b))
-        self.assertEqual(r['status'], 'CANDIDATE_ONLY')
-        self.assertEqual(r['intent'], 'volume')
+    def test_tampered_finite_weights_rejected(self):
+        # Column swap keeps a finite schema. The hash, not the finite check, catches it.
+        weights = self.W2.copy(); weights[:, [0, 2]] = weights[:, [2, 0]]
+        bias = self.b2.copy(); bias[[0, 2]] = bias[[2, 0]]
+        swapped = save(self.dir / 'swap.npz', weights, bias)
+        raw = m.LABELS[int(np.argmax(m.features('фонарик') @ weights + bias))]
+        self.assertEqual(raw, 'volume')
+        result = self.reject(swapped)
+        self.assertEqual(result['status'], 'REJECT')
+        self.assertEqual(result['reason'], 'integrity_hash_mismatch')
+        self.assertIs(result['authorized'], False)
 
 
 if __name__ == '__main__':
