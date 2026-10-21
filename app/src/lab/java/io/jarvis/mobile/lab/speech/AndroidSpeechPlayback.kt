@@ -85,6 +85,8 @@ internal class AndroidSpeechPlayback(
                     val voice = current?.takeIf { currentOfflineRu }
                         ?: offlineListed.minByOrNull { it.name }
                     if (voice == null) {
+                        // The Activity shows the last issue. Keep the specific reason visible.
+                        issue("TTS_NO_OFFLINE_RU_VOICE")
                         issue(
                             when {
                                 current?.locale?.language == "ru" && current.isNetworkConnectionRequired &&
@@ -95,7 +97,6 @@ internal class AndroidSpeechPlayback(
                                 else -> "TTS_RU_OFFLINE_NOT_EXPOSED"
                             }
                         )
-                        issue("TTS_NO_OFFLINE_RU_VOICE")
                         false
                     } else if (native.setVoice(voice) < 0) {
                         issue("TTS_VOICE_SELECTION_FAILED")

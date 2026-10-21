@@ -98,7 +98,7 @@ fun main() {
         val network = android.speech.tts.Voice("network-ru", java.util.Locale.forLanguageTag("ru-RU"), true)
         old.setVoice(network); old.voices = setOf(network)
         old.init(TextToSpeech.SUCCESS); h.drain()
-        check(reasons == listOf("TTS_NO_OFFLINE_RU_VOICE"))
+        check(reasons == listOf("TTS_NO_OFFLINE_RU_VOICE", "TTS_RU_NETWORK_ONLY"))
         check(terminal == PlaybackEnd.REJECTED && old.speaks == 0 && old.shutdowns == 1)
         p.close()
     }
@@ -128,7 +128,7 @@ fun main() {
         native.voices = setOf(network)
         native.init(TextToSpeech.SUCCESS)
         h.drain()
-        check(reasons == listOf("TTS_RU_NETWORK_ONLY", "TTS_NO_OFFLINE_RU_VOICE"))
+        check(reasons == listOf("TTS_NO_OFFLINE_RU_VOICE", "TTS_RU_NETWORK_ONLY"))
         check(end == PlaybackEnd.REJECTED && native.speaks == 0)
         p.close()
     }
@@ -145,7 +145,7 @@ fun main() {
         native.voices = setOf(english)
         native.init(TextToSpeech.SUCCESS)
         h.drain()
-        check(reasons == listOf("TTS_RU_OFFLINE_NOT_EXPOSED", "TTS_NO_OFFLINE_RU_VOICE"))
+        check(reasons == listOf("TTS_NO_OFFLINE_RU_VOICE", "TTS_RU_OFFLINE_NOT_EXPOSED"))
         check(end == PlaybackEnd.REJECTED && native.speaks == 0)
         p.close()
     }

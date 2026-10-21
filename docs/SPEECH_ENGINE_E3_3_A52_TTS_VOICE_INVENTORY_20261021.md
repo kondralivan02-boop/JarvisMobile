@@ -9,8 +9,9 @@ was captured, so the precise engine behavior is still unknown.
 
 ## Change
 Retain strict offline Russian voice admission and the existing release-witness
-protocol. When no suitable voice is exposed, emit an additional coarse,
-constant-only diagnostic reason before the original error:
+protocol. When no suitable voice is exposed, emit the original generic code first and then a more specific constant-only
+diagnostic reason. The diagnostic Activity displays the last reason, so the
+specific reason must be emitted last:
 - `TTS_RU_NETWORK_ONLY`: the API advertises Russian only with network-required voices.
 - `TTS_VOICE_LIST_UNAVAILABLE`: the enumerated voice list is null.
 - `TTS_VOICE_LIST_EMPTY`: the enumerated list is empty.
