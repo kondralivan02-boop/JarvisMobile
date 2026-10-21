@@ -89,3 +89,10 @@ hidden strings. A valid signature alone does not prove compatibility with an
 unread installed phone version. A52 and other-device behavior, permissions,
 screen-lock/STOP and audible TTS require real device testing. No Actions, automatic
 installation, new signing identity or claim of DEVICE VERIFIED is introduced.
+
+The first real APK scan correctly stopped publication but falsely classified the
+`sk-` substring of a Vosk model name in its license notice as a token. Plain-text
+formats now use a lexical token boundary; DEX/native/binary scanning remains
+unbounded so an ASCII length prefix cannot hide a real token. Separate regressions
+cover the license name and length-prefixed token. No path/secret-scan allowlist
+or removal of the model license was used.

@@ -68,6 +68,21 @@ class ReleaseGateTest(unittest.TestCase):
                 z.writestr('assets/model.onnx',b'\x00\x01\x02')
             g.scan_archive(path)
 
+    def test_model_name_in_text_license_is_not_an_api_key(self):
+        g=self.gate()
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'candidate.apk'
+            with zipfile.ZipFile(path,'w') as z:
+                z.writestr('assets/licenses/NOTICE.txt','Model: vosk-model-small-streaming-ru (Apache-2.0)')
+            g.scan_archive(path)
+
+    def test_binary_token_after_length_byte_still_blocks(self):
+        g=self.gate()
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'candidate.apk'
+            with zipfile.ZipFile(path,'w') as z: z.writestr('classes.dex',b'A'+b'sk-proj-'+b'A'*50)
+            with self.assertRaises(g.ReleaseBlocked): g.scan_archive(path)
+
     def test_hash_is_checked_against_an_external_expected_value(self):
         g=self.gate()
         with tempfile.TemporaryDirectory() as tmp:

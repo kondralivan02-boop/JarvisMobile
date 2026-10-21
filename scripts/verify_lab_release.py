@@ -85,7 +85,9 @@ def validate_authority(owner, authority, engine):
 def scan_archive(path):
     # Known-format detection, not a promise to identify arbitrary embedded secrets.
     pem = re.compile(rb'-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----(?:\r?\n|\\n)(?:[A-Za-z0-9+/=]{40,}(?:\r?\n|\\n)){2}')
-    token = re.compile(rb'(?:sk-(?:proj-)?[A-Za-z0-9_-]{24,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})')
+    token_body = rb'(?:sk-(?:proj-)?[A-Za-z0-9_-]{24,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})'
+    token = re.compile(token_body)
+    text_token = re.compile(rb'(?<![A-Za-z0-9_-])' + token_body)
     try:
         with zipfile.ZipFile(path) as archive:
             entries = archive.infolist()
@@ -95,11 +97,15 @@ def scan_archive(path):
                 name = Path(entry.filename).name.lower()
                 require(not (name.endswith(('.jks', '.p12', '.pfx', '.keystore', '.key')) or name.startswith('.env')), 'Key container or environment file inside APK')
                 require(entry.file_size <= 256*1024*1024, 'APK entry bounds exceeded')
+                # Vosk model names contain the letters "sk-" inside a word.
+                # Only plain-text formats use a lexical boundary; DEX/native
+                # strings may follow an ASCII length byte, so remain unbounded.
+                token_pattern = text_token if Path(name).suffix in {'.txt','.md','.json','.properties'} else token
                 tail = b''
                 with archive.open(entry) as stream:
                     while chunk := stream.read(1024*1024):
                         data = tail + chunk
-                        require(not pem.search(data) and not token.search(data), 'Known private key or token material inside APK')
+                        require(not pem.search(data) and not token_pattern.search(data), 'Known private key or token material inside APK')
                         tail = data[-2048:]
     except (OSError, zipfile.BadZipFile, RuntimeError) as error:
         if isinstance(error, ReleaseBlocked): raise
