@@ -74,14 +74,33 @@ internal class AndroidSpeechPlayback(
                 if (native.setLanguage(Locale.forLanguageTag("ru-RU")) < 0) {
                     issue("TTS_RU_LANGUAGE_UNAVAILABLE"); false
                 } else {
-                    val voice = native.voice?.takeIf { it.locale.language == "ru" && !it.isNetworkConnectionRequired }
-                        ?: native.voices?.filter { it.locale.language == "ru" && !it.isNetworkConnectionRequired }
-                            ?.minByOrNull { it.name }
-                    when {
-                        voice == null -> { issue("TTS_NO_OFFLINE_RU_VOICE"); false }
-                        native.setVoice(voice) < 0 -> { issue("TTS_VOICE_SELECTION_FAILED"); false }
-                        else -> true
-                    }
+                    // Report only coarse API inventory flags, never voice names, text or packages.
+                    // The system TTS sample can speak while its Voice API exposes no offline RU voice.
+                    val current = native.voice
+                    val listed = native.voices
+                    val ruListed = listed?.filter { it.locale.language == "ru" }.orEmpty()
+                    val offlineListed = ruListed.filterNot { it.isNetworkConnectionRequired }
+                    val currentOfflineRu = current?.locale?.language == "ru" &&
+                        !current.isNetworkConnectionRequired
+                    val voice = current?.takeIf { currentOfflineRu }
+                        ?: offlineListed.minByOrNull { it.name }
+                    if (voice == null) {
+                        issue(
+                            when {
+                                current?.locale?.language == "ru" && current.isNetworkConnectionRequired &&
+                                    offlineListed.isEmpty() -> "TTS_RU_NETWORK_ONLY"
+                                ruListed.isNotEmpty() && offlineListed.isEmpty() -> "TTS_RU_NETWORK_ONLY"
+                                listed == null -> "TTS_VOICE_LIST_UNAVAILABLE"
+                                listed.isEmpty() -> "TTS_VOICE_LIST_EMPTY"
+                                else -> "TTS_RU_OFFLINE_NOT_EXPOSED"
+                            }
+                        )
+                        issue("TTS_NO_OFFLINE_RU_VOICE")
+                        false
+                    } else if (native.setVoice(voice) < 0) {
+                        issue("TTS_VOICE_SELECTION_FAILED")
+                        false
+                    } else true
                 }
             }.getOrElse {
                 issue("TTS_INIT_EXCEPTION"); false

@@ -115,5 +115,39 @@ fun main() {
         check(terminal == PlaybackEnd.REJECTED && native.speaks == 0)
         p.close()
     }
+    test("Samsung-style network-only voice is classified without playing audio") {
+        val h = Handler(Looper.getMainLooper())
+        val reasons = ArrayList<String>()
+        val p = AndroidSpeechPlayback(Context(), h, { reasons.add(it) }) { true }
+        var end: PlaybackEnd? = null
+        p.listen { _, e -> end = e }
+        p.play("samsung", "тест")
+        val native = TextToSpeech.latest
+        val network = android.speech.tts.Voice("ru-online", java.util.Locale.forLanguageTag("ru-RU"), true)
+        native.setVoice(network)
+        native.voices = setOf(network)
+        native.init(TextToSpeech.SUCCESS)
+        h.drain()
+        check(reasons == listOf("TTS_RU_NETWORK_ONLY", "TTS_NO_OFFLINE_RU_VOICE"))
+        check(end == PlaybackEnd.REJECTED && native.speaks == 0)
+        p.close()
+    }
+    test("offline Russian voice absent from exposed inventory is distinguished") {
+        val h = Handler(Looper.getMainLooper())
+        val reasons = ArrayList<String>()
+        val p = AndroidSpeechPlayback(Context(), h, { reasons.add(it) }) { true }
+        var end: PlaybackEnd? = null
+        p.listen { _, e -> end = e }
+        p.play("other", "тест")
+        val native = TextToSpeech.latest
+        val english = android.speech.tts.Voice("en-offline", java.util.Locale.US, false)
+        native.setVoice(english)
+        native.voices = setOf(english)
+        native.init(TextToSpeech.SUCCESS)
+        h.drain()
+        check(reasons == listOf("TTS_RU_OFFLINE_NOT_EXPOSED", "TTS_NO_OFFLINE_RU_VOICE"))
+        check(end == PlaybackEnd.REJECTED && native.speaks == 0)
+        p.close()
+    }
     println("ANDROID PLAYBACK HOST: $passed/$passed PASS; DEVICE NOT RUN")
 }
