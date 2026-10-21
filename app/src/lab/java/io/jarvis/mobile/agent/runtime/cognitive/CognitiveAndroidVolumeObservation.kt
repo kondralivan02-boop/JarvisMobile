@@ -135,7 +135,8 @@ object CognitiveAndroidVolumeObservation {
     }
 
     private fun nativeSample(context: Context, epoch: Long): Sample {
-        check(BuildConfig.APPLICATION_ID.endsWith(".lab")) { "COGNITIVE_LAB_ONLY" }
+        // The diagnosticsLab package also ends with .lab; it is not the main Lab authority domain.
+        check(BuildConfig.APPLICATION_ID == "io.jarvis.mobile.lab") { "COGNITIVE_LAB_ONLY" }
         checkActive(epoch)
         val principal = AndroidOperationAuthority.requireOwner(context)
         checkActive(epoch)
