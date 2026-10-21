@@ -1,0 +1,53 @@
+"""Isolated toy experiment: trainable weights for selecting a Jarvis-style intent.
+No Android integration, no privileges, no network and no code generation.
+"""
+import json
+from pathlib import Path
+import numpy as np
+
+SEED = 20261021
+LABELS = ['volume', 'timer', 'flashlight']
+VOCAB = ['звук', 'громкость', 'тише', 'громче', 'таймер', 'минут', 'отсчёт', 'фонарик', 'свет', 'посвети']
+TRAIN = [
+    ('звук громче', 0), ('громкость тише', 0), ('звук тише', 0),
+    ('таймер минут', 1), ('отсчёт минут', 1), ('таймер отсчёт', 1),
+    ('фонарик свет', 2), ('посвети фонарик', 2), ('свет посвети', 2),
+]
+TEST = [('громкость громче', 0), ('минут таймер', 1), ('посвети свет', 2),
+        ('звук громкость', 0), ('отсчёт таймер', 1), ('фонарик посвети', 2)]
+
+def features(text):
+    words = set(text.lower().split())
+    return np.array([float(w in words) for w in VOCAB], dtype=np.float64)
+
+def score(W, b, dataset):
+    return sum(int(np.argmax(features(t) @ W + b) == y) for t, y in dataset)
+
+def main():
+    rng = np.random.default_rng(SEED)
+    W = rng.normal(0, .01, (len(VOCAB), len(LABELS)))
+    b = np.zeros(len(LABELS))
+    initial = score(W, b, TEST)
+    for _ in range(100):
+        for i in rng.permutation(len(TRAIN)):
+            text, label = TRAIN[int(i)]
+            x = features(text)
+            z = x @ W + b
+            p = np.exp(z - z.max()); p /= p.sum()
+            grad = p.copy(); grad[label] -= 1
+            W -= .15 * np.outer(x, grad)
+            b -= .15 * grad
+    final = score(W, b, TEST)
+    assert final == len(TEST), f'Expected all held-out toy examples correct, got {final}'
+    assert final > initial, f'No demonstrated improvement: {initial} -> {final}'
+    path = Path(__file__).with_name('weights.npz')
+    np.savez(path, W=W, b=b, vocabulary=np.array(VOCAB), labels=np.array(LABELS))
+    reloaded = np.load(path, allow_pickle=False)
+    assert score(reloaded['W'], reloaded['b'], TEST) == final
+    result = {'seed': SEED, 'training_examples': len(TRAIN), 'held_out_examples': len(TEST),
+              'correct_before': initial, 'correct_after': final, 'weights_saved': str(path),
+              'android_test': 'NOT_RUN', 'jarvis_integration': False}
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+
+if __name__ == '__main__':
+    main()
