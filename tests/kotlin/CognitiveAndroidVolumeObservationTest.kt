@@ -37,6 +37,17 @@ fun main() {
         !beforeRead.authorizationGranted, "Unmodified volume cannot claim target")
     verify(beforeRead.captureId > preview.captureId, "Independent read must be a later capture")
 
+    val cycle = CognitiveAndroidVolumeObservation.diagnosticCycleReadOnly(context, 81, epoch(), 80).getOrThrow()
+    verify(cycle.taskId == 81 && cycle.finalCaptureId > cycle.initialCaptureId,
+        "CG-04 diagnostic must inspect then independently sample")
+    verify(cycle.proposedAction == Action.SetVolume(80) &&
+        cycle.evidence == CognitiveAndroidVolumeObservation.EvidenceVerdict.TargetNotObserved,
+        "CG-04 must expose a candidate without pretending target was reached")
+    verify(!cycle.actionExecuted && !cycle.effectAttributedToAction && !cycle.authorityGranted &&
+        audio.index == 4, "CG-04 diagnostic must never dispatch an Android action")
+    verify(CognitiveAndroidVolumeObservation.diagnosticCycleReadOnly(context, 0, epoch(), 80).isFailure,
+        "CG-04 invalid task ID must fail closed")
+
     audio.index = 8 // host simulation of a change OUTSIDE this read-only module
     SystemClock.clockMs = 1200
     val after = CognitiveAndroidVolumeObservation.readback(context, preview).getOrThrow()
