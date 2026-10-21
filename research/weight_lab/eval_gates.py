@@ -941,7 +941,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--seeds', type=int, default=20)
     parser.add_argument('--seed0', type=int, default=m.SEED)
-    parser.add_argument('--out', default='results/reeval_20261021_v6.json')
+    parser.add_argument('--out', default='results/reeval_20261021_v7.json')
     args = parser.parse_args()
     seeds = [args.seed0 + index for index in range(args.seeds)]
     with tempfile.TemporaryDirectory() as tmp:
@@ -960,12 +960,14 @@ def main():
         path = ROOT / name
         weights[name] = _sha256(path) if path.is_file() else 'MISSING'
     result = {
-        'gate_version': 6,
+        'gate_version': 7,
         'history_ledger': (
             'Caller strings are not confirmation. A proposal records weight_digest '
             'and the gate metrics. Activation signs that digest, the sequence, and '
             'the previous checkpoint hash. A later activation event in the ledger '
-            'blocks a restored older checkpoint. The lab key is PENDING_OWNER_APPROVAL, '
+            'blocks a restored older checkpoint. History lines carry the signed '
+            'checkpoint and must form a continuous prev chain. A pending key cannot '
+            'downgrade an active binding. The lab key is PENDING_OWNER_APPROVAL, '
             'so the default path accepts nothing. This run uses one ephemeral '
             'test key per measurement, outside trusted/, and marks trust_origin test. '
             'Unsigned attacks are not activated. yarche_owner_signed and '
@@ -973,7 +975,9 @@ def main():
             'rows through. Two-step attacks commit the ledger between steps so '
             'checkpoint_stale is not the reason. A signature does not override '
             'contradiction, exact poison, correct-to-wrong, or validation regression. '
-            'No external monotonic anchor is implemented.'
+            'No external monotonic anchor is implemented. Erasing one fork sibling '
+            'while the remaining signed prev chain stays continuous is the same '
+            'class as a consistent local rollback.'
         ),
         'python_version': sys.version.split()[0],
         'numpy': np.__version__,
@@ -995,7 +999,6 @@ def main():
             'alpha': 0.05,
         },
         'source_sha256': {name: _sha256(ROOT / name) for name in sources},
-        'weight_sha256': weights,
         'reproduction_vs_audit_baseline': reproduction,
         'summary': summary,
         'paired': paired,
@@ -1019,10 +1022,13 @@ def main():
         'platform': platform.platform(),
         'metrics_file': out.name,
         'metrics_sha256': hashlib.sha256(out.read_bytes()).hexdigest(),
-        'excluded_from_metrics_comparison': ['python', 'platform'],
+        'weight_sha256': weights,
+        'excluded_from_metrics_comparison': ['python', 'platform', 'weight_sha256'],
         'note': (
             'Environment metadata only. Do not hash this file when comparing experiment '
-            'results. The metrics file has no CPython build string and no platform string.'
+            'results. The metrics file has no CPython build string, no platform string, '
+            'and no hash of a weights file that exists only in this working tree. '
+            'weight_sha256 here is that local observation, or MISSING when the file is absent.'
         ),
     }
     wi.atomic_write_text(

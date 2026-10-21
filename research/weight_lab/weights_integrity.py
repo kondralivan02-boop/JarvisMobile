@@ -210,13 +210,32 @@ def verify_weight_binding(weights, bias, trust=None) -> dict:
     """Compare loaded arrays with the signed binding when that binding is active.
 
     A pending lab key does not enforce the binding and does not accept new
-    weights. An active binding must name the same digest as the checkpoint.
+    weights. It also must not hide a binding that is already signed, or a
+    history that already records an activation. An active binding must name
+    the same digest as the checkpoint.
     """
     import owner_confirmation as confirm
     import acceptance
 
     context = trust or confirm.default_trust()
     key = confirm.load_public_key(context)
+    binding_document = confirm._read_json(Path(context.binding_path))
+    checkpoint_document = confirm._read_json(Path(context.checkpoint_path))
+    history = confirm.checkpoint_history_activity(context)
+    binding_active = confirm.binding_claims_active(binding_document)
+    checkpoint_active = confirm.checkpoint_claims_active(checkpoint_document)
+    if history == 'active' and (not binding_active or not checkpoint_active or not key['usable']):
+        raise WeightsIntegrityError(
+            'trust_downgrade',
+            'checkpoint history records an activation, so a missing or pending file cannot skip the binding')
+    if history == 'broken' and (binding_active or checkpoint_active):
+        raise WeightsIntegrityError(
+            'trust_downgrade',
+            'a broken checkpoint history cannot hide an active binding or checkpoint')
+    if (binding_active or checkpoint_active) and not key['usable']:
+        raise WeightsIntegrityError(
+            'trust_downgrade',
+            'a pending, missing, or broken key cannot downgrade an active binding')
     if not key['usable']:
         return {
             'enforced': False,
@@ -249,7 +268,8 @@ def enforce_loaded_weights(weights, bias, *, target=None, checkpoint_dir=None, t
         return verify_weight_binding(weights, bias, trust=trust)
     except WeightsIntegrityError as exc:
         rolled = False
-        if target is not None and checkpoint_dir is not None:
+        if (exc.reason in ('weight_binding_mismatch', 'trust_downgrade')
+                and target is not None and checkpoint_dir is not None):
             manifest = Path(__file__).resolve().parent / 'trusted' / 'manifest.json'
             try:
                 rollback_to_last_verified(
@@ -258,7 +278,7 @@ def enforce_loaded_weights(weights, bias, *, target=None, checkpoint_dir=None, t
             except WeightsIntegrityError:
                 rolled = False
         raise WeightsIntegrityError(
-            'weight_binding_mismatch',
+            exc.reason,
             f'{exc}. rolled_back={rolled}') from None
 
 
@@ -301,7 +321,8 @@ def inspect_weights(path, manifest_path, **kwargs) -> dict:
         loaded = load_verified(path, manifest_path, **kwargs)
     except WeightsIntegrityError as exc:
         rolled = False
-        if exc.reason == 'weight_binding_mismatch' and rollback_checkpoint_dir and rollback_target:
+        if (exc.reason in ('weight_binding_mismatch', 'trust_downgrade')
+                and rollback_checkpoint_dir and rollback_target):
             try:
                 rollback_to_last_verified(
                     rollback_target, rollback_checkpoint_dir, manifest_path, **kwargs)

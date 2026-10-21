@@ -695,6 +695,161 @@ class Confirmation(unittest.TestCase):
         self.assertFalse((ROOT / 'owner_signed_sequence.json').exists())
         self.assertTrue((outside / 'owner_signed_sequence.json').is_file())
 
+    def _pending_key(self):
+        document = json.loads(self.owner.context.key_path.read_text(encoding='utf-8'))
+        document['approval'] = 'PENDING_OWNER_APPROVAL'
+        document['public_key_hex'] = None
+        self.owner.context.key_path.write_text(json.dumps(document), encoding='utf-8')
+
+    def _unbound_manifest(self):
+        directory = Path(self.tmp.name) / 'unbound'
+        directory.mkdir(exist_ok=True)
+        path = directory / 'unbound.npz'
+        np.savez(path, W=self.W1, b=self.b1, vocabulary=np.array(m.VOCAB), labels=np.array(LABELS))
+        manifest = directory / 'manifest.json'
+        manifest.write_text(json.dumps(wi.manifest_document([
+            wi.describe_trusted_entry(path),
+        ])), encoding='utf-8')
+        return path, manifest
+
+    def _activate_bound(self):
+        approvals = self.owner.sign_rows(m.NEW_TRAIN, LABELS)
+        proposal = self.gate(m.NEW_TRAIN, approvals=approvals)
+        sealed = gate.seal_test_proposal(self.owner, proposal, self.W2, self.b2)
+        self.assertTrue(sealed['sandbox_accepted'], sealed.get('reasons'))
+        return proposal
+
+    def _assert_downgrade(self, weights_path, manifest):
+        with self.assertRaises(wi.WeightsIntegrityError) as caught:
+            wi.load_verified(weights_path, manifest, trust=self.owner.context)
+        self.assertEqual(caught.exception.reason, 'trust_downgrade')
+        with self.assertRaises(wi.WeightsIntegrityError) as enforced:
+            wi.enforce_loaded_weights(self.W1, self.b1, trust=self.owner.context)
+        self.assertEqual(enforced.exception.reason, 'trust_downgrade')
+
+    def test_one_file_cannot_downgrade_an_active_binding(self):
+        """A pending, missing, or broken key must not skip a signed binding."""
+        self._activate_bound()
+        snapshot = {
+            'key': self.owner.context.key_path.read_bytes(),
+            'binding': self.owner.context.binding_path.read_bytes(),
+            'checkpoint': self.owner.context.checkpoint_path.read_bytes(),
+        }
+        weights_path, manifest = self._unbound_manifest()
+
+        def restore():
+            self.owner.context.key_path.write_bytes(snapshot['key'])
+            self.owner.context.binding_path.write_bytes(snapshot['binding'])
+            self.owner.context.checkpoint_path.write_bytes(snapshot['checkpoint'])
+
+        self._pending_key()
+        self._assert_downgrade(weights_path, manifest)
+        restore()
+        self.owner.context.key_path.unlink()
+        self._assert_downgrade(weights_path, manifest)
+        restore()
+        self.owner.context.key_path.write_text('{not json', encoding='utf-8')
+        self._assert_downgrade(weights_path, manifest)
+        restore()
+        self._pending_key()
+        self.owner.context.binding_path.unlink()
+        self._assert_downgrade(weights_path, manifest)
+        restore()
+        self._pending_key()
+        self.owner.context.binding_path.write_text('{not json', encoding='utf-8')
+        self._assert_downgrade(weights_path, manifest)
+        restore()
+        self._pending_key()
+        self.owner.context.checkpoint_path.write_text('{not json', encoding='utf-8')
+        self._assert_downgrade(weights_path, manifest)
+
+    def test_signed_genesis_is_not_downgraded_by_a_pending_key(self):
+        """Sequence 0 still counts once a signature is present."""
+        weights_path, manifest = self._unbound_manifest()
+        self._pending_key()
+        self._assert_downgrade(weights_path, manifest)
+
+    def test_garbage_history_on_a_pending_binding_stays_pending(self):
+        """An unreadable history file alone does not fail the lab path."""
+        directory = Path(self.tmp.name) / 'pending-lab'
+        directory.mkdir()
+        for name in ('owner_confirmation_key.json', 'ledger_checkpoint.json', 'weight_binding.json'):
+            (directory / name).write_bytes((ROOT / 'trusted' / name).read_bytes())
+        ledger = directory / 'ledger'
+        ledger.mkdir()
+        (ledger / 'checkpoint_history.jsonl').write_text('this is not json\n', encoding='utf-8')
+        context = confirm.TrustContext(
+            ledger, directory / 'owner_confirmation_key.json',
+            directory / 'ledger_checkpoint.json', confirm.DATASET_VERSION,
+            directory / 'weight_binding.json')
+        pending = wi.verify_weight_binding(self.W1, self.b1, trust=context)
+        self.assertEqual(pending['status'], 'pending')
+        self.assertFalse(pending['enforced'])
+
+    def test_erasing_a_middle_checkpoint_and_repairing_the_chain_is_refused(self):
+        """Signed prev links must stay continuous. An unsigned repair is not enough."""
+        approvals = self.owner.sign_rows(m.NEW_TRAIN, LABELS)
+        first = self.gate(m.NEW_TRAIN, approvals=approvals)
+        gate.seal_test_proposal(self.owner, first, self.W2, self.b2)
+        nudged = np.array(self.W2, copy=True)
+        nudged[0, 0] += 1e-8
+        second = self.gate(m.NEW_TRAIN, approvals=approvals, weights=nudged, bias=self.b2)
+        self.assertEqual(second['status'], 'awaiting_owner_activation', second.get('reasons'))
+        gate.seal_test_proposal(self.owner, second, nudged, self.b2)
+        history = self.owner.context.ledger_dir / 'checkpoint_history.jsonl'
+        lines = [json.loads(line) for line in history.read_text(encoding='utf-8').splitlines()]
+        self.assertGreaterEqual(len(lines), 3)
+        kept = [lines[0], dict(lines[-1])]
+        kept[1]['prev_hash'] = kept[0]['record_hash']
+        unsigned = {key: value for key, value in kept[1].items() if key != 'record_hash'}
+        kept[1]['record_hash'] = confirm._record_hash(unsigned)
+        history.write_text(
+            '\n'.join(json.dumps(item, sort_keys=True, separators=(',', ':')) for item in kept) + '\n',
+            encoding='utf-8')
+        view = confirm.inspect_ledger(self.owner.context)
+        self.assertFalse(view.intact)
+        self.assertIn(view.reason, ('checkpoint_rollback', 'checkpoint_history', 'checkpoint_fork'))
+
+    def test_owner_tool_refuses_a_floor_symlink_into_the_repository(self):
+        """realpath of the sequence file must stay outside the git tree."""
+        import subprocess
+        import sys
+        outside = Path(self.tmp.name) / 'owner-symlink'
+        keygen = subprocess.run(
+            [sys.executable, str(ROOT / 'owner_tool.py'), 'keygen', '--out', str(outside)],
+            cwd=self.tmp.name, capture_output=True, text=True, check=False)
+        self.assertEqual(keygen.returncode, 0, keygen.stderr)
+        inside = ROOT / 'owner_signed_sequence.json'
+        self.assertFalse(inside.exists())
+        link = outside / 'owner_signed_sequence.json'
+        link.symlink_to(inside)
+        work = Path(self.tmp.name) / 'symlink-work'
+        try:
+            genesis = subprocess.run(
+                [sys.executable, str(ROOT / 'owner_tool.py'), 'sign-genesis',
+                 '--seed', str(outside / 'owner_seed.hex'), '--out', str(work)],
+                cwd=self.tmp.name, capture_output=True, text=True, check=False)
+            self.assertNotEqual(genesis.returncode, 0, genesis.stdout + genesis.stderr)
+            self.assertFalse(inside.exists())
+        finally:
+            if inside.exists() or inside.is_symlink():
+                inside.unlink()
+
+    def test_seal_refuses_weights_that_differ_from_the_proposal_digest(self):
+        """The arrays returned by a test seal must be the signed digest."""
+        approvals = self.owner.sign_rows(m.NEW_TRAIN, LABELS)
+        proposal = self.gate(m.NEW_TRAIN, approvals=approvals)
+        self.assertEqual(proposal['status'], 'awaiting_owner_activation')
+        other = np.array(self.W1, copy=True)
+        self.assertNotEqual(gate.weights_digest(other, self.b1), proposal['weight_digest'])
+        sealed = gate.seal_test_proposal(self.owner, proposal, other, self.b1)
+        self.assertFalse(sealed['accepted'])
+        self.assertFalse(sealed['sandbox_accepted'])
+        self.assertFalse(sealed['promoted'])
+        self.assertFalse(sealed['writes_active_weights'])
+        checkpoint = json.loads(self.owner.context.checkpoint_path.read_text(encoding='utf-8'))
+        self.assertEqual(checkpoint['sequence'], 0)
+
 
 def stamp_dir(name):
     return name

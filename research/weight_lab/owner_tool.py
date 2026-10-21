@@ -55,8 +55,11 @@ def _read_seed(path: Path) -> bytes:
 
 
 def _floor_path(seed_path: Path) -> Path:
+    """The floor file beside the seed. A symlink is followed, then refused inside the tree."""
     resolved = _require_outside_repo(seed_path, 'the private key file')
-    return resolved.parent / 'owner_signed_sequence.json'
+    destination = resolved.parent / 'owner_signed_sequence.json'
+    real = Path(os.path.realpath(destination))
+    return _require_outside_repo(real, 'owner_signed_sequence.json')
 
 
 def assert_owner_sequence(seed_path: Path, sequence: int) -> None:
@@ -209,6 +212,7 @@ def command_sign_genesis(args: argparse.Namespace) -> int:
         prev_checkpoint_hash=confirm.EMPTY_HASH,
         weights_sha256=confirm.EMPTY_HASH,
         decision_status='genesis',
+        checkpoint_document=document,
     )
     record_owner_sequence(Path(args.seed), 0, confirm.checkpoint_digest(document))
     print(f'Рабочая копия генезиса (не каталог пакета): {directory}')

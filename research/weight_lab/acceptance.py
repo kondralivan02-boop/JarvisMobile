@@ -627,7 +627,20 @@ def seal_test_proposal(owner, decision, weights, bias) -> dict:
         decision['promoted'] = False
         decision['writes_active_weights'] = False
         return decision
-    grant = owner.activate(decision.get('weight_digest') or weights_digest(weights, bias))
+    signed = decision.get('weight_digest')
+    digest = weights_digest(weights, bias)
+    if not isinstance(signed, str) or signed != digest:
+        updated = dict(decision)
+        updated['sandbox_accepted'] = False
+        updated['accepted'] = False
+        updated['promoted'] = False
+        updated['writes_active_weights'] = False
+        updated['rolled_back'] = True
+        reasons = list(decision.get('reasons') or [])
+        reasons.append('weight_digest_mismatch')
+        updated['reasons'] = reasons
+        return updated
+    grant = owner.activate(signed)
     updated = dict(decision)
     updated['sandbox_accepted'] = bool(grant['sandbox_accepted'])
     updated['accepted'] = bool(grant['sandbox_accepted'])

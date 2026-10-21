@@ -40,6 +40,20 @@ directory is gitignored. ``external_anchor_status`` stays disabled: the owner
 chooses an anchor, and this process does not implement one. Pending approval
 means the anchor is off, not that a Cursor Agent key stands in for Ivan. No
 private key is generated for the committed files.
+
+One file cannot lower trust. If the binding or the checkpoint is no longer
+pending (a signature, a sequence above 0, or a non-zero hash is present), or
+if ``checkpoint_history`` records an activation, a missing, pending, or
+unreadable key is a load refusal (``trust_downgrade``), not a skip. Deleting
+or corrupting the binding or the checkpoint while that history still shows an
+activation is the same refusal. An unreadable history file next to a
+still-pending binding does not by itself fail the lab path.
+
+Each history line stores the signed checkpoint. Inspection requires those
+signatures and a continuous ``prev_checkpoint_hash`` chain. Deleting one of
+two checkpoints that share a parent, then repairing the unsigned
+``record_hash`` chain, leaves a continuous signed chain. That erasure is the
+same class as the three-file rollback above.
 """
 from __future__ import annotations
 
@@ -254,10 +268,51 @@ def _checkpoint_message(unsigned: dict) -> bytes:
     return canonical_json_bytes(unsigned)
 
 
+def _owned_hash(value) -> bool:
+    """A 64-hex digest that is not the all-zero placeholder."""
+    if not isinstance(value, str) or len(value) != 64 or value.lower() == EMPTY_HASH:
+        return False
+    return all(character in '0123456789abcdefABCDEF' for character in value)
+
+
+def _nonempty_signature(document: dict) -> bool:
+    signature = document.get('signature')
+    return isinstance(signature, str) and signature.strip() != ''
+
+
+def _sequence_above_zero(document: dict) -> bool:
+    sequence = document.get('sequence')
+    return isinstance(sequence, int) and not isinstance(sequence, bool) and sequence > 0
+
+
+def binding_claims_active(document) -> bool:
+    """True when the binding file is no longer the pending lab placeholder."""
+    if not isinstance(document, dict):
+        return False
+    if document.get('approval') == 'APPROVED' or _nonempty_signature(document) or _sequence_above_zero(document):
+        return True
+    return _owned_hash(document.get('weights_sha256')) or _owned_hash(document.get('checkpoint_hash'))
+
+
+def checkpoint_claims_active(document) -> bool:
+    """True when the checkpoint file is no longer the pending lab placeholder."""
+    if not isinstance(document, dict):
+        return False
+    if document.get('approval') == 'APPROVED' or _nonempty_signature(document) or _sequence_above_zero(document):
+        return True
+    return _owned_hash(document.get('weights_sha256')) or _owned_hash(document.get('prev_checkpoint_hash'))
+
+
 def _load_checkpoint(context: TrustContext, public: bytes) -> dict:
     document = _read_json(Path(context.checkpoint_path))
     if document is None:
         return {'ok': False, 'reason': 'checkpoint_missing'}
+    return _interpret_checkpoint(document, public, context.dataset_version)
+
+
+def _interpret_checkpoint(document: dict, public: bytes, dataset_version: str) -> dict:
+    if not isinstance(document, dict):
+        return {'ok': False, 'reason': 'checkpoint_invalid'}
     if (document.get('purpose') != PURPOSE_CHECKPOINT
             or document.get('not_android_ownergate') is not True
             or document.get('approval') != 'APPROVED'
@@ -276,7 +331,7 @@ def _load_checkpoint(context: TrustContext, public: bytes) -> dict:
     stores = document.get('stores')
     if not isinstance(stores, dict) or document.get('chain_id') is None:
         return {'ok': False, 'reason': 'checkpoint_invalid'}
-    if document.get('dataset_version') != context.dataset_version:
+    if document.get('dataset_version') != dataset_version:
         return {'ok': False, 'reason': 'checkpoint_invalid'}
     if document.get('schema_version') != 2:
         return {'ok': False, 'reason': 'checkpoint_invalid'}
@@ -479,7 +534,8 @@ def _parse_history_file(path: Path) -> dict:
 
 
 def _append_history(context: TrustContext, *, sequence: int, checkpoint_hash: str,
-                    prev_checkpoint_hash: str, weights_sha256: str, decision_status: str) -> None:
+                    prev_checkpoint_hash: str, weights_sha256: str, decision_status: str,
+                    checkpoint_document: dict) -> None:
     path = _history_path(context)
     previous = GENESIS_PREV
     if path.is_file() and path.stat().st_size:
@@ -490,6 +546,7 @@ def _append_history(context: TrustContext, *, sequence: int, checkpoint_hash: st
             raise ConfirmationError('checkpoint_fork', 'this sequence is already in the checkpoint history')
         previous = parsed['records'][-1]['record_hash']
     record = {
+        'checkpoint': checkpoint_document,
         'checkpoint_hash': checkpoint_hash,
         'decision_status': decision_status,
         'prev_checkpoint_hash': prev_checkpoint_hash,
@@ -499,6 +556,29 @@ def _append_history(context: TrustContext, *, sequence: int, checkpoint_hash: st
     }
     record['record_hash'] = _record_hash(record)
     _append_line(path, record)
+
+
+def checkpoint_history_activity(context: TrustContext) -> str:
+    """``absent``, ``inactive`` (genesis only), ``active``, or ``broken``.
+
+    ``active`` means an activation, a sequence above 0, or a visible fork.
+    An unreadable file is ``broken`` and is not, by itself, an activation.
+    """
+    path = _history_path(context)
+    if not path.is_file():
+        return 'absent'
+    parsed = _parse_history_file(path)
+    for record in parsed['records']:
+        if record.get('decision_status') == 'activation':
+            return 'active'
+        sequence = record.get('sequence')
+        if isinstance(sequence, int) and not isinstance(sequence, bool) and sequence > 0:
+            return 'active'
+    if not parsed['ok']:
+        if parsed['reason'] == 'checkpoint_fork':
+            return 'active'
+        return 'broken'
+    return 'inactive'
 
 
 def _event_bodies(records) -> list:
@@ -527,7 +607,35 @@ def _event_block(records, checkpoint: dict) -> str | None:
     return None
 
 
-def _history_reason(context: TrustContext, checkpoint: dict) -> str | None:
+def _signed_prev_reason(records, public: bytes, checkpoint: dict, dataset_version: str) -> str | None:
+    """Each history line must be a signed checkpoint, linked by prev_checkpoint_hash."""
+    previous_hash = EMPTY_HASH
+    previous_sequence = -1
+    for index, record in enumerate(records):
+        checked = _interpret_checkpoint(record.get('checkpoint'), public, dataset_version)
+        if not checked['ok']:
+            return 'checkpoint_history'
+        if (checked['hash'] != record.get('checkpoint_hash')
+                or checked['sequence'] != record.get('sequence')
+                or checked['prev_checkpoint_hash'] != record.get('prev_checkpoint_hash')
+                or checked['weights_sha256'] != record.get('weights_sha256')
+                or checked['decision_status'] != record.get('decision_status')):
+            return 'checkpoint_history'
+        if checked['prev_checkpoint_hash'] != previous_hash:
+            return 'checkpoint_rollback'
+        if index == 0:
+            if checked['sequence'] != 0 or checked['prev_checkpoint_hash'] != EMPTY_HASH:
+                return 'checkpoint_history'
+        elif checked['sequence'] != previous_sequence + 1:
+            return 'checkpoint_rollback'
+        previous_hash = checked['hash']
+        previous_sequence = checked['sequence']
+    if previous_hash != checkpoint['hash']:
+        return 'checkpoint_rollback'
+    return None
+
+
+def _history_reason(context: TrustContext, checkpoint: dict, public: bytes) -> str | None:
     parsed = _parse_history_file(_history_path(context))
     if not parsed['ok']:
         return parsed['reason']
@@ -537,7 +645,7 @@ def _history_reason(context: TrustContext, checkpoint: dict) -> str | None:
             or last['weights_sha256'] != checkpoint['weights_sha256']
             or last['prev_checkpoint_hash'] != checkpoint['prev_checkpoint_hash']):
         return 'checkpoint_rollback'
-    return None
+    return _signed_prev_reason(parsed['records'], public, checkpoint, context.dataset_version)
 
 
 def _signed_proposal_digest_ok(records, checkpoint: dict) -> bool:
@@ -615,7 +723,7 @@ def inspect_ledger(context: TrustContext | None = None, label_names=('volume', '
     block = _event_block(parsed['audit'], checkpoint)
     if block:
         return LedgerView(True, False, False, block, [], [], {})
-    history = _history_reason(context, checkpoint)
+    history = _history_reason(context, checkpoint, key['public'])
     if history:
         return LedgerView(True, False, False, history, [], [], {})
     if (checkpoint['decision_status'] == 'activation'
@@ -1043,6 +1151,7 @@ def advance_checkpoint(context: TrustContext, private_seed: bytes, *,
         prev_checkpoint_hash=unsigned['prev_checkpoint_hash'],
         weights_sha256=bound_hash,
         decision_status=decision_status,
+        checkpoint_document=document,
     )
     return {
         'sandbox_accepted': decision_status == 'activation',
@@ -1193,5 +1302,6 @@ def create_test_trust(directory: Path, dataset_version: str = DATASET_VERSION) -
         prev_checkpoint_hash=EMPTY_HASH,
         weights_sha256=EMPTY_HASH,
         decision_status='genesis',
+        checkpoint_document=document,
     )
     return TestOwner(context, seed)
