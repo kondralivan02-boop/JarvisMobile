@@ -44,6 +44,28 @@ fun main() {
         "Fresh native readback should see target state")
     verify(!after.actionExecutionProven && !after.authorizationGranted,
         "Readback alone cannot claim this module caused the effect")
+    verify(CognitiveAndroidVolumeObservation.evidenceRuntimeEntry() ==
+        CognitiveAndroidVolumeObservation.EvidenceVerdict.Disabled,
+        "CG-04 production evidence entry must remain disabled")
+    verify(CognitiveAndroidVolumeObservation.classifyReadback(preview, beforeRead) ==
+        CognitiveAndroidVolumeObservation.EvidenceVerdict.TargetNotObserved,
+        "Unchanged device state cannot satisfy CG-04 target")
+    verify(CognitiveAndroidVolumeObservation.classifyReadback(preview, after) ==
+        CognitiveAndroidVolumeObservation.EvidenceVerdict.TargetObservedUnattributed,
+        "Matching state is not proof of action causality")
+    val forgedOlder = after.copy(captureId = preview.captureId)
+    verify(CognitiveAndroidVolumeObservation.classifyReadback(preview, forgedOlder) ==
+        CognitiveAndroidVolumeObservation.EvidenceVerdict.TargetNotObserved,
+        "Replay capture must not satisfy evidence classification")
+    val forgedLate = after.copy(capturedAtMs = preview.capturedAtMs + 5_001L)
+    verify(CognitiveAndroidVolumeObservation.classifyReadback(preview, forgedLate) ==
+        CognitiveAndroidVolumeObservation.EvidenceVerdict.TargetNotObserved,
+        "Expired capture must not satisfy evidence classification")
+    val forgedRange = after.copy(maximum = preview.maximum + 1)
+    verify(CognitiveAndroidVolumeObservation.classifyReadback(preview, forgedRange) ==
+        CognitiveAndroidVolumeObservation.EvidenceVerdict.TargetNotObserved,
+        "Changed volume range must not satisfy evidence classification")
+
     SystemClock.clockMs = 8000
     verify(CognitiveAndroidVolumeObservation.readback(context, preview).isFailure,
         "Late matching state must not count as timely readback")
