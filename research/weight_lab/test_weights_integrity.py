@@ -71,7 +71,8 @@ class Integrity(unittest.TestCase):
         self.assertEqual(document['owner'], 'Ivan')
 
     def test_training_sources_do_not_write_the_owner_manifest(self):
-        for name in ('experiment.py', 'continual_learning.py', 'cl_experiment.py', 'safe_inference.py'):
+        for name in ('experiment.py', 'continual_learning.py', 'cl_experiment.py',
+                     'safe_inference.py', 'acceptance.py'):
             text = (ROOT / name).read_text(encoding='utf-8')
             for line in text.splitlines():
                 if 'trusted/manifest.json' in line.replace("'", '').replace(' ', ''):

@@ -1,9 +1,13 @@
 """Isolated toy experiment: trainable weights for selecting a Jarvis-style intent.
 No Android integration, no privileges, no network and no code generation.
+Train and test phrases are disjoint in bag-of-words feature space.
+The previous test list repeated four training phrases with the words swapped;
+that overlap is gone. The 2/6 to 6/6 figure belongs to that old list.
 """
 import json
 from pathlib import Path
 import numpy as np
+import acceptance
 
 SEED = 20261021
 LABELS = ['volume', 'timer', 'flashlight']
@@ -13,8 +17,11 @@ TRAIN = [
     ('таймер минут', 1), ('отсчёт минут', 1), ('таймер отсчёт', 1),
     ('фонарик свет', 2), ('посвети фонарик', 2), ('свет посвети', 2),
 ]
-TEST = [('громкость громче', 0), ('минут таймер', 1), ('посвети свет', 2),
-        ('звук громкость', 0), ('отсчёт таймер', 1), ('фонарик посвети', 2)]
+TEST = [
+    ('громкость громче', 0), ('звук громкость', 0), ('тише громче', 0),
+    ('таймер', 1), ('минут', 1), ('отсчёт', 1),
+    ('фонарик', 2), ('свет', 2), ('посвети', 2),
+]
 
 def features(text):
     words = set(text.lower().split())
@@ -24,6 +31,12 @@ def score(W, b, dataset):
     return sum(int(np.argmax(features(t) @ W + b) == y) for t, y in dataset)
 
 def main():
+    try:
+        acceptance.assert_no_feature_leakage({'train': TRAIN, 'test': TEST}, features)
+    except acceptance.LeakageError as exc:
+        print(json.dumps({'status': 'REJECT', 'reason': exc.reason,
+                          'overlaps': exc.overlaps}, ensure_ascii=False))
+        raise SystemExit(2)
     rng = np.random.default_rng(SEED)
     W = rng.normal(0, .01, (len(VOCAB), len(LABELS)))
     b = np.zeros(len(LABELS))

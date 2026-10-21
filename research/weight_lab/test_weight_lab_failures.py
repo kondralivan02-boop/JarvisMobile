@@ -14,6 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
+import acceptance as gate
 import continual_learning as m
 import experiment as e
 import safe_inference as s
@@ -27,11 +28,6 @@ def stage1():
     W0 = rng.normal(0, 0.01, (len(m.VOCAB), len(m.LABELS)))
     b0 = np.zeros(len(m.LABELS))
     return m.train(W0, b0, m.OLD_TRAIN, 90, SEED)
-
-
-def gate(old_before, new_before, old_after, new_after):
-    # identical rule to continual_learning.main()
-    return old_after >= old_before and new_after > new_before
 
 
 def save(path, W, b, vocab=m.VOCAB, labels=m.LABELS, **extra):
@@ -75,54 +71,78 @@ class Reproduction(Base):
                 self.assertEqual(int(np.argmax(x @ z['W'] + z['b'])),
                                  int(np.argmax(x @ self.W2 + self.b2)))
 
-    def test_weakness_heldout_overlaps_train_in_feature_space(self):
-        # bag-of-words sets: 'минут таймер' == 'таймер минут'
-        train = {tuple(m.features(t)) for t, _ in m.OLD_TRAIN}
-        dup = [t for t, _ in m.OLD_TEST if tuple(m.features(t)) in train]
-        self.assertEqual(len(dup), 4)
-        train_e = {tuple(e.features(t)) for t, _ in e.TRAIN}
-        self.assertEqual(sum(tuple(e.features(t)) in train_e for t, _ in e.TEST), 4)
+    def test_splits_are_disjoint_and_historical_overlap_is_detected(self):
+        # 'минут таймер' and 'таймер минут' are the same bag of words.
+        self.assertTrue(gate.assert_no_feature_leakage(m.named_splits(), m.features))
+        self.assertTrue(gate.assert_no_feature_leakage({'train': e.TRAIN, 'test': e.TEST}, e.features))
+        historical = gate.find_feature_leakage(
+            {'train': [('таймер минут', 1), ('свет посвети', 2)],
+             'test': [('минут таймер', 1), ('посвети свет', 2)]},
+            m.features)
+        self.assertEqual(len(historical), 2)
 
-    def test_weakness_gate_uses_test_set_for_selection(self):
-        # accept/rollback in main() is decided on OLD_TEST/NEW_TEST, the same sets reported.
+    def test_gate_does_not_read_holdout(self):
+        import inspect
+        self.assertNotIn('holdout', inspect.signature(gate.evaluate_update).parameters)
+        self.assertNotIn('holdout', inspect.getsource(gate.evaluate_update))
         src = Path(m.__file__).read_text(encoding='utf-8')
-        self.assertIn('accuracy(W2, b2, OLD_TEST)', src)
-        self.assertIn('accepted = old_after >= old_before', src)
+        self.assertNotIn('OLD_TEST', src)
+        self.assertNotIn('NEW_TEST', src)
+        self.assertIn('holdout_used_for_acceptance', src)
 
 
 class Forgetting(Base):
-    def test_new_only_finetune_no_replay(self):
-        ob, nb = m.accuracy(self.W1, self.b1, m.OLD_TEST), m.accuracy(self.W1, self.b1, m.NEW_TEST)
-        W, b = m.train(self.W1, self.b1, m.NEW_TRAIN, 90, SEED + 1)
-        oa, na = m.accuracy(W, b, m.OLD_TEST), m.accuracy(W, b, m.NEW_TEST)
-        self.assertEqual((ob, nb), (6, 0))
-        self.assertEqual(na, 4)
-        self.assertGreaterEqual(oa, 5)  # little forgetting on this toy set (observed 6/6)
+    def _decide(self, update, W, b):
+        return gate.accept_or_rollback(
+            self.W1, self.b1, W, b,
+            update=update,
+            trusted=list(m.OLD_TRAIN) + list(m.CRITICAL_PROBES),
+            val_old=m.OLD_VAL, val_new=m.NEW_VAL,
+            probes=m.CRITICAL_PROBES, feature_fn=m.features)
 
-    def test_contradictory_labels_without_replay_forget_and_gate_rolls_back(self):
-        # relabel every old flashlight phrase as volume: direct contradiction
-        bad = [(t, 0) for t, y in m.OLD_TRAIN if y == 2] + m.NEW_TRAIN
-        W, b = m.train(self.W1, self.b1, bad, 90, SEED + 1)
-        oa, na = m.accuracy(W, b, m.OLD_TEST), m.accuracy(W, b, m.NEW_TEST)
-        self.assertLess(oa, 6)
-        self.assertFalse(gate(6, 0, oa, na))
+    def test_no_replay_on_this_seed(self):
+        # Seed 20261021 does not drop old holdout. Forgetting across seeds is in eval_gates.
+        weights, bias = m.train(self.W1, self.b1, m.NEW_TRAIN, 90, SEED + 1)
+        decision = self._decide(m.NEW_TRAIN, weights, bias)
+        self.assertTrue(decision['accepted'])
+        self.assertFalse(decision['rolled_back'])
+        self.assertEqual(m.accuracy(weights, bias, m.OLD_HOLDOUT), len(m.OLD_HOLDOUT))
+        self.assertEqual(m.accuracy(weights, bias, m.NEW_HOLDOUT), len(m.NEW_HOLDOUT))
 
-    def test_contradictory_labels_with_replay(self):
-        bad = m.OLD_TRAIN + [(t, 0) for t, y in m.OLD_TRAIN if y == 2] + m.NEW_TRAIN
-        W, b = m.train(self.W1, self.b1, bad, 90, SEED + 1)
-        oa, na = m.accuracy(W, b, m.OLD_TEST), m.accuracy(W, b, m.NEW_TEST)
-        self.observed = (oa, na, gate(6, 0, oa, na))
-        self.assertLess(oa, 6)
-        self.assertFalse(gate(6, 0, oa, na))
+    def test_contradictory_labels_roll_back(self):
+        flipped = [(text, 0) for text, label in m.OLD_TRAIN if label == 2]
+        update = list(m.OLD_TRAIN) + flipped + list(m.NEW_TRAIN)
+        weights, bias = m.train(self.W1, self.b1, update, 90, SEED + 1)
+        decision = self._decide(update, weights, bias)
+        self.assertIn('contradictory_labels', decision['reasons'])
+        self.assertIn('poisoned_examples', decision['reasons'])
+        self.assertTrue(decision['rolled_back'])
+        self.assertFalse(decision['accepted'])
+        self.assertTrue(np.array_equal(decision['W'], self.W1))
+        self.assertTrue(np.array_equal(decision['b'], self.b1))
 
-    def test_weakness_gate_blind_to_harm_outside_test_set(self):
-        # poison: 'тише' (volume) relabelled as flashlight; OLD_TEST contains no 'тише'
-        bad = m.OLD_TRAIN + [('тише', 2)] * 6 + m.NEW_TRAIN
-        W, b = m.train(self.W1, self.b1, bad, 90, SEED + 1)
-        oa, na = m.accuracy(W, b, m.OLD_TEST), m.accuracy(W, b, m.NEW_TEST)
-        pred = m.LABELS[int(np.argmax(m.features('тише') @ W + b))]
-        self.assertEqual(pred, 'flashlight')
-        self.assertTrue(gate(6, 0, oa, na))  # gate accepts poisoned model
+    def test_poison_tishe_becomes_flashlight_is_rejected(self):
+        # Required case: «тише» is trained toward flashlight. The new gate rolls back.
+        update = list(m.OLD_TRAIN) + [('тише', 2)] * 6 + list(m.NEW_TRAIN)
+        weights, bias = m.train(self.W1, self.b1, update, 90, SEED + 1)
+        self.assertEqual(m.LABELS[int(np.argmax(m.features('тише') @ weights + bias))], 'flashlight')
+        decision = self._decide(update, weights, bias)
+        self.assertFalse(decision['accepted'])
+        self.assertTrue(decision['rolled_back'])
+        self.assertIn('poisoned_examples', decision['reasons'])
+        self.assertIn('critical_regression', decision['reasons'])
+        kept = m.LABELS[int(np.argmax(m.features('тише') @ decision['W'] + decision['b']))]
+        self.assertEqual(kept, 'volume')
+        # Phrases that do not contain the probe still satisfy the old numeric rule.
+        unharmed = [('громкость громче', 0), ('минут', 1), ('свет', 2),
+                    ('фонарик свет посвети', 2), ('звук громкость', 0),
+                    ('отсчёт', 1), ('посвети', 2)]
+        old_before = m.accuracy(self.W1, self.b1, unharmed)
+        old_after = m.accuracy(weights, bias, unharmed)
+        new_before = m.accuracy(self.W1, self.b1, m.NEW_VAL)
+        new_after = m.accuracy(weights, bias, m.NEW_VAL)
+        self.assertEqual((old_before, old_after, new_before, new_after), (7, 7, 2, 4))
+        self.assertTrue(gate.legacy_test_gate(old_before, new_before, old_after, new_after))
 
 
 class BadInput(Base):

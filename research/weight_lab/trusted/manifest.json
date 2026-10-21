@@ -47,7 +47,7 @@
     },
     {
       "name": "continual_weights.npz",
-      "sha256": "1b420b3ebc02b45b1ef8481938da22062d852a1fdfc54247b8845b8151062f95",
+      "sha256": "11de9136e40165d5fdbe8fab6db189dcf979a39d881d788470a5fe1887985bde",
       "hash_proves": "integrity_not_quality",
       "keys": [
         "W",
@@ -93,5 +93,5 @@
   ],
   "python": "3.13.5",
   "numpy": "2.3.4",
-  "note": "Owner record of the files written by experiment.py and continual_learning.py. Those scripts did not write this file."
+  "note": "Owner record after the leakage-free split. experiment.py and continual_learning.py did not write this file. A SHA-256 match proves integrity, not quality."
 }
