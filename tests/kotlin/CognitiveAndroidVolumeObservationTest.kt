@@ -87,6 +87,11 @@ fun main() {
     audio.onRead = { if (it == 2) audio.index += 1 }
     verify(inspect().isFailure, "Torn sampling must fail closed")
     audio.onRead = null; audio.index = 4
+    // A stable index is insufficient if the device changes its volume range mid-sample.
+    audio.maxReads = 0
+    audio.onMaxRead = { if (it == 2) audio.maximum = 20 }
+    verify(inspect().isFailure, "Torn maximum sampling must fail closed")
+    audio.onMaxRead = null; audio.maximum = 10
 
     // A STOP during the device read rejects the observed result.
     var once = true
