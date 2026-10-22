@@ -92,8 +92,16 @@ object CognitiveStepHandoff {
         }
         // A generation cannot be rewritten, even if an adapter simply changes
         // the observation timestamp or reuses a mutable list reference.
-        val planning = input.planningWorld.copy(observations = input.planningWorld.observations.toList())
-        val handoff = input.handoffWorld.copy(observations = input.handoffWorld.observations.toList())
+        val planning: GoalReasoningCore.World
+        val handoff: GoalReasoningCore.World
+        try {
+            planning = input.planningWorld.copy(observations = input.planningWorld.observations.toList())
+            handoff = input.handoffWorld.copy(observations = input.handoffWorld.observations.toList())
+        } catch (_: ConcurrentModificationException) {
+            return Verdict.Rejected(Rejection.WORLD_CHANGED)
+        } catch (_: IndexOutOfBoundsException) {
+            return Verdict.Rejected(Rejection.WORLD_CHANGED)
+        }
         if (handoff.epoch < planning.epoch ||
             (handoff.epoch == planning.epoch && handoff.observations != planning.observations)) {
             return Verdict.Rejected(Rejection.REWRITTEN_EPOCH)
