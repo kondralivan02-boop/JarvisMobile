@@ -108,5 +108,15 @@ fun main() {
     val unstableVerdict = Gate.inspectReadOnly(inspection().copy(bindings = unstableRegistry))
     verify(unstableVerdict is Gate.Verdict.Rejected,
         "unstable caller registry must be rejected")
+    val tornObservations = object : AbstractList<Core.Observation>() {
+        override val size: Int get() = 1
+        override fun get(index: Int): Core.Observation = throw ConcurrentModificationException(
+            "device state changed while copying"
+        )
+    }
+    val tornWorld = world(observations = tornObservations)
+    verify(Gate.inspectReadOnly(inspection().copy(planningWorld = tornWorld,
+        handoffWorld = tornWorld)) == Gate.Verdict.Rejected(Gate.Rejection.WORLD_CHANGED),
+        "torn device observations must fail closed")
     println("COGNITIVE CG-03 READ-ONLY HANDOFF JVM: PASS; checks=$checks; dispatches=0; android=NOT_RUN")
 }
