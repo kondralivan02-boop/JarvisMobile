@@ -51,6 +51,7 @@ class GateStore(path: Path, private val keyFactory: () -> SecretKey) : MemoryPro
         save(old.map { if (it.id == id) it.copy(status = MemoryStatus.CONFIRMED) else it })
     }
     @Synchronized fun delete(id: String) {
+        check(lifecycle.isContextAvailable())
         lifecycle.beginDelete()
         // Failed deletion deliberately leaves DELETING; enable must fail closed.
         save(load().filterNot { it.id == id }); lifecycle.finishDeletion()
@@ -61,8 +62,11 @@ class GateStore(path: Path, private val keyFactory: () -> SecretKey) : MemoryPro
     override suspend fun query(request: MemoryQuery): MemoryResult = queryLocked(request)
     @Synchronized private fun queryLocked(request: MemoryQuery): MemoryResult {
         if (!lifecycle.isContextAvailable()) return MemoryResult.Off
+        require(request.limit in 1..128)
         return try {
-            val records = load().filter { request.scope == null || it.scope.name == request.scope }
+            // The context limit counts only eligible records, never earlier candidates.
+            val records = load().filter { it.status == MemoryStatus.CONFIRMED &&
+                (request.scope == null || it.scope.name == request.scope) }
             if (records.isEmpty()) MemoryResult.Empty else MemoryResult.Available(records.take(request.limit))
         } catch (_: Exception) { MemoryResult.Unavailable }
     }

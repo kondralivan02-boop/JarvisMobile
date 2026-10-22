@@ -58,6 +58,34 @@ fun main() {
             Files.write(path.resolveSibling("test.cel.tmp"),byteArrayOf(1)); store.wipe()
             check(query() == MemoryResult.Off && !Files.exists(path) && !Files.exists(path.resolveSibling("test.cel.tmp")))
         }
+        test("candidate before confirmed record does not consume context limit") {
+            store.enable()
+            store.candidate("draft-first", "unconfirmed")
+            store.candidate("confirmed-later", "confirmed")
+            store.confirm("confirmed-later", 1)
+            val result = run { bridge.requestContext(MemoryQuery(limit = 1)) }
+            check(result is MemoryResult.Available) { "Earlier candidate hid a confirmed record" }
+            check(result.records.map { it.id } == listOf("confirmed-later"))
+        }
+        test("DELETE at OFF cannot write or invalidate the stored records") {
+            store.disable()
+            val before = Files.readAllBytes(path)
+            val epoch = store.lifecycle.currentGeneration()
+            check(runCatching { store.delete("confirmed-later") }.isFailure)
+            check(Files.readAllBytes(path).contentEquals(before))
+            check(store.lifecycle.currentGeneration() == epoch)
+            store.enable()
+            check((query() as MemoryResult.Available).records.single().id == "confirmed-later")
+        }
+        test("invalid query limit fails before decryption") {
+            var forbiddenKeyCalls = 0
+            val unopened = GateStore(path) { forbiddenKeyCalls++; key }
+            unopened.enable()
+            for (limit in listOf(0, -1, 129)) {
+                check(runCatching { run { unopened.query(MemoryQuery(limit = limit)) } }.isFailure)
+            }
+            check(forbiddenKeyCalls == 0)
+        }
         println("CELL-07.1 HOST: $count PASS; AndroidKeyStore/process death NOT RUN")
     } finally { Files.walk(root).use { it.sorted(Comparator.reverseOrder()).forEach(Files::deleteIfExists) } }
 }

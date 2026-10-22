@@ -195,6 +195,49 @@ object JarvisCellBridgeBoundaryTest {
             }
             check(runImmediate { ControlledMemoryBridge(unavailable, guard).requestContext(MemoryQuery()) } == MemoryResult.Unavailable)
         }
+        test("provider failure is unavailable and does not escape the read boundary") {
+            val guard = MemoryContextGenerationGuard().apply { enable() }
+            val provider = object : MemoryProvider {
+                override suspend fun query(request: MemoryQuery): MemoryResult =
+                    throw java.io.IOException("synthetic unavailable storage")
+            }
+            check(runImmediate { ControlledMemoryBridge(provider, guard).requestContext(MemoryQuery()) } == MemoryResult.Unavailable)
+        }
+        test("policy failure fails closed without exposing records") {
+            val guard = MemoryContextGenerationGuard().apply { enable() }
+            val store = Store().apply { records["r"] = record() }
+            val policy = object : MemoryBridgePolicy {
+                override fun canExpose(record: MemoryRecord): Boolean = error("synthetic policy failure")
+            }
+            check(runImmediate { ControlledMemoryBridge(store, guard, policy).requestContext(MemoryQuery()) } == MemoryResult.Unavailable)
+        }
+        test("read cancellation propagates instead of becoming an unavailable result") {
+            val guard = MemoryContextGenerationGuard().apply { enable() }
+            val cancelled = java.util.concurrent.CancellationException("synthetic cancellation")
+            val provider = object : MemoryProvider {
+                override suspend fun query(request: MemoryQuery): MemoryResult = throw cancelled
+            }
+            check(runCatching {
+                runImmediate { ControlledMemoryBridge(provider, guard).requestContext(MemoryQuery()) }
+            }.exceptionOrNull() === cancelled)
+            val store = Store().apply { records["r"] = record() }
+            val policy = object : MemoryBridgePolicy {
+                override fun canExpose(record: MemoryRecord): Boolean = throw cancelled
+            }
+            check(runCatching {
+                runImmediate { ControlledMemoryBridge(store, guard, policy).requestContext(MemoryQuery()) }
+            }.exceptionOrNull() === cancelled)
+        }
+        test("OFF wins over a provider failure during the query") {
+            val guard = MemoryContextGenerationGuard().apply { enable() }
+            val provider = object : MemoryProvider {
+                override suspend fun query(request: MemoryQuery): MemoryResult {
+                    guard.disable()
+                    throw java.io.IOException("synthetic failure after OFF")
+                }
+            }
+            check(runImmediate { ControlledMemoryBridge(provider, guard).requestContext(MemoryQuery()) } == MemoryResult.Off)
+        }
         println("CELL-07: $passed scenarios passed")
     }
 }

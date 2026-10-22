@@ -1,5 +1,7 @@
 package io.jarvis.mobile.cell07
 
+import java.util.concurrent.CancellationException
+
 /**
  * Research-only read bridge. No management, permission or Android dependencies.
  * The consumer must still recheck the captured epoch at its publication boundary.
@@ -15,13 +17,26 @@ class ControlledMemoryBridge(
         require(query.limit > 0)
         val generation = lifecycle.currentGeneration()
         if (!lifecycle.isContextAvailable()) return MemoryResult.Off
-        val result = provider.query(query)
+        val result = try {
+            provider.query(query)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            MemoryResult.Unavailable
+        }
         if (!lifecycle.isContextAvailable()) return MemoryResult.Off
         if (generation != lifecycle.currentGeneration()) return MemoryResult.Unavailable
         if (result !is MemoryResult.Available) return result
-        val records = result.records.filter { validator.validate(it, generation) }.take(query.limit)
+        val visible = try {
+            val records = result.records.filter { validator.validate(it, generation) }.take(query.limit)
+            if (records.isEmpty()) MemoryResult.Empty else MemoryResult.Available(records.toList())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            MemoryResult.Unavailable
+        }
         if (!lifecycle.isContextAvailable()) return MemoryResult.Off
         if (generation != lifecycle.currentGeneration()) return MemoryResult.Unavailable
-        return if (records.isEmpty()) MemoryResult.Empty else MemoryResult.Available(records.toList())
+        return visible
     }
 }

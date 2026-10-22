@@ -15,6 +15,43 @@ MemoryContextGenerationGuard and ControlledMemoryBridge. It is not a production
 adapter or migration of existing history. Dates/expiry/authentication of human
 confirmation are deliberately not claimed supported.
 
+### Boundary regression update (2026-10-22)
+
+Reviewed against remote CELL-07 HEAD `7ae7a8b5f5ca83520e73afe0dbf3d8d755cefc08`.
+The existing manual recovery UI and all seven modes are retained. No Jarvis app,
+OwnerGate, voice, action execution or original CELL-05.9 storage source changed.
+
+- Provider/policy exceptions return `Unavailable` through the research read bridge;
+  `CancellationException` still propagates, and OFF/epoch rechecks still apply.
+- GateStore applies the result limit after selecting confirmed in-scope records.
+  An earlier candidate cannot hide a later confirmed record.
+- DELETE requires ON before touching storage or changing the generation. Explicit
+  WIPE remains available at OFF. Invalid limits are rejected before decryption.
+
+Verification on JDK 17 / Kotlin 2.2.10, Android SDK 37 / Gradle 9.6.0:
+
+```bash
+bash cell-research/cell-07-memory-contract/test-jvm.sh
+# 15 scenarios PASS (11 existing + 4 error/cancellation scenarios)
+bash cell-research/cell-07-android-storage-gate/test-host.sh
+# 11 scenarios PASS (8 existing + 3 query/OFF regressions)
+bash cell-research/cell-07-android-storage-gate/tests/test_process_recovery_host.sh
+# 11 scenarios PASS: 7 SIGKILL modes with repeated fresh-JVM verification,
+# and 4 rejection/timeout scenarios
+gradle -p cell-research/cell-07-android-storage-gate \
+  compileDebugKotlin compileDebugAndroidTestKotlin lintDebug \
+  --console=plain --no-daemon -Pkotlin.compiler.execution.strategy=in-process
+# BUILD SUCCESSFUL; lint 0 errors, 7 warnings
+git diff --check
+```
+
+Before the fix, the new bridge regression failed with an uncaught IOException;
+the storage regression returned Empty instead of the later confirmed record.
+The Gradle command compiles the standalone gate and instrumentation source; it
+does not assemble/install an APK or execute instrumentation. AndroidKeyStore,
+Samsung runtime and real Android process-death verification were NOT RUN: no
+ADB device was connected. Host crypto/SIGKILL results are not Android evidence.
+
 Single synchronized owner serializes mutations/read/deletion. Default and reopen
 are OFF. OFF retains ciphertext; DELETE/WIPE finish OFF; deletion failure leaves
 DELETING. No async queued write API is exposed. Exact-version confirmation/replay
