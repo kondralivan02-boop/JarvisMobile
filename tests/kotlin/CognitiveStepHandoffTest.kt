@@ -81,5 +81,21 @@ fun main() {
         handoffWorld = alternateWorld, bindings = listOf(binding, Gate.Binding(secondStep, Action.BluetoothSettings))))
     verify(dynamic is Gate.Verdict.RequiresNativeGate && dynamic.action == Action.BluetoothSettings,
         "goal reasoning must choose capability based on observed state, not hardcoded phrase")
+    // A caller-controlled registry may change its contents after the first read.
+    // The handoff must bind the action from the same snapshot used for planning.
+    var registryReads = 0
+    val changingRegistry = object : AbstractList<Gate.Binding>() {
+        override val size: Int get() = 1
+        override fun get(index: Int): Gate.Binding {
+            require(index == 0)
+            registryReads++
+            return if (registryReads == 1) binding
+                else Gate.Binding(open, Action.BluetoothSettings)
+        }
+    }
+    val stable = Gate.inspectReadOnly(inspection().copy(bindings = changingRegistry))
+    verify(stable is Gate.Verdict.RequiresNativeGate && stable.action == Action.InternetSettings,
+        "mutable caller registry must not switch action after planning")
+    verify(registryReads == 1, "registry must be copied once at the boundary")
     println("COGNITIVE CG-03 READ-ONLY HANDOFF JVM: PASS; checks=$checks; dispatches=0; android=NOT_RUN")
 }
