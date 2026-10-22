@@ -77,8 +77,11 @@ object CognitiveStepHandoff {
         if (input.expectedCancellationEpoch != input.observedCancellationEpoch) {
             return Verdict.Rejected(Rejection.CANCELLED_OR_REPLACED)
         }
-        if (input.bindings.isEmpty() || input.bindings.size > MAX_BINDINGS ||
-            input.bindings.map { it.capability.id }.toSet().size != input.bindings.size) {
+        // Freeze the caller-owned registry before validation and planning. A mutable
+        // list must not change the action binding between these two operations.
+        val bindings = input.bindings.toList()
+        if (bindings.isEmpty() || bindings.size > MAX_BINDINGS ||
+            bindings.map { it.capability.id }.toSet().size != bindings.size) {
             return Verdict.Rejected(Rejection.MISSING_BINDINGS)
         }
         // A generation cannot be rewritten, even if an adapter simply changes
@@ -101,7 +104,7 @@ object CognitiveStepHandoff {
         if (fresh.groupBy { it.fact.key }.any { (_, v) -> v.map { it.fact.value }.distinct().size != 1 }) {
             return Verdict.Rejected(Rejection.CONTRADICTORY_WORLD)
         }
-        val registry = input.bindings.map { it.capability }
+        val registry = bindings.map { it.capability }
         return when (val proposal = GoalReasoningCore.propose(
             input.goal, handoff, registry, input.nowMs, maxAgeMs = MAX_AGE_MS
         )) {
@@ -116,7 +119,7 @@ object CognitiveStepHandoff {
                 // plan is a chain of approved native Android operations.
                 val step = proposal.steps.firstOrNull()
                     ?: return Verdict.Rejected(Rejection.NO_SAFE_PLAN)
-                val bound = input.bindings.singleOrNull { it.capability.id == step.capabilityId }
+                val bound = bindings.singleOrNull { it.capability.id == step.capabilityId }
                     ?: return Verdict.Rejected(Rejection.MISSING_ACTION_BINDING)
                 if (step.expectedEffects != bound.capability.predicts ||
                     step.requiresOwnerConfirmation != bound.capability.requiresOwnerConfirmation ||
