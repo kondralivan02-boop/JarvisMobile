@@ -77,13 +77,30 @@ object CognitiveStepHandoff {
         if (input.expectedCancellationEpoch != input.observedCancellationEpoch) {
             return Verdict.Rejected(Rejection.CANCELLED_OR_REPLACED)
         }
+        val goal = try {
+            input.goal.copy(desired = input.goal.desired.toSet(),
+                forbiddenMutationKeys = input.goal.forbiddenMutationKeys.toSet())
+        } catch (_: ConcurrentModificationException) {
+            return Verdict.Rejected(Rejection.INVALID_CONTEXT)
+        } catch (_: IndexOutOfBoundsException) {
+            return Verdict.Rejected(Rejection.INVALID_CONTEXT)
+        } catch (_: IllegalArgumentException) {
+            return Verdict.Rejected(Rejection.INVALID_CONTEXT)
+        }
         // Freeze the caller-owned registry before validation and planning. A mutable
-        // list must not change the action binding between these two operations.
+        // list or nested set must not change the binding/footprint after capture.
         val bindings = try {
-            input.bindings.toList()
+            input.bindings.toList().map { binding ->
+                binding.copy(capability = binding.capability.copy(
+                    requires = binding.capability.requires.toSet(),
+                    predicts = binding.capability.predicts.toSet(),
+                    mutatesKeys = binding.capability.mutatesKeys.toSet()))
+            }
         } catch (_: ConcurrentModificationException) {
             return Verdict.Rejected(Rejection.MISSING_BINDINGS)
         } catch (_: IndexOutOfBoundsException) {
+            return Verdict.Rejected(Rejection.MISSING_BINDINGS)
+        } catch (_: IllegalArgumentException) {
             return Verdict.Rejected(Rejection.MISSING_BINDINGS)
         }
         if (bindings.isEmpty() || bindings.size > MAX_BINDINGS ||
@@ -100,6 +117,8 @@ object CognitiveStepHandoff {
         } catch (_: ConcurrentModificationException) {
             return Verdict.Rejected(Rejection.WORLD_CHANGED)
         } catch (_: IndexOutOfBoundsException) {
+            return Verdict.Rejected(Rejection.WORLD_CHANGED)
+        } catch (_: IllegalArgumentException) {
             return Verdict.Rejected(Rejection.WORLD_CHANGED)
         }
         if (handoff.epoch < planning.epoch ||
@@ -120,7 +139,7 @@ object CognitiveStepHandoff {
         }
         val registry = bindings.map { it.capability }
         return when (val proposal = GoalReasoningCore.propose(
-            input.goal, handoff, registry, input.nowMs, maxAgeMs = MAX_AGE_MS
+            goal, handoff, registry, input.nowMs, maxAgeMs = MAX_AGE_MS
         )) {
             is GoalReasoningCore.Proposal.AlreadyObserved ->
                 Verdict.UnverifiedAlreadyObserved(handoff.epoch)
@@ -137,7 +156,7 @@ object CognitiveStepHandoff {
                     ?: return Verdict.Rejected(Rejection.MISSING_ACTION_BINDING)
                 if (step.expectedEffects != bound.capability.predicts ||
                     step.requiresOwnerConfirmation != bound.capability.requiresOwnerConfirmation ||
-                    bound.capability.mutatesKeys.any { it in input.goal.forbiddenMutationKeys }) {
+                    bound.capability.mutatesKeys.any { it in goal.forbiddenMutationKeys }) {
                     return Verdict.Rejected(Rejection.MISSING_ACTION_BINDING)
                 }
                 Verdict.RequiresNativeGate(

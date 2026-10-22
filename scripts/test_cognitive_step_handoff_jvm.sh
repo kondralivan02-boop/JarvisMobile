@@ -10,5 +10,7 @@ kotlinc \
   "$repo_root/app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/CognitiveStepHandoff.kt" \
   "$repo_root/app/src/main/java/io/jarvis/mobile/agent/Action.kt" \
   "$repo_root/tests/kotlin/CognitiveStepHandoffTest.kt" \
+  "$repo_root/tests/kotlin/CognitiveProvenanceBoundaryTest.kt" \
   -include-runtime -d "$tmp/cognitive-step-handoff.jar"
-java -jar "$tmp/cognitive-step-handoff.jar"
+java -cp "$tmp/cognitive-step-handoff.jar" io.jarvis.mobile.agent.runtime.cognitive.CognitiveStepHandoffTestKt
+java -cp "$tmp/cognitive-step-handoff.jar" io.jarvis.mobile.agent.runtime.cognitive.CognitiveProvenanceBoundaryTestKt

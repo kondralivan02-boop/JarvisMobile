@@ -118,5 +118,44 @@ fun main() {
     verify(Gate.inspectReadOnly(inspection().copy(planningWorld = tornWorld,
         handoffWorld = tornWorld)) == Gate.Verdict.Rejected(Gate.Rejection.WORLD_CHANGED),
         "torn device observations must fail closed")
+    // A shallow copy of Binding leaves its capability sets owned by the caller.
+    // Mutating that footprint during world capture must not erase a restriction.
+    val mutableFootprint = mutableSetOf("ui.screen", "ui.authorized")
+    val restricted = open.copy(mutatesKeys = mutableFootprint)
+    val changingObservations = object : AbstractList<Core.Observation>() {
+        override val size: Int get() = 1
+        override fun get(index: Int): Core.Observation {
+            require(index == 0)
+            mutableFootprint.remove("ui.authorized")
+            return Core.Observation(home, 1000, Core.Source.DEVICE_ADAPTER)
+        }
+    }
+    val changingWorld = world(observations = changingObservations)
+    verify(Gate.inspectReadOnly(inspection().copy(
+        goal = Core.Goal(setOf(details), setOf("ui.authorized")),
+        bindings = listOf(Gate.Binding(restricted, Action.InternetSettings)),
+        planningWorld = changingWorld, handoffWorld = changingWorld
+    )) == Gate.Verdict.Rejected(Gate.Rejection.NO_SAFE_PLAN),
+        "caller cannot erase a capability mutation restriction after registry capture")
+    val mutableForbidden = mutableSetOf("ui.screen")
+    val changingGoalWorld = world(observations = object : AbstractList<Core.Observation>() {
+        override val size: Int get() = 1
+        override fun get(index: Int): Core.Observation {
+            require(index == 0)
+            mutableForbidden.clear()
+            return Core.Observation(home, 1000, Core.Source.DEVICE_ADAPTER)
+        }
+    })
+    verify(Gate.inspectReadOnly(inspection().copy(
+        goal = Core.Goal(setOf(details), mutableForbidden),
+        planningWorld = changingGoalWorld, handoffWorld = changingGoalWorld
+    )) == Gate.Verdict.Rejected(Gate.Rejection.NO_SAFE_PLAN),
+        "caller cannot erase goal restrictions during observation capture")
+    val grownObservations = mutableListOf(Core.Observation(home, 1000, Core.Source.DEVICE_ADAPTER))
+    val grownWorld = world(observations = grownObservations)
+    repeat(64) { grownObservations.add(grownObservations.first()) }
+    verify(Gate.inspectReadOnly(inspection().copy(planningWorld = grownWorld,
+        handoffWorld = grownWorld)) == Gate.Verdict.Rejected(Gate.Rejection.WORLD_CHANGED),
+        "a world that outgrew its constructor bound must reject without throwing")
     println("COGNITIVE CG-03 READ-ONLY HANDOFF JVM: PASS; checks=$checks; dispatches=0; android=NOT_RUN")
 }

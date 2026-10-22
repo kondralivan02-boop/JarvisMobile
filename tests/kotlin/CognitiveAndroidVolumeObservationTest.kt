@@ -38,7 +38,7 @@ fun main() {
     verify(beforeRead.captureId > preview.captureId, "Independent read must be a later capture")
 
     val cycle = CognitiveAndroidVolumeObservation.diagnosticCycleReadOnly(context, 81, epoch(), 80).getOrThrow()
-    verify(cycle.taskId == 81 && cycle.finalCaptureId > cycle.initialCaptureId,
+    verify(cycle.taskId == 81L && cycle.finalCaptureId > cycle.initialCaptureId,
         "CG-04 diagnostic must inspect then independently sample")
     verify(cycle.proposedAction == Action.SetVolume(80) &&
         cycle.evidence == CognitiveAndroidVolumeObservation.EvidenceVerdict.TargetNotObserved,
