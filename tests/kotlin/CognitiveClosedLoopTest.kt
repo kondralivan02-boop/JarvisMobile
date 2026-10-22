@@ -28,8 +28,8 @@ fun main() {
             return dispatched
         }
     }
-    run { val f = Fake(); val o = Loop.simulate(1, 0, goal, f); checkCase(o == Loop.Outcome.Observed(1, 2), "observed after independent read"); checkCase(f.observations == 2, "two samples") }
-    run { val f = Fake(); f.value = "4"; checkCase(Loop.simulate(1, 0, goal, f) == Loop.Outcome.Observed(0, 1), "already observed"); checkCase(f.executes == 0, "no redundant dispatch") }
+    run { val f = Fake(); val o = Loop.simulate(1, 0, goal, f); checkCase(o == Loop.Outcome.ObservedUnattributed(1, 2), "observed after independent read"); checkCase(f.observations == 2, "two samples") }
+    run { val f = Fake(); f.value = "4"; checkCase(Loop.simulate(1, 0, goal, f) == Loop.Outcome.ObservedUnattributed(0, 1), "already observed"); checkCase(f.executes == 0, "no redundant dispatch") }
     run { val f = Fake(); f.authorized = false; checkCase(Loop.simulate(1, 0, goal, f) == Loop.Outcome.Stopped(Loop.StopReason.DENIED, 0), "gate denied"); checkCase(f.executes == 0, "denied never dispatches") }
     run { val f = Fake(); f.active = false; checkCase(Loop.simulate(1, 0, goal, f) == Loop.Outcome.Stopped(Loop.StopReason.CANCELLED, 0), "STOP before observe"); checkCase(f.observations == 0, "no observation after STOP") }
     run { val f = Fake(); f.dispatched = false; checkCase(Loop.simulate(1, 0, goal, f) == Loop.Outcome.Stopped(Loop.StopReason.EXECUTION_FAILED, 1), "execution failure not success") }
