@@ -97,5 +97,18 @@ fun main() {
     verify(stable is Gate.Verdict.RequiresNativeGate && stable.action == Action.InternetSettings,
         "mutable caller registry must not switch action after planning")
     verify(registryReads == 1, "registry must be copied once at the boundary")
+    // A registry whose size changes while being copied must fail closed rather
+    // than allow an unchecked action mapping or leak an indexing exception.
+    val unstableRegistry = object : AbstractList<Gate.Binding>() {
+        private var reads = 0
+        override val size: Int get() = if (reads == 0) 1 else 0
+        override fun get(index: Int): Gate.Binding {
+            reads++
+            return binding
+        }
+    }
+    val unstableVerdict = Gate.inspectReadOnly(inspection().copy(bindings = unstableRegistry))
+    verify(unstableVerdict is Gate.Verdict.Rejected,
+        "unstable caller registry must be rejected")
     println("COGNITIVE CG-03 READ-ONLY HANDOFF JVM: PASS; checks=$checks; dispatches=0; android=NOT_RUN")
 }
