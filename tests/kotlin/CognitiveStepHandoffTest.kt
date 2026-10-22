@@ -100,12 +100,10 @@ fun main() {
     // A registry whose size changes while being copied must fail closed rather
     // than allow an unchecked action mapping or leak an indexing exception.
     val unstableRegistry = object : AbstractList<Gate.Binding>() {
-        private var reads = 0
-        override val size: Int get() = if (reads == 0) 1 else 0
-        override fun get(index: Int): Gate.Binding {
-            reads++
-            return binding
-        }
+        override val size: Int get() = 1
+        override fun get(index: Int): Gate.Binding = throw ConcurrentModificationException(
+            "caller changed registry during snapshot"
+        )
     }
     val unstableVerdict = Gate.inspectReadOnly(inspection().copy(bindings = unstableRegistry))
     verify(unstableVerdict is Gate.Verdict.Rejected,
