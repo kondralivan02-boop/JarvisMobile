@@ -79,7 +79,13 @@ object CognitiveStepHandoff {
         }
         // Freeze the caller-owned registry before validation and planning. A mutable
         // list must not change the action binding between these two operations.
-        val bindings = input.bindings.toList()
+        val bindings = try {
+            input.bindings.toList()
+        } catch (_: ConcurrentModificationException) {
+            return Verdict.Rejected(Rejection.MISSING_BINDINGS)
+        } catch (_: IndexOutOfBoundsException) {
+            return Verdict.Rejected(Rejection.MISSING_BINDINGS)
+        }
         if (bindings.isEmpty() || bindings.size > MAX_BINDINGS ||
             bindings.map { it.capability.id }.toSet().size != bindings.size) {
             return Verdict.Rejected(Rejection.MISSING_BINDINGS)
