@@ -58,6 +58,8 @@ LocalBrain работает в shadow. CELL не связано с Android-де�
 
 **Решение текущего аудита:** NO RUNTIME CHANGE. До host/JVM PASS Stage C и подтверждения общей identity-семантики не менять живой Voice/Hearing или `TaskContext` и не включать автономное наблюдение второй моделью.
 
+**L-08 / тестовый контракт, TEST ADDED / JVM UNVERIFIED:** в существующий `tests/kotlin/VoiceClarificationShadowTest.kt` добавлен узкий регрессионный сценарий: `AgentRuntime.matchLocal(observeShadow = false)` сохраняет `MeaningToken` двухходового уточнения; отдельный `LocalBrainShadowObserver.observe` действительно вытесняет слот и делает старое значение недействительным; `VoiceClarificationShadow.reset` не отменяет чужую новую задачу. Изменён только JVM-тест, не runtime. В этой сессии нет доступа к полному checkout приватного репозитория; `bash scripts/test_voice_clarification_shadow_jvm.sh` **ещё не выполнен**, поэтому PASS не заявляется. Негативный сценарий независимого observer — демонстрация границы, не новая допустимая live-интеграция.
+
 ## 3. Последовательность без лишних модулей
 
 1. Зафиксировать эту карту как точку архитектуры: **не** переписывать целиком Cognitive Core, Hearing, CELL или модель.
