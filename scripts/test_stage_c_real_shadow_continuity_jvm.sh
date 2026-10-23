@@ -24,12 +24,20 @@ bridge="$repo_root/app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/Tas
 owner="$repo_root/app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/TaskOwnershipContract.kt"
 gate="$repo_root/app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/TaskOwnedReasoningGate.kt"
 meaning="$repo_root/app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/CognitiveVolumeMeaningPort.kt"
-# Separate, pinned shadow source is compiled into a disposable JVM test JAR only.
+# Validate BOTH the historical pinned fixture and the CURRENT TaskContext.
+# A PASS for the historical source alone does not prove compatibility with current code.
+for task_context_source in "$tmp/TaskContext.kt" "$repo_root/$shadow_path"; do
+  if [[ "$task_context_source" == "$tmp/TaskContext.kt" ]]; then
+    source_label="pinned"
+  else
+    source_label="current"
+  fi
+  echo "STAGE_C_TASK_CONTEXT_SOURCE=$source_label"
 kotlinc \
   "$repo_root/app/src/main/java/io/jarvis/mobile/agent/Action.kt" \
   "$repo_root/app/src/main/java/io/jarvis/mobile/agent/ConfirmationTicketGate.kt" \
   "$repo_root/app/src/main/java/io/jarvis/mobile/agent/AgentCommandCancellation.kt" \
-  "$tmp/TaskContext.kt" \
+  "$task_context_source" \
   "$repo_root/app/src/main/java/io/jarvis/mobile/diagnostics/VoiceTaskTrace.kt" \
   "$repo_root/app/src/main/java/io/jarvis/mobile/diagnostics/LocalActionEvidence.kt" \
   "$repo_root/app/src/main/java/io/jarvis/mobile/agent/runtime/CompletionVerifier.kt" \
@@ -51,14 +59,15 @@ kotlinc \
   "$repo_root/tests/kotlin/TaskOwnedReasoningGateTest.kt" \
   "$repo_root/tests/kotlin/StageCHardeningAuditTest.kt" \
   "$repo_root/tests/kotlin/StageCResidualHardeningTest.kt" \
-  -include-runtime -d "$tmp/task-continuity-real-shadow.jar"
-java -cp "$tmp/task-continuity-real-shadow.jar" io.jarvis.mobile.agent.runtime.cognitive.TaskContinuityRealTaskContextTestKt
-java -cp "$tmp/task-continuity-real-shadow.jar" io.jarvis.mobile.agent.runtime.cognitive.StageCVerticalSignalFlowTestKt
-java -cp "$tmp/task-continuity-real-shadow.jar" io.jarvis.mobile.agent.runtime.cognitive.CognitiveVolumeMeaningPortTestKt
-java -cp "$tmp/task-continuity-real-shadow.jar" io.jarvis.mobile.agent.runtime.cognitive.CognitiveMeaningSnapshotBridgeTestKt
-java -cp "$tmp/task-continuity-real-shadow.jar" io.jarvis.mobile.agent.runtime.cognitive.TaskOwnedReasoningGateTestKt
-java -cp "$tmp/task-continuity-real-shadow.jar" io.jarvis.mobile.agent.runtime.cognitive.StageCHardeningAuditTestKt
-java -cp "$tmp/task-continuity-real-shadow.jar" io.jarvis.mobile.agent.runtime.cognitive.StageCResidualHardeningTestKt
+  -include-runtime -d "$tmp/task-continuity-$source_label.jar"
+java -cp "$tmp/task-continuity-$source_label.jar" io.jarvis.mobile.agent.runtime.cognitive.TaskContinuityRealTaskContextTestKt
+java -cp "$tmp/task-continuity-$source_label.jar" io.jarvis.mobile.agent.runtime.cognitive.StageCVerticalSignalFlowTestKt
+java -cp "$tmp/task-continuity-$source_label.jar" io.jarvis.mobile.agent.runtime.cognitive.CognitiveVolumeMeaningPortTestKt
+java -cp "$tmp/task-continuity-$source_label.jar" io.jarvis.mobile.agent.runtime.cognitive.CognitiveMeaningSnapshotBridgeTestKt
+java -cp "$tmp/task-continuity-$source_label.jar" io.jarvis.mobile.agent.runtime.cognitive.TaskOwnedReasoningGateTestKt
+java -cp "$tmp/task-continuity-$source_label.jar" io.jarvis.mobile.agent.runtime.cognitive.StageCHardeningAuditTestKt
+java -cp "$tmp/task-continuity-$source_label.jar" io.jarvis.mobile.agent.runtime.cognitive.StageCResidualHardeningTestKt
+done
 kotlinc "$owner" \
   "$repo_root/tests/kotlin/TaskOwnershipContractTest.kt" \
   "$repo_root/tests/kotlin/TaskOwnershipContractAuditTest.kt" \
