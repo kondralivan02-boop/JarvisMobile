@@ -110,6 +110,26 @@ fun main() {
         setup()
         CognitiveRuntimeFeature.setEnabled(false)
         verify(AgentRuntime.matchLocal("громкость 20 процентов", observeShadow = false) == null, "OFF preserves routing")
+        run {
+            val (engine, client, orchestrator) = setup()
+            CognitiveRuntimeFeature.setEnabled(false)
+            client.stepCount = 2
+            client.onAttempt = { engine.fail = client.calls == 1 }
+            val taskId = 740_001L
+            TaskEvidenceLedger.begin(taskId)
+            TaskEvidenceLedger.route(taskId, TaskEvidenceLedger.Route.CLOUD)
+            val outcome = AgentRuntime.plan(orchestrator, ConversationStore(), OpenAiSession(),
+                "test", "тестовая последовательность", true, diagnosticVoiceTaskId = taskId) { true }
+            verify(client.calls == 3 && engine.executed.size == 1,
+                "failure then success must reach the final model reply: ${outcome.results}")
+            verify(outcome.results.size == 2 && outcome.results.first().startsWith("ERROR:") &&
+                outcome.results.last().endsWith("confirmed"), "both action outcomes must survive")
+            verify(outcome.reply == "Не удалось выполнить одно из действий",
+                "later success and model Готово must not erase an earlier failure: ${outcome.reply}")
+            val receipts = checkNotNull(TaskEvidenceLedger.get(taskId)).actionReceipts
+            verify(receipts.total == 2 && receipts.failed == 1 && receipts.stateConfirmed == 1,
+                "ledger must retain failure and success independently: $receipts")
+        }
         for (length in listOf(8, 12, 20)) {
             val (engine, client, orchestrator) = setup()
             engine.visionWanted = true
