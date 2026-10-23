@@ -24,6 +24,42 @@ fun main() {
     }
     check(AgentExecutionGate.tryAcquire())
     try {
+        // The observer may see the target before STOP. Only the owning runtime
+        // may finalize the ledger, and STOP wins before that finalization.
+        run {
+            val (_, _, orchestrator) = setup()
+            val epoch = AgentCommandCancellation.snapshot()
+            val source = object : CognitivePlanSource {
+                override val taskId = 730_001L
+                override fun active() = CognitiveRuntimeFeature.enabled() && AgentCommandCancellation.isActive(epoch)
+                override fun next() = CognitivePlanSource.Decision.GoalObserved
+                override fun stillCurrent(action: Action) = false
+            }
+            val outcome = orchestrator.run(session = null, model = "", userText = "",
+                stepSource = source, executionPolicy = CognitiveRuntimeFeature.policy())
+            verify(outcome.results.lastOrNull() == "GOAL_OBSERVED_UNATTRIBUTED", "goal candidate returned")
+            verify(TaskEvidenceLedger.get(source.taskId)?.status == TaskEvidenceLedger.Status.RUNNING,
+                "orchestrator must not finalize ledger before owner")
+            AgentCommandCancellation.cancel()
+            CognitiveRuntimeFeature.finish(source, outcome)
+            verify(TaskEvidenceLedger.get(source.taskId)?.status == TaskEvidenceLedger.Status.CANCELLED,
+                "STOP between observation and finalization must remain cancelled")
+        }
+        run {
+            val (_, _, orchestrator) = setup()
+            val epoch = AgentCommandCancellation.snapshot()
+            val source = object : CognitivePlanSource {
+                override val taskId = 730_002L
+                override fun active() = CognitiveRuntimeFeature.enabled() && AgentCommandCancellation.isActive(epoch)
+                override fun next() = CognitivePlanSource.Decision.GoalObserved
+                override fun stillCurrent(action: Action) = false
+            }
+            val outcome = orchestrator.run(session = null, model = "", userText = "",
+                stepSource = source, executionPolicy = CognitiveRuntimeFeature.policy())
+            CognitiveRuntimeFeature.finish(source, outcome)
+            verify(TaskEvidenceLedger.get(source.taskId)?.status == TaskEvidenceLedger.Status.RETURNED_UNVERIFIED,
+                "uncancelled observation is unattributed, never STATE_CONFIRMED")
+        }
         for (reenable in listOf(false, true)) {
             val (engine, _, orchestrator) = setup()
             val command = "громкость 20 процентов"

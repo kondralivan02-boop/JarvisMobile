@@ -128,7 +128,8 @@ class AgentOrchestrator(
             if (!active()) return Outcome("", results + "CANCELLED: cognitive lifecycle", openAiRequestCount = openAiRequestCount)
             when (cognitiveDecision) {
                 CognitivePlanSource.Decision.GoalObserved -> {
-                    if (stepSource != null) TaskEvidenceLedger.modelReturned(stepSource.taskId)
+                    // Only the owning runtime may finalize after its last STOP check.
+                    // GoalObserved is an unattributed state candidate, not a device receipt.
                     return Outcome(
                         "Целевое состояние наблюдается. Выполнено шагов: $executedActions. Причинность отдельно не подтверждена.",
                         results + "GOAL_OBSERVED_UNATTRIBUTED", openAiRequestCount = openAiRequestCount)

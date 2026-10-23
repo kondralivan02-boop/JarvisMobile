@@ -39,9 +39,9 @@ LocalBrain работает в shadow. CELL не связано с Android-де�
 **L-04 / Общая обратная связь, OPEN.**
 `CognitiveEvidenceReview` использует синтетический world в Stage C и ограничивает `MAX_ACTION_RECEIPTS=4`. Экспериментальный CG-05 допускает длинные серии (политика по умолчанию до 64 действий); полную проверку этих серий через `CognitiveEvidenceReview` заявлять нельзя. Не увеличивать лимит Review автоматически: сначала согласовать семантику receipts и бюджет реального контура.
 
-**L-05 / STOP → финализация доказательства, REPRODUCIBLE BY CODE, NEEDS REGRESSION.**
+**L-05 / STOP → финализация доказательства, PATCHED IN AUDIT BRANCH / HOST TEST NOT RUN.**
 В исходном `AgentOrchestrator.run` ветка `GoalObserved` заранее вызывает `TaskEvidenceLedger.modelReturned` до возвращения владельцу. `TaskEvidenceLedger.terminal` запрещает затем заменить `RETURNED_UNVERIFIED` на `CANCELLED`. В `CognitiveRuntimeFeature.finish` и `AgentRuntime.executeLocal` проверка `GOAL_OBSERVED_UNATTRIBUTED` стоит раньше свежей проверки STOP.
-**Минимальное исправление:** отложить финализацию до владельца, поставить STOP первым и добавить host-регрессию. Не создавать новую систему квитанций. Даже после этого реальная конкурентная гонка с поздним STOP требует дальнейшего device/runtime наблюдения.
+**Внесённое минимальное исправление:** вызов `modelReturned` удалён из `AgentOrchestrator` до возврата владельцу; приоритет STOP изменён в `CognitiveRuntimeFeature.finish` и `AgentRuntime.executeLocal`. В существующий `CognitiveRuntimeIntegrationTest` добавлены две регрессии (STOP после наблюдения до финализации; обычное непричинное наблюдение). **Исполнение host-тестов в этой среде блокировано:** нет локального checkout приватного репозитория и отсутствует `json-20240303.jar` из проверенного test harness. Статическая проверка исходников не заменяет JVM/Android PASS. Поздний STOP после самой финализации остаётся отдельным конкурентным риском.
 
 **L-06 / Trust boundary результата, PARTIAL.**
 `LocalActionEvidence` считает типизированный success для volume/torch по проверяемому формату строки от ActionEngine; это не универсальная независимая аттестация всех целей. `CognitiveRuntimeFeature` при совпадении состояния пишет `GOAL_OBSERVED_UNATTRIBUTED` (причинность не установлена). Не обещать конечное подтверждение без отдельного Android readback.
@@ -49,7 +49,7 @@ LocalBrain работает в shadow. CELL не связано с Android-де�
 ## 3. Последовательность без лишних модулей
 
 1. Зафиксировать эту карту как точку архитектуры: **не** переписывать целиком Cognitive Core, Hearing, CELL или модель.
-2. Исправить **L-05** в уже существующей цепочке финализации + regression test. Не менять native authority и OwnerGate.
+2. **L-05: source patch + две host-регрессии внесены в аудиторскую ветку.** Исполнить `bash scripts/test_cognitive_runtime_integration.sh` в полноценном checkout с проверенным `org.json` JAR; при FAIL исправить только установленную ошибку. Не менять native authority и OwnerGate.
 3. На существующих контрактах доказать read-only маршрут адресного смысла: Hearing/TaskContext → актуальная цель → Core → handoff → simulated observations → обратная связь; проверить отмену/смену владельца, missing/negative/unsupported и ложный provenance. Не добавлять новых Android-команд.
 4. Только после PASS шагов 2–3 обоснованно решать, какой **первый** реальный разрыв заслуживает подключения; последующая Android Lab-интеграция — отдельный проверенный gate.
 5. До production: host/JVM → Android compile/assemble/lint → проверка реальной APK → Samsung A52/ресурсы. Проверки **не взаимозаменяемы**.

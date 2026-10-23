@@ -24,8 +24,8 @@ object CognitiveRuntimeFeature {
     fun finish(source: CognitivePlanSource, outcome: AgentOrchestrator.Outcome) {
         val id = source.taskId
         when {
-            outcome.results.lastOrNull() == "GOAL_OBSERVED_UNATTRIBUTED" -> TaskEvidenceLedger.modelReturned(id)
             !source.active() || outcome.results.any { it.startsWith("CANCELLED") } -> TaskEvidenceLedger.cancelled(id)
+            outcome.results.lastOrNull() == "GOAL_OBSERVED_UNATTRIBUTED" -> TaskEvidenceLedger.modelReturned(id)
             outcome.pendingConfirmation != null -> TaskEvidenceLedger.pendingConfirmation(id)
             (TaskEvidenceLedger.get(id)?.actionReceipts?.failed ?: 0) > 0 -> TaskEvidenceLedger.failed(id)
             else -> TaskEvidenceLedger.blocked(id)
