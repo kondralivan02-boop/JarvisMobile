@@ -19,6 +19,7 @@ import io.jarvis.mobile.agent.runtime.cognitive.CognitiveAndroidTorchObservation
 import io.jarvis.mobile.agent.runtime.cognitive.GoalReasoningCore as Core
 import java.security.MessageDigest
 import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
@@ -43,7 +44,14 @@ object LocalBrainFeature {
             setOnCheckedChangeListener { _,on ->
                 enabled=on;generation.incrementAndGet();pool.queue.clear()
                 if(!on) LocalBrainShadowObserver.install(null)
-                else LocalBrainShadowObserver.install { text,task,active -> enqueue(app,text,task,active) }
+                else LocalBrainShadowObserver.install(object : LocalBrainShadowObserver.Sink {
+                    override fun enqueue(text: String, task: TaskContext.Task, active: () -> Boolean) =
+                        enqueue(app, text, task, active)
+
+                    override fun observeAcceptedMeaning(
+                        text: String, meaning: TaskContext.MeaningSnapshot, active: () -> Boolean
+                    ) = enqueueBorrowed(app, text, meaning, active)
+                })
             }
         })
         panel.addView(android.widget.Button(context).apply {
@@ -64,7 +72,6 @@ object LocalBrainFeature {
         // Reject overflow explicitly. The newest shadow task must not remain QUEUED
         // when a saturated one-slot worker silently discards its Runnable.
         ShadowTaskQueue.submit(pool,task) {
-            var bytes:ByteArray?=null
             try {
                 if(!valid()) return@submit
                 // Loading, JNI-free inference and release all happen on this worker.
@@ -74,20 +81,7 @@ object LocalBrainFeature {
                 AndroidOperationAuthority.requireOwner(context)
                 if(!valid()) return@submit
                 attempts.incrementAndGet()
-                bytes=context.assets.open("local_brain/model-int8.bin").use { input ->
-                    val bounded=ByteArray(LocalBrainModel.MAX_FILE_BYTES+1)
-                    var used=0
-                    while(used<bounded.size) {
-                        val n=input.read(bounded,used,bounded.size-used)
-                        if(n<0) break
-                        check(n>0) { "MODEL_READ_STALLED" };used+=n
-                    }
-                    require(used<=LocalBrainModel.MAX_FILE_BYTES)
-                    bounded.copyOf(used).also { bounded.fill(0) }
-                }
-                val hash=MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 255) }
-                check(hash==MODEL_SHA) { "MODEL_INTEGRITY" }
-                val result=LocalBrainModel.load(bytes).use { it.infer(text) }
+                val result=inferModel(context,text)
                 if(!valid()) return@submit
                 if(result.decision==LocalBrainContract.Decision.CANDIDATE_ONLY) candidates.incrementAndGet()
                 val wantsVolume=result.capability in setOf(
@@ -130,9 +124,76 @@ object LocalBrainFeature {
                 }
             } catch (_:Exception) { if(valid()) failures.incrementAndGet() }
             finally {
-                bytes?.fill(0)
                 if(AgentCommandCancellation.isActive(epoch)) TaskContext.close(task) else TaskContext.cancel(task)
             }
         }
     }
+    /**
+     * Borrowed, read-only model observation. The voice owner retains TaskContext:
+     * no TaskContext.begin/advance/publish/cancel/close from this worker or rejection.
+     * Its prediction is diagnostic and never overrides the typed two-turn meaning.
+     */
+    private fun enqueueBorrowed(
+        context: Context, text: String, meaning: TaskContext.MeaningSnapshot, active: () -> Boolean
+    ) {
+        val token=meaning.token
+        val ownGeneration=generation.get()
+        fun valid()=enabled && ownGeneration==generation.get() && active() &&
+            AgentCommandCancellation.isActive(token.epoch) &&
+            TaskContext.meaning(token,token.epoch)==meaning
+        if(!valid()) return
+        try {
+            pool.execute {
+                try {
+                    if(!valid()) return@execute
+                    check(Looper.myLooper()!=Looper.getMainLooper())
+                    val lock=context.getSystemService(KeyguardManager::class.java) ?: return@execute
+                    if(lock.isDeviceLocked || lock.isKeyguardLocked) return@execute
+                    AndroidOperationAuthority.requireOwner(context)
+                    if(!valid()) return@execute
+                    attempts.incrementAndGet()
+                    val result=inferModel(context,text)
+                    if(!valid()) return@execute
+                    if(result.decision==LocalBrainContract.Decision.CANDIDATE_ONLY)
+                        candidates.incrementAndGet()
+                    // No native preview here: the accepted task belongs to Voice.
+                    // Core's existing structured shadow handles separate read-only facts.
+                } catch (_: Exception) {
+                    if(valid()) failures.incrementAndGet()
+                }
+            }
+        } catch (_: RejectedExecutionException) {
+            // A rejected diagnostic must never cancel the live voice meaning.
+        }
+    }
+
+    /** Shared bounded integrity-checked weight load, with byte wiping on all paths. */
+    private fun inferModel(context: Context, text: String): LocalBrainContract.Proposal {
+        val bounded=ByteArray(LocalBrainModel.MAX_FILE_BYTES+1)
+        try {
+            val used=context.assets.open("local_brain/model-int8.bin").use { input ->
+                var count=0
+                while(count<bounded.size) {
+                    val n=input.read(bounded,count,bounded.size-count)
+                    if(n<0) break
+                    check(n>0) { "MODEL_READ_STALLED" }
+                    count+=n
+                }
+                require(count<=LocalBrainModel.MAX_FILE_BYTES)
+                count
+            }
+            val bytes=bounded.copyOf(used)
+            try {
+                val hash=MessageDigest.getInstance("SHA-256").digest(bytes)
+                    .joinToString("") { "%02x".format(it.toInt() and 255) }
+                check(hash==MODEL_SHA) { "MODEL_INTEGRITY" }
+                return LocalBrainModel.load(bytes).use { it.infer(text) }
+            } finally {
+                bytes.fill(0)
+            }
+        } finally {
+            bounded.fill(0)
+        }
+    }
+
 }
