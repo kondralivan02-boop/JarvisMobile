@@ -64,6 +64,31 @@ fun main() {
     VoiceClarificationShadow.reset()
     verify(!TaskContext.isMeaningFresh(reset.token, 7), "service teardown clears meaning")
     verify(observe("на два деления", "reset2", 50_100) == null, "no post-reset attachment")
+    // L-08: one process-local TaskContext must not be re-opened when voice
+    // already accepted structured meaning. The existing local route is still
+    // allowed to inspect the text, but its shadow observer must remain OFF.
+    requireNotNull(observe("убавь громкость", "shared1", 55_000))
+    val shared = requireNotNull(observe("на два деления", "shared2", 55_100))
+    AgentRuntime.matchLocal("на два деления", observeShadow = false)
+    verify(TaskContext.isMeaningFresh(shared.token, 7),
+        "local routing must preserve accepted two-turn meaning")
+    verify(TaskContext.currentMeaningIfFresh(7)?.token == shared.token,
+        "routing must not replace the accepted TaskContext owner")
+
+    // If a second observer independently opens a task, the old meaning MUST
+    // become stale; closing the voice-owned slot must never cancel that
+    // newer observer's task. This is diagnostic only, not a desired live path.
+    LocalBrainShadowObserver.observe("shadow diagnostic", 7) { true }
+    verify(!TaskContext.isMeaningFresh(shared.token, 7),
+        "independent shadow begin invalidates the old meaning")
+    val independent = requireNotNull(TaskContext.current())
+    verify(independent.taskId != shared.token.taskId,
+        "independent shadow gets a distinct task id")
+    VoiceClarificationShadow.reset()
+    verify(TaskContext.isFresh(independent),
+        "voice reset must not cancel a newer independent shadow task")
+    TaskContext.close(independent)
+
     val disabled = requireNotNull(observe("убавь громкость", "off", 60_000))
     LocalBrainShadowObserver.install(null)
     verify(observe("на два деления", "off2", 60_100) == null, "switch OFF")
