@@ -20,6 +20,7 @@ object AgentRuntime {
     )
 
     private val state = AtomicReference(AgentState())
+    private val cognitiveTaskIds = java.util.concurrent.atomic.AtomicLong(1_000_000_000L)
 
     /**
      * Э2.5: production TaskStateSource lives privately inside CognitiveShadowPort.
@@ -110,7 +111,7 @@ object AgentRuntime {
             )
         }
         // The hypothesis is deliberately NOT used to choose this route.
-        return LocalCommandRouter.match(command)
+        return CognitiveRuntimeFeature.match(command) ?: LocalCommandRouter.match(command)
     }
 
     /**
@@ -248,6 +249,7 @@ object AgentRuntime {
         command: String,
         match: LocalCommandRouter.Match,
         allowAndroidActions: Boolean,
+        diagnosticVoiceTaskId: Long? = null,
         shouldContinue: () -> Boolean
     ): LocalOutcome {
         val presentationEpoch = io.jarvis.mobile.agent.AgentCommandCancellation.snapshot()
@@ -259,9 +261,35 @@ object AgentRuntime {
             val verdict = CompletionVerifier.local(match.action, cancelled, match.successReply)
             return LocalOutcome(cancelled, verdict.reply, verdict.evidence)
         }
+        fun cancelledExperiment(): LocalOutcome {
+            val cancelled = Result.failure<String>(java.util.concurrent.CancellationException("Cognitive opt-in generation changed"))
+            val verdict = CompletionVerifier.local(match.action, cancelled, match.successReply)
+            return LocalOutcome(cancelled, verdict.reply, verdict.evidence)
+        }
+        val experimentGeneration = match.cognitiveGeneration
+        if (experimentGeneration != null && !CognitiveRuntimeFeature.current(experimentGeneration)) return cancelledExperiment()
         io.jarvis.mobile.ui.RuntimePresentation.command(command, presentationEpoch, shouldContinue)
+        val cognitive = if (experimentGeneration == null) null else CognitiveRuntimeFeature.create(match.action,
+            diagnosticVoiceTaskId ?: cognitiveTaskIds.incrementAndGet(), presentationEpoch)
+        if (experimentGeneration != null && (cognitive == null || !CognitiveRuntimeFeature.current(experimentGeneration))) return cancelledExperiment()
+        val experimentalPolicy = CognitiveRuntimeFeature.policy()
         val dispatch = {
-            orchestrator.executeConfirmed(match.action, allowAndroidActions, expectedEpoch=presentationEpoch)
+            if (cognitive == null) orchestrator.executeConfirmed(match.action, allowAndroidActions, expectedEpoch=presentationEpoch)
+            else {
+                val outcome = orchestrator.run(session = null, model = "", userText = command,
+                    allowAndroidActions = allowAndroidActions, stepSource = cognitive,
+                    diagnosticVoiceTaskId = diagnosticVoiceTaskId,
+                    executionPolicy = experimentalPolicy, shouldContinue = shouldContinue)
+                CognitiveRuntimeFeature.finish(cognitive, outcome)
+                when {
+                    outcome.results.lastOrNull() == "GOAL_OBSERVED_UNATTRIBUTED" -> Result.success(outcome.reply)
+                    !cognitive.active() || outcome.results.any { it.startsWith("CANCELLED") } ->
+                        Result.failure(java.util.concurrent.CancellationException("Cognitive task cancelled"))
+                    outcome.results.lastOrNull() == "STOPPED: EXECUTION_FAILED" ->
+                        Result.failure(IllegalStateException("Cognitive native action failed"))
+                    else -> Result.failure(SecurityException(outcome.results.lastOrNull() ?: "COGNITIVE_STOPPED"))
+                }
+            }
         }
         val result = if (stagedInLab()) {
             when (val stage = TaskFlowCoordinator.run(
@@ -277,9 +305,9 @@ object AgentRuntime {
             }
         } else dispatch()
         val verdict = CompletionVerifier.local(match.action, result, match.successReply)
-        val reply = verdict.reply
+        val reply = if (cognitive != null && result.isSuccess) result.getOrThrow() else verdict.reply
         if (shouldContinue() && io.jarvis.mobile.agent.AgentCommandCancellation.isActive(presentationEpoch)) {
-            io.jarvis.mobile.ui.RuntimePresentation.result(verdict.evidence, verdict.reply, presentationEpoch)
+            io.jarvis.mobile.ui.RuntimePresentation.result(verdict.evidence, reply, presentationEpoch)
             OpenAiCommandMetrics.record(requestCount = 0, rateLimited = false)
             store.append("user", command)
             store.append("assistant", reply)
@@ -303,6 +331,9 @@ object AgentRuntime {
     ): AgentOrchestrator.Outcome {
         val presentationEpoch = io.jarvis.mobile.agent.AgentCommandCancellation.snapshot()
         io.jarvis.mobile.ui.RuntimePresentation.command(command, presentationEpoch, shouldContinue)
+        val experimentStamp = CognitiveRuntimeFeature.stamp()
+        val experimentalPolicy = CognitiveRuntimeFeature.policy()
+        val taskActive = { shouldContinue() && (!experimentalPolicy.expanded || CognitiveRuntimeFeature.current(experimentStamp)) }
         val dispatch = {
             orchestrator.run(
                 session = session,
@@ -313,7 +344,8 @@ object AgentRuntime {
                 attachmentName = attachmentName,
                 attachmentText = attachmentText,
                 attachmentImageDataUrls = attachmentImageDataUrls,
-                shouldContinue = shouldContinue,
+                shouldContinue = taskActive,
+                executionPolicy = experimentalPolicy,
                 diagnosticVoiceTaskId = diagnosticVoiceTaskId
             )
         }

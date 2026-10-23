@@ -39,6 +39,14 @@ object CognitiveClosedLoop {
         fun execute(ticket: Ticket, step: Step): Boolean
     }
 
+    /** Bounded read-only validation; no authorization, action or dispatch. */
+    fun inspectSnapshot(raw: Snapshot, previousEpoch: Long = 0, previousTime: Long = -1): Snapshot? {
+        val snapshot = raw.copy(facts = raw.facts.toMap())
+        return snapshot.takeIf { it.epoch > previousEpoch && it.capturedAtMs >= 0 &&
+            it.capturedAtMs >= previousTime && it.facts.size <= MAX_FACTS &&
+            it.facts.all { (key, value) -> identifier.matches(key) && value.isNotBlank() && value.length <= 128 } }
+    }
+
     /** Never called from the production agent. No external action authority. */
     fun simulate(taskId: Long, cancellationEpoch: Long, goal: Goal, port: Port): Outcome {
         if (taskId <= 0 || cancellationEpoch < 0 || !identifier.matches(goal.key) ||
@@ -54,14 +62,8 @@ object CognitiveClosedLoop {
                 val raw = port.observe() ?: return Outcome.Stopped(StopReason.INVALID_SNAPSHOT, attempts)
                 // Defensive copy: a caller-owned mutable map must not change
                 // after inspection while the planner is using this generation.
-                val snapshot = raw.copy(facts = raw.facts.toMap())
-                if (snapshot.epoch <= previousEpoch || snapshot.capturedAtMs < 0 ||
-                    snapshot.capturedAtMs < previousTime ||
-                    snapshot.facts.size > MAX_FACTS || snapshot.facts.any { (key, value) ->
-                        !identifier.matches(key) || value.isBlank() || value.length > 128
-                    }) {
-                    return Outcome.Stopped(StopReason.INVALID_SNAPSHOT, attempts)
-                }
+                val snapshot = inspectSnapshot(raw, previousEpoch, previousTime)
+                    ?: return Outcome.Stopped(StopReason.INVALID_SNAPSHOT, attempts)
                 previousEpoch = snapshot.epoch
                 previousTime = snapshot.capturedAtMs
                 if (!port.active(taskId, cancellationEpoch)) return Outcome.Stopped(StopReason.CANCELLED, attempts)

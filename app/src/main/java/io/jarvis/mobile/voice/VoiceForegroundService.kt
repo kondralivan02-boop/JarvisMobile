@@ -916,6 +916,7 @@ class VoiceForegroundService : Service(), RecognitionListener, TextToSpeech.OnIn
                     )
                     val localOutcome = AgentRuntime.executeLocal(
                         orchestrator = orchestrator,
+                        diagnosticVoiceTaskId = traceId,
                         store = conversationStore,
                         command = command,
                         match = localMatch,

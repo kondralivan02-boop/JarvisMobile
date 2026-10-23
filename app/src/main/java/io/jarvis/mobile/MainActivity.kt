@@ -428,6 +428,7 @@ class MainActivity : Activity() {
         }
         io.jarvis.mobile.cell.CellSettings.attach(this, settingsPanel)
         io.jarvis.mobile.localbrain.LocalBrainFeature.attach(this, settingsPanel)
+        io.jarvis.mobile.agent.runtime.CognitiveRuntimeSettings.attach(this, settingsPanel)
         if (io.jarvis.mobile.BuildConfig.APPLICATION_ID.endsWith(".lab")) {
             settingsPanel.addView(android.widget.Switch(this).apply {
                 text = "Локальный русский слух (экспериментальный)"

@@ -16,6 +16,8 @@ kotlinc \
   -include-runtime -d "$tmp/clarification.jar"
 java -jar "$tmp/clarification.jar"
 kotlinc \
+  "$repo_root/app/src/main/java/io/jarvis/mobile/agent/AgentExecutionPolicy.kt" \
+  "$repo_root/app/src/main/java/io/jarvis/mobile/agent/CognitivePlanSource.kt" \
   "$repo_root/tests/fixtures/android-volume/Context.kt" \
   "$repo_root/tests/fixtures/android-volume/AudioManager.kt" \
   "$repo_root/app/src/main/java/io/jarvis/mobile/agent/Action.kt" \

@@ -25,7 +25,8 @@ assert 'expectedEpoch = confirmationTicket.cancellationEpoch' in runtime
 assert orch.index('val confirmationBinding = engine.operationBinding(action)') < orch.index('val confirmation = engine.confirmationText(')
 assert 'confirmationBinding != engine.operationBinding(action)' in orch
 assert 'operationBinding = confirmationBinding' in orch
-assert 'OperationPreflight.inspect(shouldContinue)' in orch
+assert 'OperationPreflight.inspect(::active)' in orch
+assert 'fun active() = shouldContinue() && AgentCommandCancellation.isActive(presentationEpoch)' in orch
 assert 'operationPreflightDenied: OperationPreflight.Denial? = null' in orch
 assert 'operationPreflightDenied = preflight.denial' in orch
 assert 'if (confirmation != null && confirmationBinding != engine.operationBinding(action))' in orch

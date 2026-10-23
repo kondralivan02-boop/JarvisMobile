@@ -10,6 +10,7 @@ open class Context(
     var keyguard: KeyguardManager? = null,
     open var packageName: String = "io.jarvis.mobile.lab"
 ) {
+    open val applicationContext: Context get() = this
     companion object {
         const val AUDIO_SERVICE = "audio"
         const val CAMERA_SERVICE = "camera"

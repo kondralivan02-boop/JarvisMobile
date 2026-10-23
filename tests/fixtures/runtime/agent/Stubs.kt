@@ -11,7 +11,7 @@ object ConfirmationTicketGate {
     data class Ticket(val cancellationEpoch: Long, val cameraCaptureAuthorized: Boolean)
 }
 object LocalCommandRouter {
-    data class Match(val action: Action, val successReply: String)
+    data class Match(val action: Action, val successReply: String, val cognitiveGeneration: Long? = null)
     fun match(command: String): Match? = if (command == "фонарик") Match(Action.SetFlashlight(true), "Включено") else null
 }
 class AgentOrchestrator {
@@ -37,10 +37,10 @@ class AgentOrchestrator {
         onLocal?.invoke()
         return if (!allowAndroidActions) Result.failure(SecurityException("OwnerGate denied")) else localReturn
     }
-    fun run(session: OpenAiSession, model: String, userText: String,
+    fun run(session: OpenAiSession?, model: String, userText: String,
         conversation: List<Pair<String, String>> = emptyList(),
         allowAndroidActions: Boolean = true, attachmentName: String? = null,
         attachmentText: String? = null, attachmentImageDataUrls: List<String> = emptyList(),
-        shouldContinue: () -> Boolean = {true}, diagnosticVoiceTaskId: Long? = null
+        executionPolicy: AgentExecutionPolicy = AgentExecutionPolicy.stable(), stepSource: CognitivePlanSource? = null, shouldContinue: () -> Boolean = {true}, diagnosticVoiceTaskId: Long? = null
     ): Outcome { planCalls++; onPlan?.invoke(); return cloudReturn }
 }

@@ -1,0 +1,126 @@
+package io.jarvis.mobile.agent.runtime
+
+import android.content.Context
+import android.media.AudioManager
+import io.jarvis.mobile.BuildConfig
+import io.jarvis.mobile.agent.*
+import io.jarvis.mobile.openai.*
+import io.jarvis.mobile.storage.ConversationStore
+
+fun main() {
+    var checks = 0
+    fun verify(ok: Boolean, reason: String) { check(ok) { reason }; checks++ }
+    fun setup(): Triple<ActionEngine, OpenAiClient, AgentOrchestrator> {
+        AgentCommandCancellation.cancel()
+        BuildConfig.APPLICATION_ID = "io.jarvis.mobile.lab"
+        BuildConfig.COGNITIVE_RUNTIME_ENABLED = true
+        AndroidOperationAuthority.authorized = true
+        AndroidOperationAuthority.onCheck = null
+        val context = Context(AudioManager(0, 100))
+        CognitiveRuntimeFeature.initialize(context)
+        CognitiveRuntimeFeature.setEnabled(true)
+        val engine = ActionEngine(context); val client = OpenAiClient()
+        return Triple(engine, client, AgentOrchestrator(engine, client))
+    }
+    check(AgentExecutionGate.tryAcquire())
+    try {
+        for (reenable in listOf(false, true)) {
+            val (engine, _, orchestrator) = setup()
+            val command = "громкость 20 процентов"
+            val matched = checkNotNull(AgentRuntime.matchLocal(command, observeShadow = false))
+            CognitiveRuntimeFeature.setEnabled(false)
+            if (reenable) CognitiveRuntimeFeature.setEnabled(true)
+            val stale = AgentRuntime.executeLocal(orchestrator, ConversationStore(), command, matched, true) { true }
+            verify(stale.result.isFailure && engine.executed.isEmpty(),
+                "OFF/re-enable after routing must never fall back to direct full-target execution")
+        }
+        setup()
+        CognitiveRuntimeFeature.setEnabled(false)
+        verify(AgentRuntime.matchLocal("громкость 20 процентов", observeShadow = false) == null, "OFF preserves routing")
+        for (length in listOf(8, 12, 20)) {
+            val (engine, client, orchestrator) = setup()
+            engine.visionWanted = true
+            val command = "громкость $length процентов"
+            val match = checkNotNull(AgentRuntime.matchLocal(command, observeShadow = false))
+            val voiceId = 500_000L + length
+            val outcome = AgentRuntime.executeLocal(orchestrator, ConversationStore(), command, match, true,
+                diagnosticVoiceTaskId = voiceId) { true }
+            verify(outcome.result.isSuccess, "local goal must finish: ${outcome.result}")
+            verify(engine.executed.size == length && engine.context.audio!!.index == length, "real Core path length=$length")
+            verify(client.calls == 0, "local reasoning never calls cloud")
+            verify(engine.captures == 0, "native volume path never captures screen/vision")
+            val ledger = TaskEvidenceLedger.recent(1).single()
+            verify(ledger.id == voiceId && ledger.actionReceipts.total == length && ledger.status == TaskEvidenceLedger.Status.RETURNED_UNVERIFIED,
+                "actual ledger preserves each action without confirming whole-goal causality")
+            verify(outcome.evidence != io.jarvis.mobile.diagnostics.VoiceTaskTrace.Evidence.STATE_CONFIRMED,
+                "do not infer whole-goal causality from a returned string")
+        }
+        for (kind in listOf("permission", "owner", "stop", "disable", "executor", "confirmation", "no_progress")) {
+            val (engine, _, orchestrator) = setup()
+            when (kind) {
+                "permission" -> engine.permission = false
+                "owner" -> AndroidOperationAuthority.authorized = false
+                "stop" -> engine.onPreflight = { AgentCommandCancellation.cancel() }
+                "disable" -> engine.onPreflight = { CognitiveRuntimeFeature.setEnabled(false) }
+                "executor" -> engine.fail = true
+                "confirmation" -> engine.requireConfirmation = true
+                "no_progress" -> engine.mutate = false
+            }
+            val command = "громкость 20 процентов"
+            val match = checkNotNull(AgentRuntime.matchLocal(command, observeShadow = false))
+            val outcome = runCatching {
+                AgentRuntime.executeLocal(orchestrator, ConversationStore(), command, match, true) { true }
+            }
+            verify(outcome.isFailure || outcome.getOrThrow().result.isFailure, "must stop: $kind")
+            verify(engine.executed.size <= if (kind == "no_progress") 1 else 0, "no extra dispatch: $kind")
+        }
+        run {
+            val (engine, _, orchestrator) = setup()
+            engine.onPreflight = { engine.context.audio!!.index = 1; engine.onPreflight = null }
+            val command = "громкость 20 процентов"
+            val result = AgentRuntime.executeLocal(orchestrator, ConversationStore(), command,
+                checkNotNull(AgentRuntime.matchLocal(command, observeShadow = false)), true) { true }
+            verify(result.result.isSuccess && engine.executed.size == 19 && engine.executed.first() == Action.SetVolume(2),
+                "stale proposal discarded; native state recaptured and remaining goal replanned")
+        }
+        for (length in listOf(8, 12, 20)) {
+            val (engine, client, orchestrator) = setup(); client.stepCount = length
+            val result = AgentRuntime.plan(orchestrator, ConversationStore(), OpenAiSession(), "test", "тестовая последовательность", true) { true }
+            verify(engine.executed.size == length && client.calls == length + 1, "cloud sequence $length: ${result.results}")
+            verify(result.reply != "Готово", "cloud text must not attest a whole goal")
+        }
+        run {
+            val (engine, client, orchestrator) = setup(); client.stepCount = 20
+            CognitiveRuntimeFeature.setEnabled(false)
+            AgentRuntime.plan(orchestrator, ConversationStore(), OpenAiSession(), "test", "test", true) { true }
+            verify(engine.executed.size == 4, "OFF keeps stable four-action budget")
+        }
+        run {
+            val (engine, client, orchestrator) = setup(); client.stepCount = 20; client.repeatSame = true
+            val result = AgentRuntime.plan(orchestrator, ConversationStore(), OpenAiSession(), "test", "test", true) { true }
+            verify(engine.executed.size <= 2 && result.results.last().startsWith("STOPPED"), "cloud repeated/no-progress must stop")
+        }
+        run {
+            val (engine, client, orchestrator) = setup(); client.stepCount = 20
+            val result = orchestrator.run(OpenAiSession(), "test", "test",
+                executionPolicy = AgentExecutionPolicy.forLab(BuildConfig.APPLICATION_ID, true, maxCloudRequests = 2))
+            verify(client.calls == 2 && engine.executed.size == 2 && result.results.last() == "STOPPED: CLOUD_BUDGET", "HTTP attempts bounded separately")
+        }
+        for (kind in listOf("stop", "disable", "permission", "executor", "deadline")) {
+            val (engine, client, orchestrator) = setup(); client.stepCount = 20
+            when (kind) {
+                "stop" -> client.onAttempt = { AgentCommandCancellation.cancel() }
+                "disable" -> client.onAttempt = { CognitiveRuntimeFeature.setEnabled(false) }
+                "permission" -> engine.permission = false
+                "executor" -> engine.fail = true
+                "deadline" -> client.onAttempt = { Thread.sleep(1100) }
+            }
+            val result = if (kind == "deadline") orchestrator.run(OpenAiSession(), "test", "test",
+                executionPolicy = AgentExecutionPolicy.forLab(BuildConfig.APPLICATION_ID, true, maxDurationMs = 1000))
+            else AgentRuntime.plan(orchestrator, ConversationStore(), OpenAiSession(), "test", "test", true) { true }
+            verify(engine.executed.isEmpty(), "cloud $kind cannot dispatch")
+            verify(result.results.none { it == "GOAL_OBSERVED_UNATTRIBUTED" }, "cloud $kind cannot confirm goal")
+        }
+    } finally { CognitiveRuntimeFeature.setEnabled(false); AgentExecutionGate.release() }
+    println("CG05 REAL RUNTIME/ORCHESTRATOR HOST: PASS checks=$checks; Android engine/client=FIXTURES; device=NOT_RUN")
+}

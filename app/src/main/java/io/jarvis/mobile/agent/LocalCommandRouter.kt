@@ -5,7 +5,8 @@ import java.util.Locale
 object LocalCommandRouter {
     data class Match(
         val action: Action,
-        val successReply: String
+        val successReply: String,
+        val cognitiveGeneration: Long? = null
     )
 
     fun match(raw: String): Match? {

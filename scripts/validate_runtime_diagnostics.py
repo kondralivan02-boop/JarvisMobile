@@ -95,7 +95,8 @@ require("SetFlashlight(enabled=" in voice and "SetFlashlight(enabled=" in orches
 require("if (diagnosticVoiceTaskId != null) VoiceDiagnosticSession.recordStage(" in orchestrator,
         "Text-chat planner must not create misleading voice diagnostic entries")
 ledger = read("app/src/main/java/io/jarvis/mobile/agent/runtime/TaskEvidenceLedger.kt")
-require("TaskEvidenceLedger.recordActionResult(diagnosticVoiceTaskId, action, execution)" in orchestrator
+require("TaskEvidenceLedger.recordActionResult(evidenceTaskId, action, execution)" in orchestrator
+        and "val evidenceTaskId = diagnosticVoiceTaskId ?: stepSource?.taskId" in orchestrator
         and "fun recordActionResult(id: Long, action: Action, result: Result<String>)" in ledger,
         "Voice cloud actions must write actual typed receipts to the passive task ledger")
 require("actions_total=" in ledger and "actions_state_confirmed=" in ledger

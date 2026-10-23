@@ -19,8 +19,14 @@ require("var executedActions = 0" in orch,
         "Agent must track executed Android actions separately from planner rounds")
 require("executedActions += 1" in orch,
         "Executed action counter must advance only after execution")
-require("executedActions >= MAX_ANDROID_ACTIONS" in orch,
-        "Agent must hard-stop before executing an action past the Android action budget")
+require("executedActions >= maxActions" in orch and
+        "else MAX_ANDROID_ACTIONS" in orch and "else MAX_PLANNER_ROUNDS" in orch,
+        "Agent must hard-stop under policy limits; stable must retain 4/5")
+policy = (ROOT / "app/src/main/java/io/jarvis/mobile/agent/AgentExecutionPolicy.kt").read_text()
+require('packageId != "io.jarvis.mobile.lab" || !optedIn' in policy and
+        'AgentExecutionPolicy(false, 4, 5,' in policy and
+        '"CLOUD_BUDGET"' in policy and '"DEADLINE"' in policy and '"REPEATED_STEP"' in policy,
+        "Expanded budget requires exact Lab opt-in, bounded time/HTTP and repeat checks")
 require("maximum Android actions reached" in orch,
         "Hard action-budget stop must be explicit in diagnostics")
 require("No more Android actions may be executed for this command" in orch,

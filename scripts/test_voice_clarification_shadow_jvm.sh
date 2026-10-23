@@ -6,6 +6,8 @@ command -v java >/dev/null || { echo 'BLOCKED: missing java' >&2; exit 2; }
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 kotlinc \
+  "$repo_root/app/src/main/java/io/jarvis/mobile/agent/AgentExecutionPolicy.kt" \
+  "$repo_root/app/src/main/java/io/jarvis/mobile/agent/CognitivePlanSource.kt" \
   "$repo_root/tests/fixtures/android-volume/Context.kt" \
   "$repo_root/tests/fixtures/android-volume/AudioManager.kt" \
   "$repo_root/app/src/main/java/io/jarvis/mobile/agent/Action.kt" \

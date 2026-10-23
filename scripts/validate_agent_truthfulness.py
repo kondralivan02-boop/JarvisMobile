@@ -14,14 +14,14 @@ def require(ok: bool, message: str) -> None:
     if not ok:
         errors.append(message)
 
-require('val plannedReply = root.optString("reply", "")' in orch,
+require('val plannedReply = root?.optString("reply", "").orEmpty()' in orch,
         "Planner reply must be separated from verified execution state")
 require('val previousFailed =' in orch and 'startsWith("ERROR:")' in orch,
         "Failed Android execution must be detected before final reply")
 final_reply = orch[orch.find("finalReply = when {"):orch.find("return Outcome(", orch.find("finalReply = when {"))]
 require(
     "previousFailed ->" in final_reply
-    and final_reply.find("previousFailed ->") < final_reply.find("plannedReply.ifBlank"),
+    and final_reply.find("previousFailed ->") < final_reply.find("CloudNoActionReply.resolve("),
     "Failure state must override planner wording",
 )
 require('"Не удалось выполнить одно из действий"' in final_reply,

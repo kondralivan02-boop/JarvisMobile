@@ -28,10 +28,10 @@ class AgentOrchestrator {
         }
     }
     @Suppress("UNUSED_PARAMETER")
-    fun run(session: OpenAiSession, model: String, userText: String,
-            conversation: List<Pair<String, String>>, allowAndroidActions: Boolean,
-            attachmentName: String?, attachmentText: String?, attachmentImageDataUrls: List<String>,
-            diagnosticVoiceTaskId: Long? = null,
+    fun run(session: OpenAiSession?, model: String, userText: String,
+            conversation: List<Pair<String, String>> = emptyList(), allowAndroidActions: Boolean = true,
+            attachmentName: String? = null, attachmentText: String? = null, attachmentImageDataUrls: List<String> = emptyList(),
+            diagnosticVoiceTaskId: Long? = null, executionPolicy: AgentExecutionPolicy = AgentExecutionPolicy.stable(), stepSource: CognitivePlanSource? = null,
             shouldContinue: () -> Boolean): Outcome {
         lastDiagnosticVoiceTaskId = diagnosticVoiceTaskId
         return Outcome()
@@ -69,6 +69,9 @@ object BuildConfig {
 }
 KOTLIN
 kotlinc \
+  "$repo_root/app/src/main/java/io/jarvis/mobile/agent/AgentExecutionPolicy.kt" \
+  "$repo_root/app/src/main/java/io/jarvis/mobile/agent/CognitivePlanSource.kt" \
+  "$repo_root/tests/fixtures/runtime/core/CognitiveRuntimeFeature.kt" \
   "$repo_root/tests/fixtures/android-volume/Context.kt" \
   "$repo_root/tests/fixtures/android-volume/AudioManager.kt" \
   "$src/agent/Action.kt" \

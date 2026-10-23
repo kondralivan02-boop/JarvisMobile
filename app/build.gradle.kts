@@ -9,6 +9,8 @@ val ownerDeviceSha256 = envOrProperty("JARVIS_OWNER_DEVICE_SHA256")
 val ownerAccountSha256 = envOrProperty("JARVIS_OWNER_ACCOUNT_SHA256")
 val labTaskFlowFlag = envOrProperty("JARVIS_LAB_TASK_FLOW_ENABLED")
 val labLocalBrainFlag = envOrProperty("JARVIS_LAB_LOCAL_BRAIN_SHADOW_ENABLED")
+val labCognitiveFlag = envOrProperty("JARVIS_LAB_COGNITIVE_RUNTIME_ENABLED")
+require(labCognitiveFlag in listOf("", "true", "false"))
 val sha256Hex = Regex("^[0-9a-fA-F]{64}$")
 val gitSha = Regex("^[0-9a-fA-F]{40}$")
 val allowDirtyBuild = envOrProperty("JARVIS_ALLOW_DIRTY_BUILD") == "true"
@@ -90,6 +92,7 @@ android {
         // Experimental coordination never affects ordinary stable variants.
         buildConfigField("boolean", "TASK_FLOW_ENABLED", "false")
         buildConfigField("boolean", "LOCAL_BRAIN_SHADOW_ENABLED", "false")
+        buildConfigField("boolean", "COGNITIVE_RUNTIME_ENABLED", "false")
         // Standalone cognitive diagnostic APK only. Lab/stable stay false.
         buildConfigField("boolean", "COGNITIVE_DIAGNOSTICS_STANDALONE", "false")
 
@@ -123,6 +126,7 @@ android {
             // Explicit owner-controlled test builds only. Defaults OFF.
             buildConfigField("boolean", "TASK_FLOW_ENABLED", (labTaskFlowFlag == "true").toString())
             buildConfigField("boolean", "LOCAL_BRAIN_SHADOW_ENABLED", (labLocalBrainFlag == "true").toString())
+            buildConfigField("boolean", "COGNITIVE_RUNTIME_ENABLED", (labCognitiveFlag == "true").toString())
             matchingFallbacks += listOf("debug")
             // This experimental Lab targets the ARM64 Galaxy A52. Other variants
             // retain their ABI configuration; omit unused speech runtime binaries.
@@ -161,6 +165,11 @@ android {
 }
 
 // Local speech runtime and licensed model assets belong exclusively to Lab.
+androidComponents.onVariants(androidComponents.selector().withBuildType("lab")) { variant ->
+    // Lab experiment update only; stable and diagnostics packaging are untouched.
+    variant.outputs.forEach { it.versionCode.set(13) }
+}
+
 val prepareHearingModels by tasks.registering(Exec::class) {
     workingDir(rootProject.projectDir)
     // The portable Windows builder passes its verified interpreter explicitly.

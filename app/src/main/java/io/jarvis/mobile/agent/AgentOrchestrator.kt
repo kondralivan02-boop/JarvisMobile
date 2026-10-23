@@ -44,7 +44,7 @@ class AgentOrchestrator(
     }
 
     fun run(
-        session: OpenAiSession,
+        session: OpenAiSession?,
         model: String,
         userText: String,
         conversation: List<Pair<String, String>> = emptyList(),
@@ -53,9 +53,25 @@ class AgentOrchestrator(
         attachmentText: String? = null,
         attachmentImageDataUrls: List<String> = emptyList(),
         diagnosticVoiceTaskId: Long? = null,
+        stepSource: CognitivePlanSource? = null,
+        executionPolicy: AgentExecutionPolicy = AgentExecutionPolicy.stable(),
         shouldContinue: () -> Boolean = { true }
     ): Outcome {
         val presentationEpoch = AgentCommandCancellation.snapshot()
+        val policy = if (io.jarvis.mobile.BuildConfig.APPLICATION_ID == "io.jarvis.mobile.lab" &&
+            executionPolicy.expanded) executionPolicy else AgentExecutionPolicy.stable()
+        if (stepSource != null && !policy.expanded) return Outcome(
+            "Когнитивный эксперимент выключен.", listOf("BLOCKED: cognitive experiment OFF"))
+        val maxActions = if (policy.expanded) policy.maxActions else MAX_ANDROID_ACTIONS
+        val maxRounds = if (policy.expanded) policy.maxRounds else MAX_PLANNER_ROUNDS
+        val budget = policy.budget()
+        val evidenceTaskId = diagnosticVoiceTaskId ?: stepSource?.taskId
+        if (stepSource != null) {
+            TaskEvidenceLedger.begin(stepSource.taskId)
+            TaskEvidenceLedger.route(stepSource.taskId, TaskEvidenceLedger.Route.LOCAL)
+        }
+        fun active() = shouldContinue() && AgentCommandCancellation.isActive(presentationEpoch) &&
+            (stepSource?.active() ?: true)
         // Per-call flight-recorder ID is independent of voice task IDs.
         val timingRunId = AgentStepTelemetry.beginRun()
         val commandIntent = IntentClassifier.classify(userText)
@@ -77,16 +93,23 @@ class AgentOrchestrator(
         var explicitPhotoCapturesRemaining =
             if (userExplicitlyRequestedPhoto(userText)) 1 else 0
 
+        fun stopped(reason: String) = Outcome(
+            "Задача остановлена без подтверждённого завершения: $reason.",
+            results + "STOPPED: $reason", openAiRequestCount = openAiRequestCount)
+
         val recordOpenAiRequest = {
+            budget.beforeCloud(openAiRequestCount)?.let { throw AgentExecutionPolicy.Exhausted(it) }
+            if (!active()) throw java.util.concurrent.CancellationException("Planner cancelled")
             openAiRequestCount += 1
         }
 
-        for (round in 0 until MAX_PLANNER_ROUNDS) {
+        for (round in 0 until maxRounds) {
+            budget.check()?.let { return stopped(it) }
             if (diagnosticVoiceTaskId != null) VoiceDiagnosticSession.recordStage(
                 VoiceDiagnosticSession.Stage.PLANNER_ROUND,
                 "task=$diagnosticVoiceTaskId round=${round + 1} action_count=$executedActions"
             )
-            if (!shouldContinue()) {
+            if (!active()) {
                 results += "CANCELLED: command lifecycle ended"
                 return Outcome(
                     reply = "",
@@ -96,8 +119,23 @@ class AgentOrchestrator(
             }
 
             val actionBudgetExhausted =
-                executedActions >= MAX_ANDROID_ACTIONS
+                executedActions >= maxActions
             io.jarvis.mobile.ui.RuntimePresentation.thinking(presentationEpoch)
+            val cognitiveDecision = try { stepSource?.next() }
+            catch (_: java.util.concurrent.CancellationException) {
+                return Outcome("", results + "CANCELLED: cognitive observation", openAiRequestCount = openAiRequestCount)
+            } catch (_: Exception) { return stopped("OBSERVATION_UNAVAILABLE") }
+            if (!active()) return Outcome("", results + "CANCELLED: cognitive lifecycle", openAiRequestCount = openAiRequestCount)
+            when (cognitiveDecision) {
+                CognitivePlanSource.Decision.GoalObserved -> {
+                    if (stepSource != null) TaskEvidenceLedger.modelReturned(stepSource.taskId)
+                    return Outcome(
+                        "Целевое состояние наблюдается. Выполнено шагов: $executedActions. Причинность отдельно не подтверждена.",
+                        results + "GOAL_OBSERVED_UNATTRIBUTED", openAiRequestCount = openAiRequestCount)
+                }
+                is CognitivePlanSource.Decision.Stop -> return stopped(cognitiveDecision.reason)
+                else -> Unit
+            }
 
             val requestText = if (round == 0) {
                 userText
@@ -129,14 +167,14 @@ class AgentOrchestrator(
                 }
             }
 
-            val screenSummary = AgentStepTelemetry.measure(
+            val screenSummary = if (stepSource != null) "" else AgentStepTelemetry.measure(
                 timingRunId, round + 1, executedActions,
                 AgentStepTelemetry.Stage.SCREEN_OBSERVATION
             ) {
                 observeScreenAfterTransition(
                     previousAction = previousAction,
                     previousResult = previousResult,
-                    shouldContinue = shouldContinue
+                    shouldContinue = ::active
                 )
             }
             // Package observation confirms only foreground transition, not
@@ -159,7 +197,7 @@ class AgentOrchestrator(
                 )
             }
             val screenImage = if (
-                engine.shouldUseVision(
+                stepSource == null && engine.shouldUseVision(
                     screenSummary,
                     previousResult
                 )
@@ -172,7 +210,7 @@ class AgentOrchestrator(
                 null
             }
 
-            val raw = try {
+            val raw = if (stepSource != null) null else try {
                 AgentStepTelemetry.measure(
                     timingRunId, round + 1, executedActions,
                     AgentStepTelemetry.Stage.CLOUD_REQUEST
@@ -180,7 +218,7 @@ class AgentOrchestrator(
                 if (screenImage != null) {
                     runCatching {
                         client.askForActionPlan(
-                            session = session,
+                            session = requireNotNull(session),
                             model = model,
                             userText = requestText,
                             screenSummary = screenSummary,
@@ -196,7 +234,7 @@ class AgentOrchestrator(
                             throw it
                         }
                         client.askForActionPlan(
-                            session = session,
+                            session = requireNotNull(session),
                             model = model,
                             userText = requestText,
                             screenSummary = screenSummary,
@@ -209,7 +247,7 @@ class AgentOrchestrator(
                     }
                 } else {
                     client.askForActionPlan(
-                        session = session,
+                        session = requireNotNull(session),
                         model = model,
                         userText = requestText,
                         screenSummary = screenSummary,
@@ -221,6 +259,8 @@ class AgentOrchestrator(
                     )
                 }
                 }
+            } catch (limit: AgentExecutionPolicy.Exhausted) {
+                return stopped(limit.reason)
             } catch (error: OpenAiHttpException) {
                 if (error.statusCode == 429) {
                     val retryAfter =
@@ -242,7 +282,7 @@ class AgentOrchestrator(
                 throw error
             }
 
-            if (!shouldContinue()) {
+            if (!active()) {
                 results += "CANCELLED: command lifecycle ended"
                 return Outcome(
                     reply = "",
@@ -251,11 +291,11 @@ class AgentOrchestrator(
                 )
             }
 
-            val root = JSONObject(raw)
-            val plannedReply = root.optString("reply", "")
-            val actions = root.optJSONArray("actions")
+            val root = raw?.let { JSONObject(it) }
+            val plannedReply = root?.optString("reply", "").orEmpty()
+            val actions = root?.optJSONArray("actions")
 
-            if (actions == null || actions.length() == 0) {
+            if (stepSource == null && (actions == null || actions.length() == 0)) {
                 if (diagnosticVoiceTaskId != null) VoiceDiagnosticSession.recordStage(
                     VoiceDiagnosticSession.Stage.PLANNER_FINISHED,
                     "task=$diagnosticVoiceTaskId action_count=$executedActions verification=not_inferred"
@@ -391,6 +431,10 @@ class AgentOrchestrator(
                     dispatchOnlyReply != null ->
                         dispatchOnlyReply
 
+                    policy.expanded && executedActions > 0 ->
+                        "Модель завершила план после $executedActions действий. " +
+                            "Выполнение всей пользовательской цели независимо не подтверждено."
+
                     else ->
                         CloudNoActionReply.resolve(
                             plannedReply = plannedReply,
@@ -486,18 +530,19 @@ class AgentOrchestrator(
                 )
             }
 
-            if (actions.length() > 1) {
+            if (actions != null && actions.length() > 1) {
                 results += "MODEL_WARNING: only the first action was accepted"
             }
 
-            val obj = actions.optJSONObject(0)
-                ?: return Outcome(
+            val obj = actions?.optJSONObject(0)
+            if (stepSource == null && obj == null) return Outcome(
                     reply = "Не удалось разобрать следующий шаг",
                     results = results + "ERROR: malformed planner action",
                     openAiRequestCount =
                         openAiRequestCount
                 )
-            val parsedAction = parseAction(obj)
+            val parsedAction = (cognitiveDecision as? CognitivePlanSource.Decision.Step)?.action
+                ?: obj?.let { parseAction(it) }
                 ?: return Outcome(
                     reply = "Получено неизвестное действие",
                     results = results + "ERROR: unknown planner action",
@@ -525,7 +570,7 @@ class AgentOrchestrator(
                 continue
             }
 
-            if (executedActions >= MAX_ANDROID_ACTIONS) {
+            if (executedActions >= maxActions) {
                 results += "STOPPED: maximum Android actions reached"
                 return Outcome(
                     reply =
@@ -534,6 +579,13 @@ class AgentOrchestrator(
                     openAiRequestCount = openAiRequestCount
                 )
             }
+
+            budget.beforeAction(action,
+                (cognitiveDecision as? CognitivePlanSource.Decision.Step)?.observationKey ?: (screenSummary +
+                    if (previousAction != null && previousResult != null &&
+                        LocalActionEvidence.classify(previousAction, Result.success(previousResult)) == VoiceTaskTrace.Evidence.STATE_CONFIRMED)
+                        "\nnative_readback=" + previousResult else ""),
+                executedActions)?.let { return stopped(it) }
 
             if (!allowAndroidActions) {
                 results += "ACTIONS_DISABLED: enrollment build"
@@ -586,7 +638,7 @@ class AgentOrchestrator(
             }
             // A changing, locked or unknown UI target is a refusal, not a worker crash.
             // Do not mask cancellation, retry an action, or weaken OwnerGate.
-            val preflight = OperationPreflight.inspect(shouldContinue) {
+            val preflight = OperationPreflight.inspect(::active) {
                 val confirmationBinding = engine.operationBinding(action)
                 val confirmation = engine.confirmationText(
                     action = action,
@@ -626,7 +678,7 @@ class AgentOrchestrator(
                 )
             }
 
-            if (!shouldContinue()) {
+            if (!active()) {
                 results += "CANCELLED: command lifecycle ended before Android action"
                 return Outcome(
                     reply = "",
@@ -634,6 +686,19 @@ class AgentOrchestrator(
                     openAiRequestCount = openAiRequestCount
                 )
             }
+
+            budget.check()?.let { return stopped(it) }
+            if (stepSource != null) {
+                val current = try { stepSource.stillCurrent(action) }
+                catch (_: Exception) { return stopped("OBSERVATION_UNAVAILABLE") }
+                if (!active()) return Outcome("", results + "CANCELLED: before native dispatch", openAiRequestCount = openAiRequestCount)
+                if (!current) {
+                    results += "REPLAN: native state changed before dispatch"
+                    continue // No action sent; the same bounded loop captures a fresh world.
+                }
+            }
+            budget.check()?.let { return stopped(it) }
+            if (!active()) return Outcome("", results + "CANCELLED: before native dispatch", openAiRequestCount = openAiRequestCount)
 
             // Only the flashlight Boolean is non-sensitive and essential to
             // distinguish an incorrect ON plan from an OFF plan. Never log
@@ -663,8 +728,8 @@ class AgentOrchestrator(
                     VoiceTaskTrace.Evidence.NONE -> AgentStepTelemetry.Outcome.RETURNED_UNVERIFIED
                 }
             )
-            if (diagnosticVoiceTaskId != null) {
-                TaskEvidenceLedger.recordActionResult(diagnosticVoiceTaskId, action, execution)
+            if (evidenceTaskId != null) {
+                TaskEvidenceLedger.recordActionResult(evidenceTaskId, action, execution)
             }
             if (diagnosticVoiceTaskId != null) VoiceDiagnosticSession.recordStage(
                 VoiceDiagnosticSession.Stage.ACTION_RESULT,
@@ -684,6 +749,7 @@ class AgentOrchestrator(
             previousResult = resultText
             previousAction = action
             executedActions += 1
+            if (policy.expanded && execution.isFailure) return stopped("EXECUTION_FAILED")
             if (
                 execution.isSuccess &&
                 isCameraCapture &&
