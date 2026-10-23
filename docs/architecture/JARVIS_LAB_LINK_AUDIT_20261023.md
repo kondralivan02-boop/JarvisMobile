@@ -143,3 +143,13 @@ SHA-256 stdout/stderr интеграционных запусков: baseline `c
 - [ ] Обновлённый Android Lab собран и проверен на Samsung A52 с замерами CPU/PSS/батареи (не доказано этим аудитом).
 
 Следующий агент сначала сверяет актуальный SHA, существующие коммиты/тесты, а затем устраняет **только подтверждённый разрыв**.
+
+## Малое исправление L-07 (23.10.2026)
+
+По отдельному поручению владельца L-05 и L-08 не изменялись. Просмотрены существующие границы L-01 (`CognitiveVolumeMeaningPort`), L-02 (`CognitiveAttentionGate`/`IsolatedCognitiveCycle`), L-03 (shadow/authority restrictions), L-04 (`CognitiveEvidenceReview`), L-06 (`LocalActionEvidence`) и L-07 (Stage C). Архитектурные ограничения L-01–L-04/L-06 не объявляются закрытыми и не обходятся ради мелкого исправления.
+
+Исправлен подтверждённый в предыдущем запуске дефект теста L-07: `concurrent cancel during propose rejects` запускал два потока через barrier, допускавший полное завершение proposal до отмены; затем после обоих join ошибочно требовал живого владельца для такого результата. Это давало ложное падение без нарушения runtime-контракта.
+
+В существующем `StageCHardeningAuditTest` два latch теперь останавливают post-reasoning live sample до повторной проверки ownership. Главный поток отменяет binding, затем разрешает продолжение. Все 40 повторений строго требуют `Rejected`, отсутствие ошибок рабочего потока и его завершение за ограниченное время. Допуск успешного proposal убран, проверки не ослаблены. Существующая отдельная проверка `stale OwnedProposal must not remain revealable after cancel` сохранена. Production-код и контрольная сумма исторического TaskContext не менялись.
+
+Фактически выполнено: `bash scripts/test_stage_c_real_shadow_continuity_jvm.sh` (Kotlin 1.9.0 / OpenJDK 17.0.20) — **PASS, exit 0**: pinned/current по 7 наборов плюс 2 общих, всего 16 JVM main. Исправленный probe прошёл 40 повторений для каждого варианта. SHA-256 stdout/stderr: `44739c274f60e273f6b8ddcf8bd2fe807f7f5efd0653ece8d360e313145591c3`. `git diff --check` — PASS. Android build/device не выполнялись. Изменены только существующий тест и эта запись аудита; push/merge/Actions не выполнялись.

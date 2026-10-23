@@ -166,23 +166,36 @@ fun main() {
         repeat(40) {
             TaskOwnershipContract.restart()
             val owned = bound()
-            val barrier = CyclicBarrier(2)
+            val sampled = java.util.concurrent.CountDownLatch(1)
+            val resume = java.util.concurrent.CountDownLatch(1)
             val result = AtomicReference<TaskOwnedReasoningGate.Verdict?>(null)
+            val failure = AtomicReference<Throwable?>(null)
             val proposer = Thread {
-                barrier.await(2, TimeUnit.SECONDS)
-                result.set(TaskOwnedReasoningGate.proposeIfOwned(owned, { liveOf(owned.binding) }, world(), 10_000))
+                try {
+                    var samples = 0
+                    result.set(TaskOwnedReasoningGate.proposeIfOwned(owned, {
+                        val live = liveOf(owned.binding)
+                        // Pause the post-reasoning sample, before ownership is
+                        // rechecked. STOP must complete before propose returns.
+                        if (++samples == 2) {
+                            sampled.countDown()
+                            check(resume.await(5, TimeUnit.SECONDS))
+                        }
+                        live
+                    }, world(), 10_000))
+                } catch (error: Throwable) { failure.set(error) }
             }
-            val canceller = Thread {
-                barrier.await(2, TimeUnit.SECONDS)
+            proposer.start()
+            try {
+                check(sampled.await(5, TimeUnit.SECONDS)) { "post-reasoning sample not reached" }
                 TaskOwnershipContract.cancel(owned.binding)
+            } finally {
+                resume.countDown()
+                proposer.join(5_000)
             }
-            proposer.start(); canceller.start()
-            proposer.join(); canceller.join()
-            val verdict = checkNotNull(result.get())
-            if (verdict is TaskOwnedReasoningGate.Verdict.OwnedProposal) {
-                check(TaskOwnershipContract.liveOwner() === owned.binding)
-            } else {
-                check(verdict is TaskOwnedReasoningGate.Verdict.Rejected)
+            check(!proposer.isAlive && failure.get() == null) { "proposer failure: ${failure.get()}" }
+            check(result.get() is TaskOwnedReasoningGate.Verdict.Rejected) {
+                "cancel during propose must reject: ${result.get()}"
             }
         }
     }
