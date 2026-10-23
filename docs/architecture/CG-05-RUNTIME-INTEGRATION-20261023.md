@@ -78,6 +78,13 @@ Two failures were reproduced and corrected during this implementation:
   exact source spelling. They were updated to check the stronger active/epoch
   predicate, policy boundaries and preserved voice receipt correlation.
 
+The first assembled intermediate had versionCode 8: a later pre-existing output
+callback overrode the newly added 13 callback. APK metadata verification caught
+this before signing/delivery. The duplicate was removed; the existing Lab-only
+version override is now 13, and the packaging validator requires one unambiguous
+Lab update version. The v8 intermediate is not a release. Stable stays 7 and the
+separate diagnostics variant stays 12.
+
 ## Actual verification / open blocker
 
 - Real AgentRuntime + AgentOrchestrator + native observer + Core/Handoff + ledger:

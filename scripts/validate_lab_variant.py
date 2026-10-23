@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Lab packaging contract only; build/install behavior must be checked on Android."""
 from pathlib import Path
+import re
 import xml.etree.ElementTree as ET
 
 root = Path(__file__).resolve().parents[1]
@@ -13,6 +14,8 @@ assert 'create("lab") {' in build
 assert 'initWith(getByName("debug"))' in build
 assert 'applicationIdSuffix = ".lab"' in build
 assert 'versionNameSuffix = "-lab"' in build
+lab_versions = re.findall(r'withBuildType\("lab"\).*?\.versionCode\.set\((\d+)\)', build, re.S)
+assert len(lab_versions) == 1 and int(lab_versions[0]) >= 13, "Lab requires one unambiguous update version >=13"
 assert '"OWNER_DEVICE_SHA256"' in build and '"OWNER_ACCOUNT_SHA256"' in build
 assert 'JARVIS_LAB_OWNER_DEVICE_SHA256' not in build
 assert 'JARVIS_LAB_OWNER_ACCOUNT_SHA256' not in build

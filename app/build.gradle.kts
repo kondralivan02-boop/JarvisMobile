@@ -165,11 +165,6 @@ android {
 }
 
 // Local speech runtime and licensed model assets belong exclusively to Lab.
-androidComponents.onVariants(androidComponents.selector().withBuildType("lab")) { variant ->
-    // Lab experiment update only; stable and diagnostics packaging are untouched.
-    variant.outputs.forEach { it.versionCode.set(13) }
-}
-
 val prepareHearingModels by tasks.registering(Exec::class) {
     workingDir(rootProject.projectDir)
     // The portable Windows builder passes its verified interpreter explicitly.
@@ -235,11 +230,11 @@ tasks.matching { it.name == "assembleDiagnosticsLab" }.configureEach {
     finalizedBy("assertDiagnosticsLabApplicationId")
 }
 
-// Lab updates independently at versionCode 8; stable stays at 7; diagnostics stays at 12.
+// Lab updates independently at versionCode 13; stable stays at 7; diagnostics stays at 12.
 extensions.configure<com.android.build.api.variant.ApplicationAndroidComponentsExtension>("androidComponents") {
     onVariants(selector().withBuildType("lab")) { variant ->
         variant.outputs.forEach { output ->
-            output.versionCode.set(8)
+            output.versionCode.set(13)
         }
     }
     onVariants(selector().withBuildType("diagnosticsLab")) { variant ->
