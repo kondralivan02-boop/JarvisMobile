@@ -1,0 +1,23 @@
+{
+  "commit": "2ce3f8326fb8c0d05a4751477a2aa5d71dcc6063",
+  "package": "io.jarvis.mobile.lab",
+  "version_code": 13,
+  "version_name": "0.7.0-dev-lab",
+  "bytes": 53480868,
+  "sha256": "f72fd5a3f71a67d1cea01237ffb27e4b5a14007e71d5afe5e60b665bf7af3be3",
+  "certificate_sha256": "297a3d23843cc7314f6b0337cf953456c96535081ca05d3ac2d9fe651e132d8b",
+  "android_build": "PASS",
+  "build_ref_verified": true,
+  "experiment_flags": {
+    "COGNITIVE_RUNTIME_ENABLED": "false",
+    "LOCAL_BRAIN_SHADOW_ENABLED": "false",
+    "TASK_FLOW_ENABLED": "false"
+  },
+  "device": "UNVERIFIED",
+  "lint": "NOT RUN",
+  "source_branch": "integration/lab-l05-l08-20261023",
+  "artifact_branch": "artifacts/jarvislab-l05-l08-v13-20261023",
+  "filename": "JarvisLab-L05-L08-2ce3f832-v13.apk",
+  "rebuilt": false,
+  "resigned": false
+}
