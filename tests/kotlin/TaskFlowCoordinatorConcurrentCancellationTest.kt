@@ -19,7 +19,8 @@ fun main() {
         assertions++
     }
 
-    fun scenario(route: TaskFlowCoordinator.Route, pauseAt: Pause, invalidate: Invalidate) {
+    fun scenario(route: TaskFlowCoordinator.Route, pauseAt: Pause, invalidate: Invalidate,
+                 preflightDecision: TaskFlowCoordinator.Preflight = TaskFlowCoordinator.Preflight.ALLOW) {
         val epoch = AtomicLong(7L)
         val generation = AtomicLong(3L)
         val optedIn = AtomicBoolean(true)
@@ -39,7 +40,7 @@ fun main() {
                 request = TaskFlowCoordinator.Request(route, 7L),
                 currentEpoch = { epoch.get() },
                 isActive = { optedIn.get() && generation.get() == capturedGeneration },
-                preflight = { barrier(Pause.PREFLIGHT); TaskFlowCoordinator.Preflight.ALLOW },
+                preflight = { barrier(Pause.PREFLIGHT); preflightDecision },
                 dispatch = { dispatches.incrementAndGet(); barrier(Pause.DISPATCH); "receipt" },
                 verify = { verifications.incrementAndGet(); barrier(Pause.VERIFY)
                     TaskFlowCoordinator.Evidence.CONFIRMED_BY_EXISTING_VERIFIER }
@@ -96,6 +97,12 @@ fun main() {
         scenario(TaskFlowCoordinator.Route.LOCAL, Pause.DISPATCH, Invalidate.OPT_OUT_AND_IN)
         scenario(TaskFlowCoordinator.Route.LOCAL, Pause.VERIFY, Invalidate.OPT_OUT_AND_IN)
         scenario(TaskFlowCoordinator.Route.PLANNER, Pause.VERIFY, Invalidate.STOP)
+        // STOP/opt-out during a denied or confirmation-required preflight must
+        // not return a stale BLOCKED/WAITING_CONFIRMATION status to the caller.
+        scenario(TaskFlowCoordinator.Route.LOCAL, Pause.PREFLIGHT, Invalidate.STOP,
+            TaskFlowCoordinator.Preflight.BLOCK)
+        scenario(TaskFlowCoordinator.Route.CONFIRMED_ACTION, Pause.PREFLIGHT, Invalidate.OPT_OUT_AND_IN,
+            TaskFlowCoordinator.Preflight.AWAIT_CONFIRMATION)
     }
     println("TASK FLOW CONCURRENT CANCELLATION JVM: PASS; assertions=$assertions; Android=NOT_RUN")
 }

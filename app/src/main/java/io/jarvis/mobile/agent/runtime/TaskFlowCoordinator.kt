@@ -53,12 +53,15 @@ object TaskFlowCoordinator {
 
         if (!active()) return stop(Stop.CANCELLED, false)
         stages.add(Stage.PREFLIGHT)
-        when (preflight()) {
+        val preflightResult = preflight()
+        // STOP or Lab opt-out may occur while preflight is checking policy.
+        // Cancellation takes precedence even when preflight denies or waits.
+        if (!active()) return stop(Stop.CANCELLED, false)
+        when (preflightResult) {
             Preflight.BLOCK -> return stop(Stop.BLOCKED, false)
             Preflight.AWAIT_CONFIRMATION -> return stop(Stop.WAITING_CONFIRMATION, false)
             Preflight.ALLOW -> Unit
         }
-        if (!active()) return stop(Stop.CANCELLED, false)
         stages.add(Stage.DISPATCH)
         // Authorization is still enforced inside the real ActionEngine, not here.
         val result = dispatch()
