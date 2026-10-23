@@ -282,9 +282,9 @@ object AgentRuntime {
                     executionPolicy = experimentalPolicy, shouldContinue = shouldContinue)
                 CognitiveRuntimeFeature.finish(cognitive, outcome)
                 when {
-                    outcome.results.lastOrNull() == "GOAL_OBSERVED_UNATTRIBUTED" -> Result.success(outcome.reply)
                     !cognitive.active() || outcome.results.any { it.startsWith("CANCELLED") } ->
                         Result.failure(java.util.concurrent.CancellationException("Cognitive task cancelled"))
+                    outcome.results.lastOrNull() == "GOAL_OBSERVED_UNATTRIBUTED" -> Result.success(outcome.reply)
                     outcome.results.lastOrNull() == "STOPPED: EXECUTION_FAILED" ->
                         Result.failure(IllegalStateException("Cognitive native action failed"))
                     else -> Result.failure(SecurityException(outcome.results.lastOrNull() ?: "COGNITIVE_STOPPED"))
