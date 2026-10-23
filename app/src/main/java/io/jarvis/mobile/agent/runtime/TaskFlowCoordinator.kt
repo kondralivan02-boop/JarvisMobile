@@ -47,7 +47,11 @@ object TaskFlowCoordinator {
         verify: (T) -> Evidence
     ): Outcome<T> {
         val stages = arrayListOf(Stage.ROUTED)
-        fun active(): Boolean = currentEpoch() == request.cancellationEpoch && isActive()
+        // Epoch and opt-in are sampled separately. Recheck the epoch after the
+        // active predicate so STOP during that callback cannot pass this gate.
+        // This does not reverse an already-started native dispatch.
+        fun active(): Boolean = currentEpoch() == request.cancellationEpoch &&
+            isActive() && currentEpoch() == request.cancellationEpoch
         fun stop(reason: Stop, dispatched: Boolean): Outcome.Stopped =
             Outcome.Stopped(reason, dispatched, stages.toList())
 
