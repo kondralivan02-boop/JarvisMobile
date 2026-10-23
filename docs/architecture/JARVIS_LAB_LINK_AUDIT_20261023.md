@@ -3,7 +3,7 @@
 **Назначение:** технический срез связей ЕДИНОГО Jarvis перед любым расширением функций.
 **Принцип:** [JARVIS_LAB_FOUNDATIONAL_NEURAL_LINK_PRINCIPLES.md](JARVIS_LAB_FOUNDATIONAL_NEURAL_LINK_PRINCIPLES.md).
 **Проверенный исходный срез:** `feature/lab-cg05-runtime-integration-20261023` @ `b4151154a3d7b531e6ca635a03dbb49729839fd8`.
-**Достоверность:** INSPECTED (прочитан исходный код и документы); JVM/Android/DEVICE не запускались в ходе составления карты.
+**Достоверность:** исходная карта — INSPECTED; последующая Stage C JVM-проверка на `705d1e9...` — PASS для pinned/current (см. результат ниже). Android/DEVICE не проверены.
 **Область:** уже существующие интерфейсы; не создавать отдельные AI-агенты, executor, event bus, тяжёлые фоновые процессы или словарь фраз.
 
 ## 1. Реальные связи, без подмены гипотез исполнением
@@ -46,8 +46,8 @@ LocalBrain работает в shadow. CELL не связано с Android-де�
 **L-06 / Trust boundary результата, PARTIAL.**
 `LocalActionEvidence` считает типизированный success для volume/torch по проверяемому формату строки от ActionEngine; это не универсальная независимая аттестация всех целей. `CognitiveRuntimeFeature` при совпадении состояния пишет `GOAL_OBSERVED_UNATTRIBUTED` (причинность не установлена). Не обещать конечное подтверждение без отдельного Android readback.
 
-**L-07 / Достоверность Stage C regression, TEST SCRIPT EXTENDED / NOT EXECUTED.**
-`scripts/test_stage_c_real_shadow_continuity_jvm.sh` по замыслу загружает `TaskContext.kt` из закреплённого старого commit `778af131...` и сверяет Git blob, а не компилирует текущий `TaskContext.kt` ветки. Это полезно как исторический contract test, **но даже PASS не докажет совместимость актуального runtime с мостами Stage C**. Существующий `scripts/test_stage_c_real_shadow_continuity_jvm.sh` теперь запускает одинаковые JVM-случаи поочерёдно против закреплённой исторической версии и актуального `TaskContext.kt` из checkout; pinned blob check сохранён. Изменён только тестовый скрипт; в этой сессии он **не исполнен**, фактический PASS пока не подтверждён. Не сливать экспериментальные ветки ради теста.
+**L-07 / Достоверность Stage C regression, JVM PASS / PINNED + CURRENT.**
+Изначально `scripts/test_stage_c_real_shadow_continuity_jvm.sh` проверял только `TaskContext.kt` из закреплённого commit `778af131...` и сверял Git blob. Такой исторический contract test сам по себе не доказывал совместимость актуального runtime с мостами Stage C. В baseline `705d1e9...` скрипт уже запускает одинаковые JVM-случаи поочерёдно против исторической и актуальной версий; pinned blob check сохранён. Теперь обе серии реально выполнены с PASS без изменения скрипта, runtime или тестов (подробности ниже). Ветки ради теста не сливались.
 
 ## 3. Последовательность без лишних модулей
 
@@ -59,12 +59,52 @@ LocalBrain работает в shadow. CELL не связано с Android-де�
 
 **Не делаем сейчас:** новую event bus, новый исполнитель, общий автотренинг весов, массовое CELL-подключение, Android-команды ради демонстрации. `Memory ≠ Permission`, `Intelligence ≠ Authority`.
 
-## Результат проверки тестового скрипта в текущей среде
+## Предыдущая попытка проверки (историческая запись)
 
 - **INSPECTED:** GitHub source `scripts/test_stage_c_real_shadow_continuity_jvm.sh` сверён по Git blob SHA-1 `7ea4f0581bf6b6d8cd8d8e1ab8acac3aa326d190` с точной локальной копией (`git hash-object` совпал).
 - **TESTED — BASH SYNTAX PASS:** `bash -n scripts/test_stage_c_real_shadow_continuity_jvm.sh` выполнен на точной побайтовой копии в изолированном каталоге.
 - **TESTED — JVM BLOCKED (exit 2):** попытка запуска `bash scripts/test_stage_c_real_shadow_continuity_jvm.sh` остановилась на `BLOCKED: pinned shadow commit unavailable locally: 778af13155108e2600795cd54cacfead420d5f61`. Доступны `kotlinc-jvm 1.9.0` и JDK 21, но **нет локального checkout / Git object**. Отсутствие полного checkout — реальный блокер, не ошибка Kotlin-теста.
 - **UNVERIFIED:** результаты Stage C на старом и текущем `TaskContext`, CG-05 host-регрессии, Android compile/build и устройство. Никаких GitHub Actions или Work/Codex не запускалось.
+
+## Подтверждённый результат Stage C JVM (23.10.2026)
+
+**СТАТУС: PASS.** Неизменённый `scripts/test_stage_c_real_shadow_continuity_jvm.sh` выполнен полностью, exit **0**. Исправления Kotlin-кода и тестов не потребовались. Предыдущий блокер отсутствующего Git-объекта для этой проверки устранён; запись выше сохранена как история первой попытки.
+
+Проверенный baseline: ветка `audit/jarvis-neural-link-circuit-20261023`, HEAD `705d1e9da6f0499e24a45386d1153a9453504dee`. До записи результата `git status --short` пуст. `origin` — `https://github.com/kondralivan02-boop/JarvisMobile.git`.
+
+Из-за отсутствия Git-авторизации обычный clone не выполнен. Через разрешённое подключение GitHub прочитаны Git commit/tree/blob records и восстановлена локальная shallow/sparse копия: 34 файла, необходимых для Stage C и обязательных инструкций. Все импортированные деревья, оба commit-объекта и каждый исходник проверены по исходному Git SHA-1; импорт подписанного исторического commit сохраняет его signature/payload. Отсутствующие несвязанные blobs и родительская история не загружались. Это не полный checkout и не полная проверка целостности репозитория. Никакие исторические исходники или контрольные суммы не изменялись.
+
+Подтверждены:
+
+- `git cat-file -e '778af13155108e2600795cd54cacfead420d5f61^{commit}'` — exit 0.
+- Исторический `TaskContext.kt`: blob `ee8a6ff8d9034970f7473bba5e86faa5324ab0d3`.
+- Актуальный `TaskContext.kt`: blob `ba14ee189160556a64044b7d7492576bbdf396e9`.
+- Неизменённый тестовый скрипт: blob `7ea4f0581bf6b6d8cd8d8e1ab8acac3aa326d190`.
+- Kotlin JVM compiler **1.9.0**, OpenJDK **17.0.20**. Compiler/runtime JAR получены из Maven Central, SHA-1 каждого сверён с опубликованным checksum. Инструменты находятся вне репозитория.
+
+Выполненная команда (после добавления установленного Kotlin в PATH):
+
+```bash
+bash scripts/test_stage_c_real_shadow_continuity_jvm.sh
+```
+
+| Набор / результат JVM | pinned | current |
+|---|---|---|
+| `STAGE_C_REAL_TASK_CONTEXT_PASS` | 23 checks | 23 checks |
+| `STAGE_C_VERTICAL_SIGNAL_FLOW_PASS` | 21 checks | 21 checks |
+| `STAGE_C_VOLUME_MEANING_PASS` | 22 checks | 22 checks |
+| `STAGE_C_MEANING_SOURCE_PASS` | 10 checks | 10 checks |
+| `TASK_OWNED_REASONING_GATE_PASS` | 20 checks | 20 checks |
+| `STAGE_C_HARDENING_AUDIT_PASS` | 10 probes, 0 failures | 10 probes, 0 failures |
+| `STAGE_C_RESIDUAL_HARDENING_PASS` | 13 probes, 0 failures | 13 probes, 0 failures |
+
+Общие завершающие наборы: `TASK_OWNERSHIP_CONTRACT_PASS checks=16`; `TASK_OWNERSHIP_AUDIT_PASS` (4 probes). Всего **16 успешных JVM-запусков тестовых main**; весь shell-скрипт завершился exit 0. SHA-256 полного stdout/stderr этого запуска: `44739c274f60e273f6b8ddcf8bd2fe807f7f5efd0653ece8d360e313145591c3`.
+
+Реально исполнены отрицательные сценарии: STOP до передачи и во время propose, смена владельца/поколения запроса, устаревшая ревизия смысла, чужие/совпадающие task IDs, подмена MODEL/CELL provenance, cloud ledger и непривилегированный synthetic world. Проверки не ослаблены; исходники runtime, мостов и тестов совпадают с baseline. Это ограниченное подтверждение существующих JVM-контрактов, не доказательство всех возможных конкурентных interleavings.
+
+Компилятор выдал по 5 предупреждений на вариант: 4 лишних cast и deprecated Java `isAccessible` в тесте. Ошибок компиляции/тестов нет; предупреждения не исправлялись ради расширения области работы.
+
+**Не проверено этим запуском:** L-05/CG-05 host integration, Android compile/assemble/lint, APK и устройство. Обучение весов, CELL-интеграция и новые Android-команды не выполнялись. Единственный агент и действующие ограничения authority сохранены; GitHub Actions, push, merge, reset/rebase/cherry-pick не выполнялись, `main` не изменялась.
 
 ## 4. Незакрытые условия приёмки
 
