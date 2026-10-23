@@ -46,6 +46,9 @@ LocalBrain работает в shadow. CELL не связано с Android-де�
 **L-06 / Trust boundary результата, PARTIAL.**
 `LocalActionEvidence` считает типизированный success для volume/torch по проверяемому формату строки от ActionEngine; это не универсальная независимая аттестация всех целей. `CognitiveRuntimeFeature` при совпадении состояния пишет `GOAL_OBSERVED_UNATTRIBUTED` (причинность не установлена). Не обещать конечное подтверждение без отдельного Android readback.
 
+**L-07 / Достоверность Stage C regression, OPEN.**
+`scripts/test_stage_c_real_shadow_continuity_jvm.sh` по замыслу загружает `TaskContext.kt` из закреплённого старого commit `778af131...` и сверяет Git blob, а не компилирует текущий `TaskContext.kt` ветки. Это полезно как исторический contract test, **но даже PASS не докажет совместимость актуального runtime с мостами Stage C**. Перед живой интеграцией нужен эквивалентный прогон текущего `TaskContext.kt` и проверка идентичности/STOP. Не подменять pinned source и не сливать экспериментальные ветки ради теста.
+
 ## 3. Последовательность без лишних модулей
 
 1. Зафиксировать эту карту как точку архитектуры: **не** переписывать целиком Cognitive Core, Hearing, CELL или модель.
