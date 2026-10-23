@@ -101,5 +101,62 @@ fun main() {
     // Plain mode should not persist either transcripts or Android state.
     checkCase(Flow.Outcome.Stopped(Flow.Stop.BLOCKED, false, emptyList()).stages.isEmpty(),
         "No implicit global task store")
+    // CG-05 opt-out can invalidate a Lab task without changing the STOP epoch.
+    // A subsequent opt-in must not resurrect the previous generation.
+    run {
+        var optedIn = true
+        var generation = 9L
+        val originalGeneration = generation
+        var labDispatches = 0
+        var labVerifications = 0
+        fun oldTask(during: () -> String): Flow.Outcome<String> = Flow.run(
+            request = Flow.Request(Flow.Route.LOCAL, 4),
+            currentEpoch = { 4L },
+            isActive = { optedIn && generation == originalGeneration },
+            preflight = { Flow.Preflight.ALLOW },
+            dispatch = { labDispatches++; during() },
+            verify = { labVerifications++; Flow.Evidence.CONFIRMED_BY_EXISTING_VERIFIER }
+        )
+        val disabledDuringDispatch = oldTask {
+            optedIn = false
+            generation++
+            "possibly dispatched"
+        }
+        checkCase(disabledDuringDispatch is Flow.Outcome.Stopped &&
+            disabledDuringDispatch.reason == Flow.Stop.CANCELLED &&
+            disabledDuringDispatch.dispatchMayHaveHappened,
+            "Lab opt-out during dispatch must cancel even if STOP epoch is unchanged")
+        checkCase((disabledDuringDispatch as Flow.Outcome.Stopped).stages ==
+            listOf(Flow.Stage.ROUTED, Flow.Stage.PREFLIGHT, Flow.Stage.DISPATCH) &&
+            labDispatches == 1 && labVerifications == 0,
+            "Lab opt-out after dispatch must not run verifier or claim response")
+        optedIn = true
+        val staleGeneration = oldTask { "must not dispatch" }
+        checkCase(staleGeneration is Flow.Outcome.Stopped &&
+            !staleGeneration.dispatchMayHaveHappened && labDispatches == 1,
+            "OFF-to-ON must not revive a previously captured Lab generation")
+        val freshGeneration = generation
+        val disabledDuringVerify = Flow.run(
+            request = Flow.Request(Flow.Route.LOCAL, 4),
+            currentEpoch = { 4L },
+            isActive = { optedIn && generation == freshGeneration },
+            preflight = { Flow.Preflight.ALLOW },
+            dispatch = { labDispatches++; "receipt" },
+            verify = {
+                labVerifications++
+                optedIn = false
+                generation++
+                Flow.Evidence.CONFIRMED_BY_EXISTING_VERIFIER
+            }
+        )
+        checkCase(disabledDuringVerify is Flow.Outcome.Stopped &&
+            disabledDuringVerify.reason == Flow.Stop.CANCELLED &&
+            disabledDuringVerify.dispatchMayHaveHappened,
+            "Lab opt-out during verification must not deliver stale evidence")
+        checkCase((disabledDuringVerify as Flow.Outcome.Stopped).stages ==
+            listOf(Flow.Stage.ROUTED, Flow.Stage.PREFLIGHT, Flow.Stage.DISPATCH, Flow.Stage.EVIDENCE) &&
+            labDispatches == 2 && labVerifications == 1,
+            "Lab opt-out during verification must not reach RESPONSE or retry dispatch")
+    }
     println("TASK FLOW COORDINATOR JVM: PASS; assertions=$assertions; realAndroid=NOT_RUN")
 }
