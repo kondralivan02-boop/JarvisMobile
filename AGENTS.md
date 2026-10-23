@@ -1,5 +1,7 @@
 # AGENTS.md — JarvisMobile
 
+> **MANDATORY FIRST READ FOR ALL AGENTS (including Work & Codex):** [Jarvis Lab — foundational neural-link architecture](docs/architecture/JARVIS_LAB_FOUNDATIONAL_NEURAL_LINK_PRINCIPLES.md). Jarvis is **ONE interconnected AI agent**, not a command dictionary, a separate Cognitive Core AI, or a bolt-on model. Preserve addressable signals, ownership, feedback, inhibition, resources and verified Android authority. **Work/Codex must never be started or handed off from ChatGPT without explicit owner permission. No GitHub Actions.**
+
 This file is the execution contract for coding agents working in this repository.
 
 ## Start here

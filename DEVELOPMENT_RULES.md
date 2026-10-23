@@ -1,5 +1,9 @@
 # Development rules — JarvisMobile
 
+## Foundational Jarvis Lab identity — mandatory for every agent and environment
+
+Read [Jarvis Lab foundational neural-link architecture](docs/architecture/JARVIS_LAB_FOUNDATIONAL_NEURAL_LINK_PRINCIPLES.md) **before** writing code, launching tasks or proposing architectural changes. Jarvis is ONE agent with specialized areas and addressable feedback-linked connections. Cognitive Core is a functional coordination/reasoning area, not a second full AI; own weights are integrated into the same organism. Do not add components or phrase templates without evidence and A52 cost measurement. This includes Work and Codex agents. **Never auto-launch Work/Codex without explicit owner approval; never run GitHub Actions.**
+
 These are project rules, not optional style suggestions.
 
 ## Execution

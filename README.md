@@ -1,5 +1,7 @@
 # Jarvis Mobile — personal Android/OpenAI assistant
 
+> **Architectural entry point for all future AI agents (Work/Codex included):** [ONE Jarvis, neural-like functional links and feedback](docs/architecture/JARVIS_LAB_FOUNDATIONAL_NEURAL_LINK_PRINCIPLES.md). Mandatory read before development. Do not replace the link-centric design with separate AI brains or thousands of commands. Work and Codex only with explicit owner permission.
+
 📘 **[Справочник на русском: возможности, команды, безопасность и диагностика](docs/USER_GUIDE_RU.md)**
 
 > The Russian user guide reflects the tested 0.7.0-dev source snapshot; its verified/unverified distinctions take precedence over older roadmap text below.

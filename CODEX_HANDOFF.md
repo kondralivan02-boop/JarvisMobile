@@ -1,5 +1,7 @@
 # JarvisMobile — current Codex handoff
 
+> **REQUIRED FIRST READ (applies to Work and Codex):** [Jarvis Lab foundational neural-link architecture](docs/architecture/JARVIS_LAB_FOUNDATIONAL_NEURAL_LINK_PRINCIPLES.md). This is the owner's defining product principle: **ONE agent**, addressable reciprocal/feedback-linked functional areas, own neural weights gradually integrated, Cognitive Core as one area (NOT second full AI), independent native Android evidence and minimal A52 overhead. Work/Codex use must be explicitly authorized by owner. No self-delegation, no GitHub Actions.
+
 > **Продуктовое решение владельца от 18.10.2026:** [docs/JARVIS_LAB_PRODUCT_DIRECTION.md](docs/JARVIS_LAB_PRODUCT_DIRECTION.md). Это контрольная точка развития **Jarvis Lab**: локальный агент для управления устройством; собственная компактная специализированная модель; OpenAI сохраняется как отключаемый облачный провайдер; приоритет — рабочий релиз. Документ не заменяет технические правила, тесты или текущий код.
 
 Updated: 2026-10-10
