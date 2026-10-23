@@ -54,7 +54,9 @@ object LocalBrainShadowObserver {
         val observer = sink ?: return
         val token = meaning.token
         if (text.isBlank() || text.length > 128 ||
-            meaning.meaning.downSteps == null || meaning.meaning.unsupported.isNotEmpty() ||
+            meaning.meaning.downSteps == null ||
+            meaning.meaning.conditions.isNotEmpty() || meaning.meaning.negations.isNotEmpty() ||
+            meaning.meaning.order.isNotEmpty() || meaning.meaning.unsupported.isNotEmpty() ||
             meaning.turns.size != 2 ||
             meaning.turns.any { it.origin != TaskContext.Origin.USER_TURN }) return
         val active = {
