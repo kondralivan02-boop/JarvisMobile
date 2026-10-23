@@ -19,7 +19,8 @@ object VoiceClarificationShadow {
         "пять" to 5, "шесть" to 6, "семь" to 7, "восемь" to 8,
         "девять" to 9, "десять" to 10
     )
-    private data class Pending(val token: TaskContext.MeaningToken, val startedMs: Long, val untilMs: Long)
+    private data class Pending(val token: TaskContext.MeaningToken, val startedMs: Long, val untilMs: Long,
+        val firstText: String)
     private var pending: Pending? = null
     private var ownedToken: TaskContext.MeaningToken? = null
 
@@ -63,7 +64,14 @@ object VoiceClarificationShadow {
                         current.token, it, TaskContext.Turn(turnId, TaskContext.Origin.USER_TURN)
                     )
                 }
-                if (filled == null) forget() else ownedToken = filled.token
+                if (filled == null) {
+                    forget()
+                } else {
+                    ownedToken = filled.token
+                    // The model observes the already-accepted task; it MUST NOT
+                    // reopen/close TaskContext or influence the Android route.
+                    LocalBrainShadowObserver.observeAcceptedMeaning(current.firstText, filled)
+                }
                 return filled
             }
         }
@@ -79,7 +87,7 @@ object VoiceClarificationShadow {
             return null
         }
         ownedToken = first.token
-        pending = Pending(first.token, nowMs, nowMs + WINDOW_MS)
+        pending = Pending(first.token, nowMs, nowMs + WINDOW_MS, normalized)
         return first
     }
 }
