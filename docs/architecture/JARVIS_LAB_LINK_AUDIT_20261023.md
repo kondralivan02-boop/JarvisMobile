@@ -1,0 +1,67 @@
+# Jarvis Lab — фактическая карта адресных связей и разрывов (23.10.2026)
+
+**Назначение:** технический срез связей ЕДИНОГО Jarvis перед любым расширением функций.
+**Принцип:** [JARVIS_LAB_FOUNDATIONAL_NEURAL_LINK_PRINCIPLES.md](JARVIS_LAB_FOUNDATIONAL_NEURAL_LINK_PRINCIPLES.md).
+**Проверенный исходный срез:** `feature/lab-cg05-runtime-integration-20261023` @ `b4151154a3d7b531e6ca635a03dbb49729839fd8`.
+**Достоверность:** INSPECTED (прочитан исходный код и документы); JVM/Android/DEVICE не запускались в ходе составления карты.
+**Область:** уже существующие интерфейсы; не создавать отдельные AI-агенты, executor, event bus, тяжёлые фоновые процессы или словарь фраз.
+
+## 1. Реальные связи, без подмены гипотез исполнением
+
+| Направление сигнала | Фактический путь и подтверждение в исходниках | Статус и граница |
+|---|---|---|
+| Hearing / распознавание → обработка обращения | `hearing/HearingEngine.kt`; `voice/VoiceForegroundService.kt` вызывает `AgentRuntime.matchLocal`, `executeLocal`, `plan` | **LIVE** — путь речи/команды есть. Это ещё не вызов `CognitiveAttentionGate` из живого голосового цикла. |
+| Адресный сигнал → внимание | `cognitive/CognitiveAttentionGate.kt` → `IsolatedCognitiveCycle.kt` | **ISOLATED**, детерминированный метаданный gate; `CANCEL` — advisory, не нативный STOP. Отдельного рабочего подключения к Hearing/Voice не подтверждено. |
+| Команда → модельная гипотеза | `AgentRuntime.matchLocal` → `LocalBrainShadowObserver.observe` → `LocalBrainFeature.enqueue` → `LocalBrainModel.infer` | **SHADOW / opt-in**, ограниченная модель. Модельная гипотеза не выбирает маршрут `AgentRuntime.matchLocal`. |
+| Модель → когнитивная гипотеза | `LocalBrainGoalAdapter.inspect/inspectHandoffReadOnly` → `GoalReasoningCore.propose` → `CognitiveStepHandoff.inspectReadOnly` | **READ-ONLY**. Привязка по известным случаям volume/torch; заявленные метки наблюдения не являются аттестацией. Нет разрешения на Android-выполнение. |
+| Структурированное значение → задача/владелец | `TaskContext.Meaning` → `CognitiveMeaningSnapshotBridge`, `TaskContinuityBridge`, `TaskOwnedReasoningGate` | **ISOLATED**. Meaning в текущем коде хранит `downSteps` и ограниченные поля; универсальное, без потерь, преобразование произвольного смысла в цель не доказано. Несколько identity разных контуров согласуются только в проверяемых сценариях. |
+| Цель → Android-план → одно действие | `CognitiveRuntimeFeature.match/create` → нативный `CognitiveAndroidVolumeObservation` → `GoalReasoningCore`/`CognitiveStepHandoff` → `CognitivePlanSource` → `AgentOrchestrator.run(stepSource)` → `ActionEngine` | **LAB OPT-IN** (флаг сборки + переключатель процесса), только `громкость N процентов`; нативные authority/confirmation/STOP остаются в существующем исполнителе. Не выдавать host-код за проверку устройства. |
+| Исполнение → наблюдение → следующая попытка | `AgentOrchestrator` записывает `TaskEvidenceLedger.recordActionResult`; `CognitiveRuntimeFeature.next` повторно читает Android volume при следующей итерации | **ЧАСТИЧНО LIVE** в узком Lab-пути; используется повторное реальное наблюдение, а не произвольная модельная строка. Универсальная goal-verification для Android отсутствует. |
+| Ledger/world → общая когнитивная обратная связь | `CognitiveEvidenceReview.inspect` → `GoalReasoningCore.propose`; `IsolatedCognitiveCycle` соединяет её с attention/owned reasoning | **ISOLATED / READ-ONLY**. Synthetic `World` и caller-label `DEVICE_ADAPTER` не подтверждают устройство; `GOAL_OBSERVED_CANDIDATE` не финальное исполнение. |
+| CELL → контекст | `cell/CellSettings.kt` → `LabCellMemory`/`CellStore`, выключена по умолчанию | **EXPERIMENTAL**. Не подаёт разрешения или команду в живой `AgentRuntime`. Самостоятельный глобальный проект CELL шире интеграции в Jarvis; не смешивать их масштабы. |
+| Weight Lab → активные веса Jarvis | `LocalBrainFeature` использует отдельный lab model-int8 asset; Weight Lab в отдельной исследовательской ветке | **НЕ ОБЪЕДИНЕНО**. Нельзя считать экспериментальные веса разрешёнными для Android или подтверждённой общей моделью. |
+
+**Словарь статусов:** LIVE — вызов в действующем исходном пути, но не свидетельство Android device PASS; SHADOW — наблюдение без влияния на маршрут; ISOLATED — тестовый контур без живого вызова; LAB OPT-IN — выключено по умолчанию; UNVERIFIED — свидетельств недостаточно.
+
+## 2. Доказанные проблемы на границах связей
+
+**L-01 / Сигнал понимания → общая цель, OPEN.**
+`TaskContext.Meaning` остаётся предметно узким (включая `downSteps`). `CognitiveRuntimeFeature.match` распознаёт жёсткую форму громкости, не использует полноценное значение из LocalBrain. Нельзя объявлять это универсальным пониманием задач и нельзя «лечить» словарём новых фраз.
+**Следующий допустимый шаг:** проверка одного корректного переноса смысла (включая ограничения/unknown/отрицания) через существующие контракты без Android-исполнения.
+
+**L-02 / Адресный сигнал слуха → внимание → владение задачей, OPEN.**
+`CognitiveAttentionGate` участвует в `IsolatedCognitiveCycle`, но реальный голосовой исполнитель не подключён к нему как к целостному принятому сигналу. STOP исполняется существующими маршрутами `VoiceForegroundService`; advisory attention STOP не заменяет их.
+**Следующий допустимый шаг:** read-only прослеживание сигналов и генераций с сохранением единственного владельца, без нового микрофонного сервиса.
+
+**L-03 / Модель/память → цель, HOLD.**
+LocalBrain работает в shadow. CELL не связано с Android-действиями. Это защитное ограничение, не дефект, который нужно обходить. Не активировать веса/CELL как исполнитель, не доверять synthetic provenance.
+
+**L-04 / Общая обратная связь, OPEN.**
+`CognitiveEvidenceReview` использует синтетический world в Stage C и ограничивает `MAX_ACTION_RECEIPTS=4`. Экспериментальный CG-05 допускает длинные серии (политика по умолчанию до 64 действий); полную проверку этих серий через `CognitiveEvidenceReview` заявлять нельзя. Не увеличивать лимит Review автоматически: сначала согласовать семантику receipts и бюджет реального контура.
+
+**L-05 / STOP → финализация доказательства, REPRODUCIBLE BY CODE, NEEDS REGRESSION.**
+В исходном `AgentOrchestrator.run` ветка `GoalObserved` заранее вызывает `TaskEvidenceLedger.modelReturned` до возвращения владельцу. `TaskEvidenceLedger.terminal` запрещает затем заменить `RETURNED_UNVERIFIED` на `CANCELLED`. В `CognitiveRuntimeFeature.finish` и `AgentRuntime.executeLocal` проверка `GOAL_OBSERVED_UNATTRIBUTED` стоит раньше свежей проверки STOP.
+**Минимальное исправление:** отложить финализацию до владельца, поставить STOP первым и добавить host-регрессию. Не создавать новую систему квитанций. Даже после этого реальная конкурентная гонка с поздним STOP требует дальнейшего device/runtime наблюдения.
+
+**L-06 / Trust boundary результата, PARTIAL.**
+`LocalActionEvidence` считает типизированный success для volume/torch по проверяемому формату строки от ActionEngine; это не универсальная независимая аттестация всех целей. `CognitiveRuntimeFeature` при совпадении состояния пишет `GOAL_OBSERVED_UNATTRIBUTED` (причинность не установлена). Не обещать конечное подтверждение без отдельного Android readback.
+
+## 3. Последовательность без лишних модулей
+
+1. Зафиксировать эту карту как точку архитектуры: **не** переписывать целиком Cognitive Core, Hearing, CELL или модель.
+2. Исправить **L-05** в уже существующей цепочке финализации + regression test. Не менять native authority и OwnerGate.
+3. На существующих контрактах доказать read-only маршрут адресного смысла: Hearing/TaskContext → актуальная цель → Core → handoff → simulated observations → обратная связь; проверить отмену/смену владельца, missing/negative/unsupported и ложный provenance. Не добавлять новых Android-команд.
+4. Только после PASS шагов 2–3 обоснованно решать, какой **первый** реальный разрыв заслуживает подключения; последующая Android Lab-интеграция — отдельный проверенный gate.
+5. До production: host/JVM → Android compile/assemble/lint → проверка реальной APK → Samsung A52/ресурсы. Проверки **не взаимозаменяемы**.
+
+**Не делаем сейчас:** новую event bus, новый исполнитель, общий автотренинг весов, массовое CELL-подключение, Android-команды ради демонстрации. `Memory ≠ Permission`, `Intelligence ≠ Authority`.
+
+## 4. Незакрытые условия приёмки
+
+- [ ] Воспроизводимый общий read-only сигнал проходит реальные типы `Meaning`/identity/goal/feedback без synthetic-origin escalation.
+- [ ] Просроченные события, другой владелец, STOP и отрицания прекращают обработку.
+- [ ] Сохранено разделение `proposal` → `execution` → `readback` → `goal completion`.
+- [ ] Испытаны статические контракты и фактические JVM/host тесты (команды/результаты записаны).
+- [ ] Обновлённый Android Lab собран и проверен на Samsung A52 с замерами CPU/PSS/батареи (не доказано этим аудитом).
+
+Следующий агент сначала сверяет актуальный SHA, существующие коммиты/тесты, а затем устраняет **только подтверждённый разрыв**.
