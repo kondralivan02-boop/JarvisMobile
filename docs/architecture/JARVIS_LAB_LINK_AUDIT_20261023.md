@@ -50,6 +50,17 @@ LocalBrain работает в shadow. CELL не связано с Android-де�
 **L-07 / Достоверность Stage C regression, JVM PASS / PINNED + CURRENT.**
 Изначально `scripts/test_stage_c_real_shadow_continuity_jvm.sh` проверял только `TaskContext.kt` из закреплённого commit `778af131...` и сверял Git blob. Такой исторический contract test сам по себе не доказывал совместимость актуального runtime с мостами Stage C. В baseline `705d1e9...` скрипт уже запускает одинаковые JVM-случаи поочерёдно против исторической и актуальной версий; pinned blob check сохранён. Теперь обе серии реально выполнены с PASS без изменения скрипта, runtime или тестов (подробности ниже). Ветки ради теста не сливались.
 
+**L-08 / Принятый голосовой смысл → Local Brain shadow: IMPLEMENTED IN LAB / ISOLATED JVM PASS / ANDROID UNVERIFIED.**
+В исходном живом голосовом пути `VoiceForegroundService.executeCommand` сначала принимает `VoiceClarificationShadow.observeAccepted`, затем вызывает `AgentRuntime.matchLocal(command, observeShadow = shadowMeaning == null)`. Это подавление **сохраняется**: обычный `LocalBrainShadowObserver.observe` открывает новую `TaskContext` и вытеснил бы смысл двух ходов. Только Voice владеет уже принятой задачей.
+
+**Минимальное подключение:** `VoiceClarificationShadow` после успешного второго пользовательского хода передаёт исходный текст первого хода и неизменённый `MeaningSnapshot` в новый default-метод существующего `LocalBrainShadowObserver.Sink.observeAcceptedMeaning`. Наблюдатель проверяет точное соответствие `TaskContext.meaning(token, epoch) == snapshot`, два USER_TURN, наличие количества и отсутствие условий, отрицаний, порядка и unsupported; при STOP, вытеснении владельца, подмене смысла или замене sink callback становится неактуальным. `LocalBrainFeature` использует уже существующий ограниченный one-worker/one-queue pool для inference, сверяет generation/epoch/meaning до и после загрузки весов. В borrowed-пути **нет `TaskContext.begin/advance/publish/close/cancel`, native preview, Android-dispatch, изменения маршрута или подтверждения результата**. Модельные гипотезы остаются только диагностикой. Исходная `LocalBrainFeature.enqueue` для независимо открытых задач сохраняет собственные стадии и cleanup. Загрузка модели, SHA-256 и зануление байтов вынесены в общую локальную helper-функцию без нового модуля. Lab opt-in/OFF по умолчанию сохраняется.
+
+**Соседняя существующая связь не дублирована:** `AgentRuntime.clarifyShadowMeaning` уже может отправлять двухходовое значение в `CognitiveShadowPort.observeExistingStructuredVolumeMeaning`. Он продолжает отдельно проверять trust и provenance и не делегирует Android authority модели. Передача в локальные веса **не заменяет** этот маршрут, не согласовывает автономно планы и не подтверждает результат устройства.
+
+**Проверки 23.10.2026 в текущей изолированной Linux/JVM-среде:** исходные `LocalBrainShadowObserver.kt`, `VoiceClarificationShadow.kt`, `LocalBrainFeature.kt`, `VoiceClarificationShadowTest.kt` сверены локальным `git hash-object` с исходными blob SHA GitHub. Компоненты скомпилированы Kotlin 1.9.0 с host Android-заглушками; `VOICE_CLARIFICATION_SHADOW_PASS 48`, `L08_BORROWED_ISOLATED_PASS 11`, `L08_VOICE_BORROWED_ISOLATED_PASS 14`. Кроме того, `L08_REAL_MODEL_BORROWED_HOST_PASS attempts=1 failures=0 native_previews=0`: использован исходный `LocalBrainFeature` и настоящие 79 099 байт `model-int8.bin` из ранее собранного Lab APK (SHA-256 совпал с `MODEL_SHA`); внешние Android/authority/GoalAdapter и `AgentRuntime` заменялись заглушками, `TaskContext` собран из проверенной текущей логики. Поэтому это **не** полный compile/runtime приложения.
+
+**НЕ ПРОВЕРЕНО:** обычный `bash scripts/test_voice_clarification_shadow_jvm.sh` с исходным `AgentRuntime` (нет полного checkout приватного repo в локальной среде), Gradle Android compile/build и Samsung A52. Упомянутые JVM PASS относятся только к ограниченной изолированной проверке. Нельзя повышать их до Android/device PASS или объявлять весь межмодульный контур завершённым. Следующий интеграционный gate: официальный JVM-скрипт → Android Lab compile/assemble → device-проверка. До них L-08 — **source-implemented, host-isolated tested; not Android-verified**.
+
 ## 3. Последовательность без лишних модулей
 
 1. Зафиксировать эту карту как точку архитектуры: **не** переписывать целиком Cognitive Core, Hearing, CELL или модель.
@@ -161,3 +172,42 @@ SHA-256 stdout/stderr интеграционных запусков: baseline `c
 В существующий `CognitiveRuntimeIntegrationTest` добавлена регрессия стабильной политики (Lab expansion OFF): первое Android-действие возвращает ошибку, следующее — успешный readback, затем модель отвечает «Готово». Проверяются три обращения к модели, один успешный dispatch, сохранение обоих результатов, итог «Не удалось выполнить одно из действий» и ledger `total=2, failed=1, stateConfirmed=1`. Реальные Runtime/Orchestrator/ledger исполняются на JVM, Android engine и модель — существующие fixtures. Сценарий не доказывает реальное состояние Android или общую аттестацию результата; L-06 остаётся PARTIAL. L-05/L-08 и их реализация не изменялись. Архитектура единого Jarvis и gates authority сохранены.
 
 Фактически выполнено: `bash scripts/test_cognitive_runtime_integration.sh` с проверенным `JARVIS_TEST_JSON_JAR` и Kotlin в PATH — **PASS, 65 checks, exit 0** (61 прежняя + 4 новых). SHA-256 stdout/stderr: `2feff4455d8df8f91170c71582d329b7791639aab8326fe699769a4c20903115`. `git diff --check` — PASS. Stage C не повторялся: production-код не изменён. Android build/device не запускались; push/merge/Actions не выполнялись.
+
+
+## Интеграция L-05–L-08: локальный Android gate, 23.10.2026
+
+Исходная точка: `test/l06-retain-action-failure-20261023` @
+`31a71dab88b98138f42877d5ee5de5421b1352c5`. В отдельную ветку
+`integration/lab-l05-l08-20261023` перенесён только итоговый L-08 diff
+от общего предка `705d1e9da6f0499e24a45386d1153a9453504dee` до
+`cb8afb3a91954af6e4cf14a017eacdc4c2b180a1`. Все пять файлов применились
+трёхсторонним патчем без конфликтов; записи L-05/L-06/L-07 сохранены.
+
+Код финализации STOP из `fb4a224`, AgentCommandCancellation, AgentRuntime,
+AgentOrchestrator и L-06 regression сохранены побайтно относительно базы.
+OwnerGate, Android authority, permissions и исполнители не изменялись.
+L-08 заимствует принятый смысл для ограниченного shadow inference; он не
+владеет голосовой задачей, не закрывает её и не даёт права Android dispatch.
+Флаги экспериментов по умолчанию не включаются.
+
+Фактически выполнено в полном checkout, Kotlin 2.2.10 / JDK 17:
+- `bash scripts/test_cognitive_runtime_integration.sh`: **65 PASS**,
+  включая конкурентную финализацию STOP и ошибку действия перед успехом.
+- `bash scripts/test_stage_c_real_shadow_continuity_jvm.sh`: **PASS**,
+  исторический pinned и текущий TaskContext; ownership-наборы тоже PASS.
+- `bash scripts/test_voice_clarification_shadow_jvm.sh`: **48 PASS**
+  с настоящим AgentRuntime, а не только ограниченной сборкой из L-08.
+- Валидаторы Lab local authority, Lab variant, operation authority,
+  confirmation lifecycle и shared runtime: **PASS**.
+- `git diff --check`: **PASS**.
+
+Выявлен устаревший version-only assert в `validate_lab_local_authority.py`:
+он требовал Lab v8 при уже существующей v13. Наблюдён FAIL, затем проверка
+согласована с действующим Lab variant contract (одна Lab version >=13,
+обычная версия остаётся 7). Проверки полномочий не удалены и не ослаблены.
+
+Android compile/assemble и проверка подписи — следующий gate; фактический
+результат сохраняется вместе с APK вне исходников. JVM PASS не доказывает
+Android runtime. Samsung A52, влияние на Hearing, RAM/CPU/батарея и реальная
+конкурентность устройства **UNVERIFIED**. L-06 остаётся PARTIAL.
+Push/Actions/main/защищённые ветки не затрагиваются.

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Static Lab-only cloud-independent authority wiring. Not an Android runtime test."""
 from pathlib import Path
+import re
 root = Path(__file__).resolve().parents[1]
 def read(path): return (root/path).read_text(encoding="utf-8")
 owner = read("app/src/main/java/io/jarvis/mobile/security/OwnerGate.kt")
@@ -22,5 +23,7 @@ assert 'val cloudSession = fresh ?: return@Thread' in voice
 assert 'val s = session' in main and 'val cloudSession = s ?: run {' in main
 assert 'ownerGate.canExecuteAndroidActions(session)' in main
 assert '"OWNER_DEVICE_SHA256", "\\"\\""' in build and '"OWNER_ACCOUNT_SHA256", "\\"\\""' in build
-assert 'versionCode = 7' in build and 'output.versionCode.set(8)' in build
+assert 'versionCode = 7' in build
+lab_versions = re.findall(r'withBuildType\("lab"\).*?\.versionCode\.set\((\d+)\)', build, re.S)
+assert len(lab_versions) == 1 and int(lab_versions[0]) >= 13, "Lab requires one unambiguous update version >=13"
 print("LAB LOCAL AUTHORITY STATIC WIRING: PASS; Android runtime NOT RUN")
