@@ -65,16 +65,44 @@ fun main() {
     VoiceClarificationShadow.reset()
     verify(!TaskContext.isMeaningFresh(reset.token, 7), "service teardown clears meaning")
     verify(observe("на два деления", "reset2", 50_100) == null, "no post-reset attachment")
-    // L-08: one process-local TaskContext must not be re-opened when voice
-    // already accepted structured meaning. The existing local route is still
-    // allowed to inspect the text, but its shadow observer must remain OFF.
-    requireNotNull(observe("убавь громкость", "shared1", 55_000))
+    // L-08: the same accepted voice task is lent to a read-only model sink,
+    // not reopened by LocalBrainShadowObserver.observe().
+    var delivered = 0
+    var deliveredText: String? = null
+    var deliveredMeaning: TaskContext.MeaningSnapshot? = null
+    var borrowedActive: (() -> Boolean)? = null
+    LocalBrainShadowObserver.install(object : LocalBrainShadowObserver.Sink {
+        override fun enqueue(text: String, task: TaskContext.Task, active: () -> Boolean) = Unit
+        override fun observeAcceptedMeaning(
+            text: String, meaning: TaskContext.MeaningSnapshot, active: () -> Boolean
+        ) {
+            delivered++
+            deliveredText = text
+            deliveredMeaning = meaning
+            borrowedActive = active
+        }
+    })
+    val sharedFirst = requireNotNull(observe("убавь громкость", "shared1", 55_000))
+    verify(delivered == 0, "incomplete first turn cannot reach weights")
     val shared = requireNotNull(observe("на два деления", "shared2", 55_100))
+    verify(delivered == 1 && deliveredText == "убавь громкость",
+        "accepted two-turn meaning reaches model exactly once")
+    verify(deliveredMeaning == shared && shared.token.taskId == sharedFirst.token.taskId,
+        "borrowed meaning retains original task identity and revision")
+    val liveBorrow = requireNotNull(borrowedActive)
+    verify(liveBorrow(), "accepted borrowed callback is fresh")
+    verify(TaskContext.current()?.stage == TaskContext.Stage.OPENED,
+        "model observation does not advance the voice-owned task")
+
+    // Neither routing nor a stale/forged meaning may replace this task.
     AgentRuntime.matchLocal("на два деления", observeShadow = false)
     verify(TaskContext.isMeaningFresh(shared.token, 7),
         "local routing must preserve accepted two-turn meaning")
     verify(TaskContext.currentMeaningIfFresh(7)?.token == shared.token,
         "routing must not replace the accepted TaskContext owner")
+    LocalBrainShadowObserver.observeAcceptedMeaning(
+        "убавь громкость", shared.copy(meaning = shared.meaning.copy(downSteps = 3)))
+    verify(delivered == 1 && liveBorrow(), "forged meaning cannot reach model or invalidate owner")
 
     // If a second observer independently opens a task, the old meaning MUST
     // become stale; closing the voice-owned slot must never cancel that
@@ -82,6 +110,7 @@ fun main() {
     LocalBrainShadowObserver.observe("shadow diagnostic", 7) { true }
     verify(!TaskContext.isMeaningFresh(shared.token, 7),
         "independent shadow begin invalidates the old meaning")
+    verify(!liveBorrow(), "previous borrowed callback invalid after owner superseded")
     val independent = requireNotNull(TaskContext.current())
     verify(independent.taskId != shared.token.taskId,
         "independent shadow gets a distinct task id")
@@ -89,6 +118,18 @@ fun main() {
     verify(TaskContext.isFresh(independent),
         "voice reset must not cancel a newer independent shadow task")
     TaskContext.close(independent)
+
+    // STOP after accepted meaning must invalidate an already-delivered callback.
+    requireNotNull(observe("убавь громкость", "stop-shared1", 57_000))
+    val beforeStop = requireNotNull(observe("на два деления", "stop-shared2", 57_200))
+    val stopBorrow = requireNotNull(borrowedActive)
+    verify(stopBorrow() && TaskContext.isMeaningFresh(beforeStop.token, 7),
+        "borrow is active before STOP")
+    AgentCommandCancellation.epoch++
+    verify(!stopBorrow() && !TaskContext.isMeaningFresh(beforeStop.token, 7),
+        "STOP invalidates borrowed model callback")
+    VoiceClarificationShadow.reset()
+    AgentCommandCancellation.epoch = 7
 
     val disabled = requireNotNull(observe("убавь громкость", "off", 60_000))
     LocalBrainShadowObserver.install(null)
