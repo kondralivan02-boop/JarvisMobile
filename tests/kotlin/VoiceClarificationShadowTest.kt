@@ -119,6 +119,25 @@ fun main() {
         "voice reset must not cancel a newer independent shadow task")
     TaskContext.close(independent)
 
+    // The borrowed model cannot silently discard modifiers from valid USER_TURN
+    // snapshots, even when their task identity and revision are otherwise fresh.
+    val constrained = listOf(
+        "negations" to TaskContext.Meaning(negations = setOf("не выключай")),
+        "conditions" to TaskContext.Meaning(conditions = listOf("если играет музыка")),
+        "order" to TaskContext.Meaning(order = listOf("сначала")),
+        "unsupported" to TaskContext.Meaning(unsupported = setOf("unknown"))
+    )
+    for ((kind, typed) in constrained) {
+        val task = TaskContext.begin(7)
+        val one = requireNotNull(TaskContext.beginMeaning(
+            task, typed, TaskContext.Turn("kind:$kind:first", TaskContext.Origin.USER_TURN), 7))
+        val two = requireNotNull(TaskContext.clarifyMeaning(
+            one.token, 2, TaskContext.Turn("kind:$kind:second", TaskContext.Origin.USER_TURN), 7))
+        LocalBrainShadowObserver.observeAcceptedMeaning("убавь громкость", two)
+        verify(delivered == 1, "$kind must not be dropped for model inference")
+        TaskContext.cancel(task)
+    }
+
     // STOP after accepted meaning must invalidate an already-delivered callback.
     requireNotNull(observe("убавь громкость", "stop-shared1", 57_000))
     val beforeStop = requireNotNull(observe("на два деления", "stop-shared2", 57_200))
