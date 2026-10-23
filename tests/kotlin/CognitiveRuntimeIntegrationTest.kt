@@ -60,6 +60,43 @@ fun main() {
             verify(TaskEvidenceLedger.get(source.taskId)?.status == TaskEvidenceLedger.Status.RETURNED_UNVERIFIED,
                 "uncancelled observation is unattributed, never STATE_CONFIRMED")
         }
+        run {
+            val (_, _, orchestrator) = setup()
+            val epoch = AgentCommandCancellation.snapshot()
+            val sampled = java.util.concurrent.CountDownLatch(1)
+            val resume = java.util.concurrent.CountDownLatch(1)
+            var pauseOnActive = false
+            val source = object : CognitivePlanSource {
+                override val taskId = 730_003L
+                override fun active(): Boolean {
+                    val active = AgentCommandCancellation.isActive(epoch)
+                    if (pauseOnActive) {
+                        sampled.countDown()
+                        check(resume.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                    }
+                    return active
+                }
+                override fun next() = CognitivePlanSource.Decision.GoalObserved
+                override fun stillCurrent(action: Action) = false
+            }
+            val outcome = orchestrator.run(session = null, model = "", userText = "",
+                stepSource = source, executionPolicy = CognitiveRuntimeFeature.policy())
+            pauseOnActive = true
+            val failure = java.util.concurrent.atomic.AtomicReference<Throwable?>()
+            val finalizer = Thread {
+                try { CognitiveRuntimeFeature.finish(source, outcome) }
+                catch (error: Throwable) { failure.set(error) }
+            }
+            finalizer.start()
+            try {
+                check(sampled.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                AgentCommandCancellation.cancel()
+            } finally { resume.countDown(); finalizer.join(5_000) }
+            verify(!finalizer.isAlive && failure.get() == null,
+                "concurrent finalizer terminates without worker failures: ${failure.get()}")
+            verify(TaskEvidenceLedger.get(source.taskId)?.status == TaskEvidenceLedger.Status.CANCELLED,
+                "STOP after active sample and before ledger commit must win")
+        }
         for (reenable in listOf(false, true)) {
             val (engine, _, orchestrator) = setup()
             val command = "громкость 20 процентов"

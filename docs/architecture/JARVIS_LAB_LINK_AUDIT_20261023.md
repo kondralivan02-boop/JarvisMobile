@@ -3,7 +3,7 @@
 **Назначение:** технический срез связей ЕДИНОГО Jarvis перед любым расширением функций.
 **Принцип:** [JARVIS_LAB_FOUNDATIONAL_NEURAL_LINK_PRINCIPLES.md](JARVIS_LAB_FOUNDATIONAL_NEURAL_LINK_PRINCIPLES.md).
 **Проверенный исходный срез:** `feature/lab-cg05-runtime-integration-20261023` @ `b4151154a3d7b531e6ca635a03dbb49729839fd8`.
-**Достоверность:** исходная карта — INSPECTED; последующая Stage C JVM-проверка на `705d1e9...` — PASS для pinned/current (см. результат ниже). Android/DEVICE не проверены.
+**Достоверность:** исходная карта — INSPECTED; последующая Stage C JVM-проверка на `705d1e9...` — PASS для pinned/current (см. результат ниже). L-05 — HOST JVM PASS (61 проверка, см. отдельный результат ниже). Android/DEVICE не проверены.
 **Область:** уже существующие интерфейсы; не создавать отдельные AI-агенты, executor, event bus, тяжёлые фоновые процессы или словарь фраз.
 
 ## 1. Реальные связи, без подмены гипотез исполнением
@@ -39,9 +39,10 @@ LocalBrain работает в shadow. CELL не связано с Android-де�
 **L-04 / Общая обратная связь, OPEN.**
 `CognitiveEvidenceReview` использует синтетический world в Stage C и ограничивает `MAX_ACTION_RECEIPTS=4`. Экспериментальный CG-05 допускает длинные серии (политика по умолчанию до 64 действий); полную проверку этих серий через `CognitiveEvidenceReview` заявлять нельзя. Не увеличивать лимит Review автоматически: сначала согласовать семантику receipts и бюджет реального контура.
 
-**L-05 / STOP → финализация доказательства, PATCHED IN AUDIT BRANCH / HOST TEST NOT RUN.**
-В исходном `AgentOrchestrator.run` ветка `GoalObserved` заранее вызывает `TaskEvidenceLedger.modelReturned` до возвращения владельцу. `TaskEvidenceLedger.terminal` запрещает затем заменить `RETURNED_UNVERIFIED` на `CANCELLED`. В `CognitiveRuntimeFeature.finish` и `AgentRuntime.executeLocal` проверка `GOAL_OBSERVED_UNATTRIBUTED` стоит раньше свежей проверки STOP.
-**Внесённое минимальное исправление:** вызов `modelReturned` удалён из `AgentOrchestrator` до возврата владельцу; приоритет STOP изменён в `CognitiveRuntimeFeature.finish` и `AgentRuntime.executeLocal`. В существующий `CognitiveRuntimeIntegrationTest` добавлены две регрессии (STOP после наблюдения до финализации; обычное непричинное наблюдение). **Исполнение host-тестов в этой среде блокировано:** нет локального checkout приватного репозитория и отсутствует `json-20240303.jar` из проверенного test harness. Статическая проверка исходников не заменяет JVM/Android PASS. Поздний STOP после самой финализации остаётся отдельным конкурентным риском.
+**L-05 / STOP → финализация доказательства, CLOSED / HOST JVM PASS.**
+Исходный дефект: `AgentOrchestrator.run` финализировал `GoalObserved` раньше владельца; терминальный `RETURNED_UNVERIFIED` затем нельзя было заменить на `CANCELLED`. В baseline `705d1e9...` преждевременная запись уже удалена, а STOP поставлен перед наблюдением цели в `CognitiveRuntimeFeature.finish` и `AgentRuntime.executeLocal`. Исходный интеграционный набор реально прошёл: **59 checks**.
+Дополнительно воспроизведена конкурентная ошибка: STOP между чтением `source.active() == true` и записью результата в ledger. Детерминированная регрессия с двумя latch упала на `STOP after active sample and before ledger commit must win`. Минимальное исправление в существующих `AgentCommandCancellation` и `CognitiveRuntimeFeature`: изменение epoch отмены и финализация ledger упорядочены общей короткой блокировкой; epoch повторно проверяется внутри неё. Callback `active()` и инвалидирование confirmation tickets остаются вне блокировки; Android dispatch и I/O под неё не добавлены.
+**Подтверждение:** обновлённый интеграционный набор — **61 checks PASS**. Если epoch STOP изменён первым, задача получает `CANCELLED`, даже после наблюдения цели. Если запись результата завершена первой, последующий STOP не переписывает уже завершённую историю. Без отмены наблюдение остаётся `RETURNED_UNVERIFIED`, не `STATE_CONFIRMED`. Граница подтверждения — JVM с настоящими Runtime/Orchestrator/Cognitive Core и fixture Android engine/client; устройство не проверено.
 
 **L-06 / Trust boundary результата, PARTIAL.**
 `LocalActionEvidence` считает типизированный success для volume/torch по проверяемому формату строки от ActionEngine; это не универсальная независимая аттестация всех целей. `CognitiveRuntimeFeature` при совпадении состояния пишет `GOAL_OBSERVED_UNATTRIBUTED` (причинность не установлена). Не обещать конечное подтверждение без отдельного Android readback.
@@ -52,7 +53,7 @@ LocalBrain работает в shadow. CELL не связано с Android-де�
 ## 3. Последовательность без лишних модулей
 
 1. Зафиксировать эту карту как точку архитектуры: **не** переписывать целиком Cognitive Core, Hearing, CELL или модель.
-2. **L-05: source patch + две host-регрессии внесены в аудиторскую ветку.** Исполнить `bash scripts/test_cognitive_runtime_integration.sh` в полноценном checkout с проверенным `org.json` JAR; при FAIL исправить только установленную ошибку. Не менять native authority и OwnerGate.
+2. **L-05 закрыт на HOST JVM:** 61 интеграционная проверка PASS, включая STOP между чтением активности и фиксацией ledger. Результаты и границы подтверждения приведены ниже. Native authority и OwnerGate не изменены.
 3. На существующих контрактах доказать read-only маршрут адресного смысла: Hearing/TaskContext → актуальная цель → Core → handoff → simulated observations → обратная связь; проверить отмену/смену владельца, missing/negative/unsupported и ложный provenance. Не добавлять новых Android-команд.
 4. Только после PASS шагов 2–3 обоснованно решать, какой **первый** реальный разрыв заслуживает подключения; последующая Android Lab-интеграция — отдельный проверенный gate.
 5. До production: host/JVM → Android compile/assemble/lint → проверка реальной APK → Samsung A52/ресурсы. Проверки **не взаимозаменяемы**.
@@ -105,6 +106,33 @@ bash scripts/test_stage_c_real_shadow_continuity_jvm.sh
 Компилятор выдал по 5 предупреждений на вариант: 4 лишних cast и deprecated Java `isAccessible` в тесте. Ошибок компиляции/тестов нет; предупреждения не исправлялись ради расширения области работы.
 
 **Не проверено этим запуском:** L-05/CG-05 host integration, Android compile/assemble/lint, APK и устройство. Обучение весов, CELL-интеграция и новые Android-команды не выполнялись. Единственный агент и действующие ограничения authority сохранены; GitHub Actions, push, merge, reset/rebase/cherry-pick не выполнялись, `main` не изменялась.
+
+## Подтверждённый результат L-05 (23.10.2026)
+
+Работа выполнена в отдельной локальной ветке `fix/l05-stop-finalization-20261023`, от `65d5f4c0898ee1781c0917a342d06640e4f68e23` (предыдущая запись Stage C). Проверенный HEAD исходной удалённой ветки — `705d1e9da6f0499e24a45386d1153a9453504dee`; исходные рабочие изменения отсутствовали. В существующую sparse-копию добавлены только необходимые файлы baseline, каждый сверён по Git blob SHA-1. Полный checkout не заявляется.
+
+Среда: Kotlin 1.9.0, OpenJDK 17.0.20; `org.json:json:20240303` проверен по SHA-256 `3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed`. Kotlin добавлен в PATH, `JARVIS_TEST_JSON_JAR` указывает на этот JAR вне репозитория.
+
+| Фактически выполненная команда | Результат |
+|---|---|
+| `bash scripts/test_cognitive_runtime_integration.sh` — baseline | PASS, 59 checks |
+| Та же команда с новой регрессией, до исправления | FAIL: `STOP after active sample and before ledger commit must win` |
+| Та же команда после исправления | PASS, 61 checks |
+| `bash scripts/test_agent_runtime_cancellation.sh` | PASS, 29/29 |
+| `bash scripts/test_confirmation_ticket_gate.sh` | PASS, 35/35 |
+| `bash scripts/test_task_evidence_ledger.sh` | CompletionVerifier PASS; TaskEvidenceLedgerTest PASS (proof gate, cancellation, bounds, concurrency, latency) |
+
+Stage C повторён по технической причине: изменён общий `AgentCommandCancellation`, который компилируется этим скриптом. Первый запуск после исправления: pinned — 7/7 PASS; current — первые 5 наборов PASS, затем `HARDEN_FAIL concurrent cancel during propose rejects: Check failed.`, exit 1. Остаточные current/общие наборы в этом запуске не исполнялись. Проверенный исходник `StageCHardeningAuditTest` одновременно стартует proposer/canceller и после обоих `join` требует live owner для ранее полученного `OwnedProposal`; порядок «proposal завершён → cancel → assertion» разрешён барьером и нарушает это ожидание. Данный probe и `TaskOwnershipContract.cancel` не вызывают изменённый `AgentCommandCancellation`. Тест и ownership-код не менялись; первое падение не скрывается повторным запуском.
+
+Повторный `bash scripts/test_stage_c_real_shadow_continuity_jvm.sh` без изменений исходников — **PASS, exit 0**, pinned/current по 7 наборов и 2 общих (16 JVM main). Нестабильность существующего конкурентного probe остаётся подтверждённым ограничением регрессионного набора. SHA-256 первого лога: `30af4b863802078a340f9dd6a8a43791d89df8e4fb883dd605bdf337a323ed5b`; повторного: `44739c274f60e273f6b8ddcf8bd2fe807f7f5efd0653ece8d360e313145591c3`.
+
+`git diff --check` — PASS. Изменены только два существующих production-файла, один интеграционный тест и этот аудит.
+
+SHA-256 stdout/stderr интеграционных запусков: baseline `c0a7cd28688918747d04625f905dd6cbe34e42b51c77c1c30388194871045fa3`; RED `1c8bc87f1a779eb222bd8e462e5c66f62dd96ca4899f445729ffe417c765238d`; GREEN `98c724be20510e6b8b360e96a93bfd8750761a355a2ce113ef28a936082bfc9b`.
+
+Проверен порядок в исходниках: Orchestrator возвращает наблюдение без терминальной записи; владелец финализирует с приоритетом STOP; `AgentRuntime.executeLocal` проверяет отмену перед успешным результатом и повторно перед публикацией. Набор интеграции сохраняет проверки owner/permission/confirmation, остановки/отключения, ошибок исполнителя, отсутствия прогресса и бюджетов. Обратного захвата блокировки epoch из ledger нет; invalidation ticket gate вызывается после освобождения epoch. Новые модули, Android-команды, права или исполнительные механизмы не добавлены.
+
+**Граница:** host/JVM PASS не заменяет Android compile/assemble/lint и испытание APK на устройстве; они в этой работе не выполнялись. Остальные архитектурные разрывы не изменялись. Push, merge, reset, GitHub Actions и изменение `main` не выполнялись.
 
 ## 4. Незакрытые условия приёмки
 

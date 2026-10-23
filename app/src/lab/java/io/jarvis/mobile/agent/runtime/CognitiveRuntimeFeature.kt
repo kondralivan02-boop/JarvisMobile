@@ -23,12 +23,20 @@ object CognitiveRuntimeFeature {
     fun policy() = AgentExecutionPolicy.forLab(BuildConfig.APPLICATION_ID, enabled())
     fun finish(source: CognitivePlanSource, outcome: AgentOrchestrator.Outcome) {
         val id = source.taskId
-        when {
-            !source.active() || outcome.results.any { it.startsWith("CANCELLED") } -> TaskEvidenceLedger.cancelled(id)
-            outcome.results.lastOrNull() == "GOAL_OBSERVED_UNATTRIBUTED" -> TaskEvidenceLedger.modelReturned(id)
-            outcome.pendingConfirmation != null -> TaskEvidenceLedger.pendingConfirmation(id)
-            (TaskEvidenceLedger.get(id)?.actionReceipts?.failed ?: 0) > 0 -> TaskEvidenceLedger.failed(id)
-            else -> TaskEvidenceLedger.blocked(id)
+        val sampledEpoch = AgentCommandCancellation.snapshot()
+        val sourceActive = source.active()
+        val cancelled = outcome.results.any { it.startsWith("CANCELLED") }
+        val goalObserved = outcome.results.lastOrNull() == "GOAL_OBSERVED_UNATTRIBUTED"
+        // Recheck STOP and write the ledger in one ordered section. A cached
+        // active=true must not win over a STOP completed before this commit.
+        AgentCommandCancellation.withFinalizationEpoch { currentEpoch ->
+            when {
+                !sourceActive || currentEpoch != sampledEpoch || cancelled -> TaskEvidenceLedger.cancelled(id)
+                goalObserved -> TaskEvidenceLedger.modelReturned(id)
+                outcome.pendingConfirmation != null -> TaskEvidenceLedger.pendingConfirmation(id)
+                (TaskEvidenceLedger.get(id)?.actionReceipts?.failed ?: 0) > 0 -> TaskEvidenceLedger.failed(id)
+                else -> TaskEvidenceLedger.blocked(id)
+            }
         }
     }
     fun match(command: String): LocalCommandRouter.Match? {
