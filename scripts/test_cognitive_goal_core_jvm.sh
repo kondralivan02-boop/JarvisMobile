@@ -8,5 +8,7 @@ trap 'rm -rf "$tmp"' EXIT
 kotlinc \
   "$repo_root/app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/GoalReasoningCore.kt" \
   "$repo_root/tests/kotlin/GoalReasoningCoreTest.kt" \
+  "$repo_root/tests/kotlin/GoalReasoningCoreStateTransitionContractTest.kt" \
   -include-runtime -d "$tmp/cognitive-goal-core.jar"
-java -jar "$tmp/cognitive-goal-core.jar"
+java -cp "$tmp/cognitive-goal-core.jar" io.jarvis.mobile.agent.runtime.cognitive.GoalReasoningCoreTestKt
+java -cp "$tmp/cognitive-goal-core.jar" io.jarvis.mobile.agent.runtime.cognitive.GoalReasoningCoreStateTransitionContractTestKt
