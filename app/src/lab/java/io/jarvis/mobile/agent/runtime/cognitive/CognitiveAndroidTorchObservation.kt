@@ -134,7 +134,9 @@ object CognitiveAndroidTorchObservation {
     }
 
     private fun nativeSample(context: Context, epoch: Long): Sample {
-        check(BuildConfig.APPLICATION_ID.endsWith(".lab")) { "COGNITIVE_LAB_ONLY" }
+        // DiagnosticsLab also ends in .lab but is a different authority domain.
+        check(BuildConfig.APPLICATION_ID == "io.jarvis.mobile.lab") { "COGNITIVE_LAB_ONLY" }
+        check(context.packageName == BuildConfig.APPLICATION_ID) { "COGNITIVE_CONTEXT_PACKAGE_MISMATCH" }
         check(Looper.myLooper() != Looper.getMainLooper()) { "COGNITIVE_TORCH_MAIN_THREAD" }
         checkActive(epoch)
         val principal = AndroidOperationAuthority.requireOwner(context)

@@ -51,6 +51,20 @@ fun main() {
     BuildConfig.APPLICATION_ID = "io.jarvis.mobile"
     checkIt(inspect().isFailure, "lab only")
     BuildConfig.APPLICATION_ID = savedApp
+    // A different *.lab variant and a foreign Context are not this Lab's authority domain.
+    val callbacksBeforeForeignDomain = camera.registerCalls
+    BuildConfig.APPLICATION_ID = "io.jarvis.mobile.diagnostics.lab"
+    checkIt(inspect().isFailure, "diagnosticsLab cannot inspect torch")
+    checkIt(CognitiveAndroidTorchObservation.readback(context, preview).isFailure,
+        "diagnosticsLab cannot read back torch")
+    BuildConfig.APPLICATION_ID = savedApp
+    context.packageName = "io.jarvis.mobile.diagnostics.lab"
+    checkIt(inspect().isFailure, "foreign Context cannot inspect torch")
+    checkIt(CognitiveAndroidTorchObservation.readback(context, preview).isFailure,
+        "foreign Context cannot read back torch")
+    context.packageName = savedApp
+    checkIt(camera.registerCalls == callbacksBeforeForeignDomain,
+        "rejected package domain must not register torch callback")
     AndroidOperationAuthority.authorized = false
     checkIt(inspect().isFailure, "denied owner")
     checkIt(CognitiveAndroidTorchObservation.readback(context, preview).isFailure, "denied readback")
