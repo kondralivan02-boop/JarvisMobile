@@ -83,6 +83,18 @@ fun main() {
     camera.onRegister = { AgentCommandCancellation.cancel() }
     checkIt(inspect().isFailure, "STOP during callback registration")
     camera.onRegister = null
+    // The final owner check may synchronously advance STOP after the earlier epoch check.
+    val stopAtFinalOwner = AndroidOperationAuthority.ownerChecks
+    AndroidOperationAuthority.onCheck = {
+        if (AndroidOperationAuthority.ownerChecks == stopAtFinalOwner + 3)
+            AgentCommandCancellation.cancel()
+    }
+    val cancelledPreview = inspect()
+    AndroidOperationAuthority.onCheck = null
+    checkIt(cancelledPreview.exceptionOrNull() is java.util.concurrent.CancellationException,
+        "STOP during final owner recheck must reject torch preview")
+    checkIt(camera.registerCalls == camera.unregisterCalls && camera.writeCalls == 0,
+        "STOP cleanup must not leak callback or toggle torch")
     val expiredEpoch = epoch() - 1
     checkIt(inspect(cancelEpoch = expiredEpoch).isFailure, "old task cancelled")
     val ownerChecksAt = AndroidOperationAuthority.ownerChecks
