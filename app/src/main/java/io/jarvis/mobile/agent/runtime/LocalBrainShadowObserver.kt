@@ -24,7 +24,7 @@ object LocalBrainShadowObserver {
         if (!AgentCommandCancellation.isActive(epoch)) return
         // A broken optional model must never change the existing command route.
         runCatching {
-            val opened = TaskContext.begin(epoch)
+            val opened = TaskContext.beginIfActive(epoch) ?: return@runCatching
             val callerActive = runCatching { active() }.getOrDefault(false)
             if (sink !== observer || !callerActive || !AgentCommandCancellation.isActive(epoch)) {
                 TaskContext.cancel(opened)

@@ -84,6 +84,32 @@ object TaskContext {
     }
 
     /**
+     * Shadow-only admission: recheck STOP inside the slot CAS loop.
+     * An epoch checked by the caller may expire before task allocation;
+     * a stale attempt must not replace a task opened by the newer epoch.
+     */
+    fun beginIfActive(cancellationEpoch: Long): Task? {
+        if (cancellationEpoch < 0L) return null
+        while (true) {
+            val current = slot.get()
+            if (!AgentCommandCancellation.isActive(cancellationEpoch)) return null
+            val task = Task(
+                taskId = ids.incrementAndGet(),
+                cancellationEpoch = cancellationEpoch,
+                requestGeneration = current.generation + 1L,
+                stage = Stage.OPENED
+            )
+            if (slot.compareAndSet(current, Slot(task.requestGeneration, task))) {
+                if (!AgentCommandCancellation.isActive(cancellationEpoch)) {
+                    cancel(task)
+                    return null
+                }
+                return task
+            }
+        }
+    }
+
+    /**
      * Moves the same task to the next non-terminal stage.
      * Returns null when the callback is stale or the transition is illegal.
      * The taskId does not change.
