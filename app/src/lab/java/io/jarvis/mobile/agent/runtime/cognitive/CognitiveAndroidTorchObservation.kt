@@ -151,6 +151,8 @@ object CognitiveAndroidTorchObservation {
             camera.getCameraCharacteristics(cameraId)
                 .get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
         } ?: error("COGNITIVE_NO_TORCH_CAMERA")
+        // Camera metadata reads may race with STOP; do not register a callback for a cancelled task.
+        checkActive(epoch)
         val callbackThread = HandlerThread("JarvisTorchRead").apply { start() }
         val received = CountDownLatch(1)
         val state = AtomicReference<Boolean?>(null)
