@@ -13,6 +13,7 @@ object TaskContext {
 
     private data class Pause(val entered: CountDownLatch, val release: CountDownLatch)
     private val pause = AtomicReference<Pause?>(null)
+    private val beginPause = AtomicReference<Pause?>(null)
     private val lock = Any()
     private var ids = 0L
     private var generation = 0L
@@ -30,10 +31,22 @@ object TaskContext {
         }
     }
 
-    fun beginIfActive(epoch: Long): Task? = synchronized(lock) {
-        if (!AgentCommandCancellation.isActive(epoch)) return null
-        Task(++ids, epoch, ++generation, Stage.OPENED).also { current = it }
+    fun pauseNextBegin(entered: CountDownLatch, release: CountDownLatch) {
+        check(beginPause.compareAndSet(null, Pause(entered, release)))
     }
+
+    fun beginIfActive(epoch: Long): Task? {
+        beginPause.getAndSet(null)?.let {
+            it.entered.countDown()
+            check(it.release.await(5, TimeUnit.SECONDS)) { "BEGIN_RELEASE_TIMEOUT" }
+        }
+        return synchronized(lock) {
+            if (!AgentCommandCancellation.isActive(epoch)) return null
+            Task(++ids, epoch, ++generation, Stage.OPENED).also { current = it }
+        }
+    }
+
+    fun current(): Task? = synchronized(lock) { current }
 
     fun advance(task: Task, to: Stage): Task? = synchronized(lock) {
         if (to != Stage.QUEUED || task.stage != Stage.OPENED || current?.taskId != task.taskId)
