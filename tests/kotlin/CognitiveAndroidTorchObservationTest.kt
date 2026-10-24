@@ -94,6 +94,19 @@ fun main() {
     context.keyguard = null
     checkIt(inspect().isFailure, "keyguard missing")
     context.keyguard = lock
+    // A STOP while selecting a camera must not start an unnecessary callback subscription.
+    val callbacksBeforeSelectionStop = camera.registerCalls
+    camera.onRead = { AgentCommandCancellation.cancel() }
+    val cancelledSelection = inspect()
+    camera.onRead = null
+    checkIt(cancelledSelection.exceptionOrNull() is java.util.concurrent.CancellationException,
+        "STOP during camera characteristics read must cancel inspection")
+    checkIt(camera.registerCalls == callbacksBeforeSelectionStop &&
+        camera.unregisterCalls == callbacksBeforeSelectionStop,
+        "STOP during camera selection must not register a callback")
+    checkIt(inspect().isSuccess && camera.registerCalls == callbacksBeforeSelectionStop + 1 &&
+        camera.registerCalls == camera.unregisterCalls,
+        "new epoch after STOP can still sample and clean up")
     camera.onRegister = { AgentCommandCancellation.cancel() }
     checkIt(inspect().isFailure, "STOP during callback registration")
     camera.onRegister = null
