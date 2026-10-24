@@ -267,8 +267,11 @@ object AgentRuntime {
             return LocalOutcome(cancelled, verdict.reply, verdict.evidence)
         }
         val experimentGeneration = match.cognitiveGeneration
+        // The Lab generation belongs to this local match, not to a later opt-in.
+        val taskActive = { shouldContinue() &&
+            (experimentGeneration == null || CognitiveRuntimeFeature.current(experimentGeneration)) }
         if (experimentGeneration != null && !CognitiveRuntimeFeature.current(experimentGeneration)) return cancelledExperiment()
-        io.jarvis.mobile.ui.RuntimePresentation.command(command, presentationEpoch, shouldContinue)
+        io.jarvis.mobile.ui.RuntimePresentation.command(command, presentationEpoch, taskActive)
         val cognitive = if (experimentGeneration == null) null else CognitiveRuntimeFeature.create(match.action,
             diagnosticVoiceTaskId ?: cognitiveTaskIds.incrementAndGet(), presentationEpoch)
         if (experimentGeneration != null && (cognitive == null || !CognitiveRuntimeFeature.current(experimentGeneration))) return cancelledExperiment()
@@ -279,7 +282,7 @@ object AgentRuntime {
                 val outcome = orchestrator.run(session = null, model = "", userText = command,
                     allowAndroidActions = allowAndroidActions, stepSource = cognitive,
                     diagnosticVoiceTaskId = diagnosticVoiceTaskId,
-                    executionPolicy = experimentalPolicy, shouldContinue = shouldContinue)
+                    executionPolicy = experimentalPolicy, shouldContinue = taskActive)
                 CognitiveRuntimeFeature.finish(cognitive, outcome)
                 when {
                     !cognitive.active() || outcome.results.any { it.startsWith("CANCELLED") } ->
@@ -295,7 +298,7 @@ object AgentRuntime {
             when (val stage = TaskFlowCoordinator.run(
                 request = TaskFlowCoordinator.Request(TaskFlowCoordinator.Route.LOCAL, presentationEpoch),
                 currentEpoch = io.jarvis.mobile.agent.AgentCommandCancellation::snapshot,
-                isActive = shouldContinue,
+                isActive = taskActive,
                 preflight = { if (allowAndroidActions) TaskFlowCoordinator.Preflight.ALLOW else TaskFlowCoordinator.Preflight.BLOCK },
                 dispatch = dispatch,
                 verify = { stageEvidence(CompletionVerifier.local(match.action, it, match.successReply).evidence) }
@@ -306,7 +309,7 @@ object AgentRuntime {
         } else dispatch()
         val verdict = CompletionVerifier.local(match.action, result, match.successReply)
         val reply = if (cognitive != null && result.isSuccess) result.getOrThrow() else verdict.reply
-        if (shouldContinue() && io.jarvis.mobile.agent.AgentCommandCancellation.isActive(presentationEpoch)) {
+        if (taskActive() && io.jarvis.mobile.agent.AgentCommandCancellation.isActive(presentationEpoch)) {
             io.jarvis.mobile.ui.RuntimePresentation.result(verdict.evidence, reply, presentationEpoch)
             OpenAiCommandMetrics.record(requestCount = 0, rateLimited = false)
             store.append("user", command)
