@@ -333,10 +333,10 @@ object AgentRuntime {
         shouldContinue: () -> Boolean
     ): AgentOrchestrator.Outcome {
         val presentationEpoch = io.jarvis.mobile.agent.AgentCommandCancellation.snapshot()
-        io.jarvis.mobile.ui.RuntimePresentation.command(command, presentationEpoch, shouldContinue)
         val experimentStamp = CognitiveRuntimeFeature.stamp()
         val experimentalPolicy = CognitiveRuntimeFeature.policy()
         val taskActive = { shouldContinue() && (!experimentalPolicy.expanded || CognitiveRuntimeFeature.current(experimentStamp)) }
+        io.jarvis.mobile.ui.RuntimePresentation.command(command, presentationEpoch, taskActive)
         val dispatch = {
             orchestrator.run(
                 session = session,
