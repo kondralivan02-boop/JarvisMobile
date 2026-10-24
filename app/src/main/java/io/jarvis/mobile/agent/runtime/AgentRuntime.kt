@@ -353,7 +353,7 @@ object AgentRuntime {
             when (val stage = TaskFlowCoordinator.run(
                 request = TaskFlowCoordinator.Request(TaskFlowCoordinator.Route.PLANNER, presentationEpoch),
                 currentEpoch = io.jarvis.mobile.agent.AgentCommandCancellation::snapshot,
-                isActive = shouldContinue,
+                isActive = taskActive,
                 // Planning text is allowed without device-action authority;
                 // each native action inside the existing planner still checks OwnerGate.
                 preflight = { TaskFlowCoordinator.Preflight.ALLOW },
@@ -367,7 +367,7 @@ object AgentRuntime {
                 )
             }
         } else dispatch()
-        if (shouldContinue() && io.jarvis.mobile.agent.AgentCommandCancellation.isActive(presentationEpoch)) {
+        if (taskActive() && io.jarvis.mobile.agent.AgentCommandCancellation.isActive(presentationEpoch)) {
             if (outcome.pendingConfirmation != null) {
                 io.jarvis.mobile.ui.RuntimePresentation.response(outcome.confirmationText ?: "Нужно подтверждение", presentationEpoch)
             } else if (outcome.results.isEmpty()) {
