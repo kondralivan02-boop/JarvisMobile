@@ -107,6 +107,8 @@ object CognitiveAndroidTorchObservation {
         ))
         checkActive(expectedEpoch)
         check(AndroidOperationAuthority.requireOwner(context) == sample.ownerDigest) { "COGNITIVE_OWNER_CHANGED" }
+        // The final owner recheck can itself race with STOP; do not return a stale preview.
+        checkActive(expectedEpoch)
         require(verdict !is CognitiveStepHandoff.Verdict.Rejected) { "COGNITIVE_TORCH_HANDOFF_REJECTED" }
         Preview(taskId, expectedEpoch, sample.timeMs, sample.captureId,
             sample.enabled, targetEnabled, verdict, sample.cameraId, sample.ownerDigest)
