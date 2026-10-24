@@ -104,11 +104,23 @@ object TaskContext {
      * publishes nothing. The returned task still grants no Android authority.
      */
     fun publish(task: Task, currentEpoch: Long): Task? {
-        if (task.stage != Stage.INSPECTING || currentEpoch != task.cancellationEpoch) {
-            if (currentEpoch != task.cancellationEpoch) cancel(task)
+        // Equality with a caller-supplied epoch is not proof that STOP is inactive.
+        // Reject a replayed snapshot, even when the caller forgot to refresh it.
+        if (task.stage != Stage.INSPECTING || currentEpoch != task.cancellationEpoch ||
+            !AgentCommandCancellation.isActive(currentEpoch)) {
+            if (currentEpoch != task.cancellationEpoch ||
+                !AgentCommandCancellation.isActive(task.cancellationEpoch)) cancel(task)
             return null
         }
-        return cas(task, Stage.PUBLISHED) { it.stage == Stage.INSPECTING }
+        val published = cas(task, Stage.PUBLISHED) {
+            it.stage == Stage.INSPECTING && AgentCommandCancellation.isActive(currentEpoch)
+        }
+        // A concurrent STOP after the CAS must not return a publishable receipt.
+        if (!AgentCommandCancellation.isActive(currentEpoch)) {
+            cancel(task)
+            return null
+        }
+        return published
     }
 
     /** STOP / caller cancellation. Does not record a permission. */
