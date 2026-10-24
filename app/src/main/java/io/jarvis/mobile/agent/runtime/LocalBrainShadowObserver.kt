@@ -20,6 +20,8 @@ object LocalBrainShadowObserver {
     fun observe(text: String, epoch: Long, active: () -> Boolean) {
         val observer = sink ?: return
         if (text.isBlank() || text.length > 128 || epoch < 0L) return
+        // A replayed STOP epoch must not evict the newer task before rejection.
+        if (!AgentCommandCancellation.isActive(epoch)) return
         // A broken optional model must never change the existing command route.
         runCatching {
             val opened = TaskContext.begin(epoch)
