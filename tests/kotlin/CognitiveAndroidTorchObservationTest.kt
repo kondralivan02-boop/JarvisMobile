@@ -110,6 +110,19 @@ fun main() {
     camera.onRegister = { AgentCommandCancellation.cancel() }
     checkIt(inspect().isFailure, "STOP during callback registration")
     camera.onRegister = null
+    // CameraManager may reject callback registration. This must fail closed,
+    // release the temporary subscription and leave the next sample usable.
+    val callbacksBeforeRegistrationError = camera.registerCalls
+    camera.onRegister = { throw SecurityException("TEST_TORCH_CALLBACK_DENIED") }
+    val deniedRegistration = inspect()
+    camera.onRegister = null
+    checkIt(deniedRegistration.exceptionOrNull() is SecurityException,
+        "callback registration denial must propagate as failure")
+    checkIt(camera.registerCalls == callbacksBeforeRegistrationError + 1 &&
+        camera.unregisterCalls == camera.registerCalls && camera.writeCalls == 0,
+        "registration failure must clean up without torch writes")
+    checkIt(inspect().isSuccess && camera.registerCalls == camera.unregisterCalls,
+        "registration failure must not poison the next read-only sample")
     // The final owner check may synchronously advance STOP after the earlier epoch check.
     val stopAtFinalOwner = AndroidOperationAuthority.ownerChecks
     AndroidOperationAuthority.onCheck = {
