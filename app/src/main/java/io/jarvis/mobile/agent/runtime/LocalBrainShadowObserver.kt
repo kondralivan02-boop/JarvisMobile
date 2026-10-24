@@ -37,7 +37,8 @@ object LocalBrainShadowObserver {
             }
             val delivered = runCatching {
                 observer.enqueue(text, queued) {
-                    AgentCommandCancellation.isActive(epoch) && TaskContext.isFresh(queued) && active()
+                    sink === observer && AgentCommandCancellation.isActive(epoch) &&
+                        TaskContext.isFresh(queued) && active()
                 }
             }
             if (delivered.isFailure) TaskContext.cancel(queued)
