@@ -1,5 +1,7 @@
 package io.jarvis.mobile.agent.runtime
 
+import io.jarvis.mobile.agent.AgentCommandCancellation
+
 /** Optional bounded asynchronous observer; never supplies a routing or execution result. */
 object LocalBrainShadowObserver {
     fun interface Sink {
@@ -22,17 +24,19 @@ object LocalBrainShadowObserver {
         runCatching {
             val opened = TaskContext.begin(epoch)
             val callerActive = runCatching { active() }.getOrDefault(false)
-            if (sink !== observer || !callerActive) {
+            if (sink !== observer || !callerActive || !AgentCommandCancellation.isActive(epoch)) {
                 TaskContext.cancel(opened)
                 return@runCatching
             }
             val queued = TaskContext.advance(opened, TaskContext.Stage.QUEUED) ?: return@runCatching
-            if (sink !== observer) {
+            if (sink !== observer || !AgentCommandCancellation.isActive(epoch)) {
                 TaskContext.cancel(queued)
                 return@runCatching
             }
             val delivered = runCatching {
-                observer.enqueue(text, queued) { TaskContext.isFresh(queued) && active() }
+                observer.enqueue(text, queued) {
+                    AgentCommandCancellation.isActive(epoch) && TaskContext.isFresh(queued) && active()
+                }
             }
             if (delivered.isFailure) TaskContext.cancel(queued)
         }
