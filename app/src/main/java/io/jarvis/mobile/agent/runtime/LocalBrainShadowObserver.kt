@@ -9,10 +9,11 @@ object LocalBrainShadowObserver {
     }
 
     @Volatile private var sink: Sink? = null
+    private val installLock = Any()
 
     internal fun enabled(): Boolean = sink != null
 
-    fun install(observer: Sink?) {
+    fun install(observer: Sink?) = synchronized(installLock) {
         TaskContext.invalidateAll()
         sink = observer
     }
