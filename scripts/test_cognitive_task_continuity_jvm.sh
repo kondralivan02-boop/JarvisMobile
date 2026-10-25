@@ -26,5 +26,7 @@ kotlinc \
   "$repo_root/app/src/lab/java/io/jarvis/mobile/agent/runtime/cognitive/IsolatedCognitiveCycle.kt" \
   "$bridge" \
   "$repo_root/tests/kotlin/TaskContinuityBridgeTest.kt" \
+  "$repo_root/tests/kotlin/TaskContinuityReceiptBoundaryTest.kt" \
   -include-runtime -d "$tmp/cognitive-task-continuity.jar"
-java -jar "$tmp/cognitive-task-continuity.jar"
+java -cp "$tmp/cognitive-task-continuity.jar" io.jarvis.mobile.agent.runtime.cognitive.TaskContinuityBridgeTestKt
+java -cp "$tmp/cognitive-task-continuity.jar" io.jarvis.mobile.agent.runtime.cognitive.TaskContinuityReceiptBoundaryTestKt

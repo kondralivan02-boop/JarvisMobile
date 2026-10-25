@@ -14,6 +14,7 @@ import io.jarvis.mobile.diagnostics.VoiceTaskTrace
  */
 object TaskContinuityBridge {
     const val LIVE_INTEGRATION_ENABLED: Boolean = false
+    private const val MAX_ACTION_RECEIPTS = 4
 
     /** Meaning provenance from the shadow contract. Not authentication. */
     enum class MeaningOrigin { USER_TURN, MODEL, CELL }
@@ -189,6 +190,18 @@ object TaskContinuityBridge {
         // including FAILED/RETURNED_UNVERIFIED. Review it in the existing ledger path.
         if (ledger?.route == TaskEvidenceLedger.Route.CLOUD) {
             return Verdict.Rejected(Rejection.CLOUD_ROUTE)
+        }
+        // An inconsistent caller-supplied receipt summary must not cross the
+        // read-only continuity boundary, even when the task is unverified.
+        if (ledger != null) {
+            val receipts = ledger.actionReceipts
+            val counts = listOf(receipts.stateConfirmed, receipts.returnedUnverified,
+                receipts.blocked, receipts.failed, receipts.cancelled)
+            if (receipts.total !in 0..MAX_ACTION_RECEIPTS ||
+                counts.any { it !in 0..MAX_ACTION_RECEIPTS } ||
+                counts.sumOf { it.toLong() } != receipts.total.toLong()) {
+                return Verdict.Rejected(Rejection.CONTRADICTED_RESULT)
+            }
         }
         val typed = input.result.typedEvidence
         if (ledger != null && typed != null && ledger.evidence != typed) {
