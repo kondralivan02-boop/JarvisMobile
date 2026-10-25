@@ -90,6 +90,15 @@ object CognitiveVolumeMeaningPort {
             for (index in 0 until count) snapshot.add(source[index])
             if (source.size != count)
                 return Verdict.Rejected(Rejection.STALE_OR_UNTRUSTED_WORLD)
+            // A fixed-size caller-owned list can replace observations while
+            // the first pass runs. Detect changes seen by a second bounded pass.
+            // This is a consistency check, not atomic Android attestation.
+            for (index in 0 until count) {
+                if (source[index] != snapshot[index])
+                    return Verdict.Rejected(Rejection.STALE_OR_UNTRUSTED_WORLD)
+            }
+            if (source.size != count)
+                return Verdict.Rejected(Rejection.STALE_OR_UNTRUSTED_WORLD)
             snapshot
         } catch (_: ConcurrentModificationException) {
             return Verdict.Rejected(Rejection.STALE_OR_UNTRUSTED_WORLD)
