@@ -217,6 +217,12 @@ object TaskContinuityBridge {
         if (input.result.claimedConfirmed || falseConfirmation(shadow, ledger, typed)) {
             return Verdict.Rejected(Rejection.FALSE_CONFIRMATION)
         }
+        // A typed terminal outcome without its task ledger cannot be linked to
+        // this task. An absent ledger may carry only no evidence, never a
+        // caller-supplied result. This is still read-only, not authentication.
+        if (ledger == null && typed != null && typed != VoiceTaskTrace.Evidence.NONE) {
+            return Verdict.Rejected(Rejection.CONTRADICTED_RESULT)
+        }
         // Status and evidence are separately caller-constructible. A failed,
         // blocked or cancelled task must not carry another outcome across the
         // read-only boundary. Keep false-confirmation rejection higher priority.

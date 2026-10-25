@@ -29,8 +29,10 @@ kotlinc \
   "$repo_root/tests/kotlin/TaskContinuityReceiptBoundaryTest.kt" \
   "$repo_root/tests/kotlin/TaskContinuityTemporalBoundaryTest.kt" \
   "$repo_root/tests/kotlin/TaskContinuityStatusEvidenceContractTest.kt" \
+  "$repo_root/tests/kotlin/TaskContinuityOrphanEvidenceContractTest.kt" \
   -include-runtime -d "$tmp/cognitive-task-continuity.jar"
 java -cp "$tmp/cognitive-task-continuity.jar" io.jarvis.mobile.agent.runtime.cognitive.TaskContinuityBridgeTestKt
 java -cp "$tmp/cognitive-task-continuity.jar" io.jarvis.mobile.agent.runtime.cognitive.TaskContinuityReceiptBoundaryTestKt
 java -cp "$tmp/cognitive-task-continuity.jar" io.jarvis.mobile.agent.runtime.cognitive.TaskContinuityTemporalBoundaryTestKt
 java -cp "$tmp/cognitive-task-continuity.jar" io.jarvis.mobile.agent.runtime.cognitive.TaskContinuityStatusEvidenceContractTestKt
+java -cp "$tmp/cognitive-task-continuity.jar" io.jarvis.mobile.agent.runtime.cognitive.TaskContinuityOrphanEvidenceContractTestKt
