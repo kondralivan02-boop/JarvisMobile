@@ -217,6 +217,23 @@ object TaskContinuityBridge {
         if (input.result.claimedConfirmed || falseConfirmation(shadow, ledger, typed)) {
             return Verdict.Rejected(Rejection.FALSE_CONFIRMATION)
         }
+        // Status and evidence are separately caller-constructible. A failed,
+        // blocked or cancelled task must not carry another outcome across the
+        // read-only boundary. Keep false-confirmation rejection higher priority.
+        if (ledger != null) {
+            val expectedEvidence = when (ledger.status) {
+                TaskEvidenceLedger.Status.RUNNING, TaskEvidenceLedger.Status.WAITING_CONFIRMATION ->
+                    VoiceTaskTrace.Evidence.NONE
+                TaskEvidenceLedger.Status.STATE_CONFIRMED -> VoiceTaskTrace.Evidence.STATE_CONFIRMED
+                TaskEvidenceLedger.Status.RETURNED_UNVERIFIED -> VoiceTaskTrace.Evidence.RETURNED_UNVERIFIED
+                TaskEvidenceLedger.Status.BLOCKED -> VoiceTaskTrace.Evidence.BLOCKED
+                TaskEvidenceLedger.Status.FAILED -> VoiceTaskTrace.Evidence.FAILED
+                TaskEvidenceLedger.Status.CANCELLED -> VoiceTaskTrace.Evidence.CANCELLED
+            }
+            if (ledger.evidence != expectedEvidence) {
+                return Verdict.Rejected(Rejection.CONTRADICTED_RESULT)
+            }
+        }
         return Verdict.Continuity(shadow, cognitive, ledger, typed)
     }
 
