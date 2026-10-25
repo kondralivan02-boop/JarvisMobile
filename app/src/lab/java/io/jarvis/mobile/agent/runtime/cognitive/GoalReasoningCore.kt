@@ -1,6 +1,7 @@
 package io.jarvis.mobile.agent.runtime.cognitive
 
 import java.util.ArrayDeque
+import java.util.Collections
 
 /**
  * Lab-only, pure Kotlin symbolic goal reasoner. It proposes a sequence of
@@ -165,7 +166,12 @@ object GoalReasoningCore {
                 val path = node.path + capability
                 if (satisfied(frozen)) return Proposal.Plan(
                     worldEpoch = stableWorld.epoch,
-                    steps = path.map { StepProposal(it.id, it.requiresOwnerConfirmation, it.predicts) }
+                    // The proposal may be observed by other Lab areas; never expose
+                    // writable collections that can silently rewrite its meaning.
+                    steps = Collections.unmodifiableList(path.map {
+                        StepProposal(it.id, it.requiresOwnerConfirmation,
+                            Collections.unmodifiableSet(it.predicts.toSet()))
+                    })
                 )
                 if (visited.size >= MAX_VISITED_STATES) {
                     return Proposal.CannotPlan(Reason.SEARCH_BUDGET_EXCEEDED)

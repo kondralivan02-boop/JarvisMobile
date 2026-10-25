@@ -12,9 +12,11 @@ kotlinc \
   "$repo_root/tests/kotlin/GoalReasoningCoreProvenanceTimeContractTest.kt" \
   "$repo_root/tests/kotlin/GoalReasoningCoreMutableCapabilityContractTest.kt" \
   "$repo_root/tests/kotlin/GoalReasoningCoreMutableInputsContractTest.kt" \
+  "$repo_root/tests/kotlin/GoalReasoningCorePlanImmutabilityContractTest.kt" \
   -include-runtime -d "$tmp/cognitive-goal-core.jar"
 java -cp "$tmp/cognitive-goal-core.jar" io.jarvis.mobile.agent.runtime.cognitive.GoalReasoningCoreTestKt
 java -cp "$tmp/cognitive-goal-core.jar" io.jarvis.mobile.agent.runtime.cognitive.GoalReasoningCoreStateTransitionContractTestKt
 java -cp "$tmp/cognitive-goal-core.jar" io.jarvis.mobile.agent.runtime.cognitive.GoalReasoningCoreProvenanceTimeContractTestKt
 java -cp "$tmp/cognitive-goal-core.jar" io.jarvis.mobile.agent.runtime.cognitive.GoalReasoningCoreMutableCapabilityContractTestKt
 java -cp "$tmp/cognitive-goal-core.jar" io.jarvis.mobile.agent.runtime.cognitive.GoalReasoningCoreMutableInputsContractTestKt
+java -cp "$tmp/cognitive-goal-core.jar" io.jarvis.mobile.agent.runtime.cognitive.GoalReasoningCorePlanImmutabilityContractTestKt
