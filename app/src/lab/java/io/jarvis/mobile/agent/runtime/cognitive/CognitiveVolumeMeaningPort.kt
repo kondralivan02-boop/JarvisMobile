@@ -59,6 +59,7 @@ object CognitiveVolumeMeaningPort {
     private const val INDEX = "audio.media.volume.index"
     private const val MAXIMUM = "audio.media.volume.max"
     private const val MAX_AGE_MS = 5_000L
+    private const val MAX_WORLD_OBSERVATIONS = 64
 
     /** Fail closed when any condition, negation, ordering or unsupported term is not grounded. */
     fun inspect(input: Input): Verdict {
@@ -78,8 +79,24 @@ object CognitiveVolumeMeaningPort {
         if (steps == null || steps !in 1..10)
             return Verdict.Rejected(Rejection.MISSING_QUANTITY)
         val now = input.nowMs
-        val observations = input.world.observations
-        if (now < 0L || observations.isEmpty() || observations.any {
+        // World.init checks the initial list only. A retained mutable list can
+        // grow afterward. Bound every read and reason over a detached snapshot.
+        val source = input.world.observations
+        val observations = try {
+            val count = source.size
+            if (count !in 1..MAX_WORLD_OBSERVATIONS)
+                return Verdict.Rejected(Rejection.STALE_OR_UNTRUSTED_WORLD)
+            val snapshot = ArrayList<GoalReasoningCore.Observation>(count)
+            for (index in 0 until count) snapshot.add(source[index])
+            if (source.size != count)
+                return Verdict.Rejected(Rejection.STALE_OR_UNTRUSTED_WORLD)
+            snapshot
+        } catch (_: ConcurrentModificationException) {
+            return Verdict.Rejected(Rejection.STALE_OR_UNTRUSTED_WORLD)
+        } catch (_: IndexOutOfBoundsException) {
+            return Verdict.Rejected(Rejection.STALE_OR_UNTRUSTED_WORLD)
+        }
+        if (now < 0L || observations.any {
                 it.source != GoalReasoningCore.Source.DEVICE_ADAPTER ||
                     it.timestampMs < 0L || it.timestampMs > now || now - it.timestampMs > MAX_AGE_MS
             }) return Verdict.Rejected(Rejection.STALE_OR_UNTRUSTED_WORLD)
