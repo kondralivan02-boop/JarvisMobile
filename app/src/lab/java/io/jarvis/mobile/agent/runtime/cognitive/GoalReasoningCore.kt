@@ -16,6 +16,7 @@ object GoalReasoningCore {
     private const val MAX_CAPABILITIES = 32
     private const val MAX_STEPS = 4
     private const val MAX_VISITED_STATES = 512
+    private const val MAX_KEYS_PER_SET = 64
     private val identifier = Regex("[a-z][a-z0-9_.-]{0,63}")
 
     data class Fact(val key: String, val value: String) {
@@ -44,7 +45,8 @@ object GoalReasoningCore {
     ) {
         init {
             require(desired.isNotEmpty() && desired.size <= 8) { "INVALID_GOAL" }
-            require(forbiddenMutationKeys.all(identifier::matches)) { "INVALID_FORBIDDEN_KEY" }
+            require(forbiddenMutationKeys.size <= MAX_KEYS_PER_SET &&
+                forbiddenMutationKeys.all(identifier::matches)) { "INVALID_FORBIDDEN_KEY" }
         }
     }
 
@@ -59,7 +61,8 @@ object GoalReasoningCore {
         init {
             require(identifier.matches(id)) { "INVALID_CAPABILITY_ID" }
             require(requires.size <= 8 && predicts.isNotEmpty() && predicts.size <= 8) { "INVALID_CAPABILITY_FACTS" }
-            require(mutatesKeys.all(identifier::matches)) { "INVALID_MUTATION_KEY" }
+            require(mutatesKeys.size <= MAX_KEYS_PER_SET &&
+                mutatesKeys.all(identifier::matches)) { "INVALID_MUTATION_KEY" }
             require(predicts.map { it.key }.toSet().size == predicts.size) { "CONFLICTING_EFFECTS" }
             require(requires.map { it.key }.toSet().size == requires.size) { "INVALID_PRECONDITIONS" }
             require(mutatesKeys.containsAll(predicts.map { it.key })) { "UNDECLARED_EFFECT" }
