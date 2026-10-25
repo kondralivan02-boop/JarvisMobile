@@ -47,6 +47,7 @@ kotlinc \
   "$repo_root/tests/kotlin/TaskContinuityRealTaskContextTest.kt" \
   "$repo_root/tests/kotlin/StageCVerticalSignalFlowTest.kt" \
   "$repo_root/tests/kotlin/CognitiveVolumeMeaningPortTest.kt" \
+  "$repo_root/tests/kotlin/CognitiveVolumeWorldBoundContractTest.kt" \
   "$repo_root/tests/kotlin/CognitiveMeaningSnapshotBridgeTest.kt" \
   "$repo_root/tests/kotlin/TaskOwnedReasoningGateTest.kt" \
   "$repo_root/tests/kotlin/StageCHardeningAuditTest.kt" \
@@ -55,6 +56,7 @@ kotlinc \
 java -cp "$tmp/task-continuity-real-shadow.jar" io.jarvis.mobile.agent.runtime.cognitive.TaskContinuityRealTaskContextTestKt
 java -cp "$tmp/task-continuity-real-shadow.jar" io.jarvis.mobile.agent.runtime.cognitive.StageCVerticalSignalFlowTestKt
 java -cp "$tmp/task-continuity-real-shadow.jar" io.jarvis.mobile.agent.runtime.cognitive.CognitiveVolumeMeaningPortTestKt
+java -cp "$tmp/task-continuity-real-shadow.jar" io.jarvis.mobile.agent.runtime.cognitive.CognitiveVolumeWorldBoundContractTestKt
 java -cp "$tmp/task-continuity-real-shadow.jar" io.jarvis.mobile.agent.runtime.cognitive.CognitiveMeaningSnapshotBridgeTestKt
 java -cp "$tmp/task-continuity-real-shadow.jar" io.jarvis.mobile.agent.runtime.cognitive.TaskOwnedReasoningGateTestKt
 java -cp "$tmp/task-continuity-real-shadow.jar" io.jarvis.mobile.agent.runtime.cognitive.StageCHardeningAuditTestKt

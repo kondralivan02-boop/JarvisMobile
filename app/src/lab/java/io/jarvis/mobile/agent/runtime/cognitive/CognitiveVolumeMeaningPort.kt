@@ -88,7 +88,7 @@ object CognitiveVolumeMeaningPort {
         val current = byKey[INDEX]?.singleOrNull()?.fact?.value?.toIntOrNull()
         val maximum = byKey[MAXIMUM]?.singleOrNull()?.fact?.value?.toIntOrNull()
         if (byKey.any { (_, v) -> v.map { it.fact.value }.distinct().size != 1 } ||
-            current == null || maximum == null || maximum <= 0 || current !in 0..maximum)
+            current == null || maximum == null || maximum !in 1..100 || current !in 0..maximum)
             return Verdict.Rejected(Rejection.INVALID_VOLUME_WORLD)
         val desired = GoalReasoningCore.Fact(INDEX, (current - steps).coerceAtLeast(0).toString())
         return Verdict.Candidate(
