@@ -217,6 +217,15 @@ object TaskContinuityBridge {
         if (input.result.claimedConfirmed || falseConfirmation(shadow, ledger, typed)) {
             return Verdict.Rejected(Rejection.FALSE_CONFIRMATION)
         }
+        // UNKNOWN is the ledger's pre-routing state, not proof of a local
+        // outcome. Empty pending snapshots are safe to observe; terminal
+        // outcomes and action receipts require an explicit LOCAL route.
+        if (ledger?.route == TaskEvidenceLedger.Route.UNKNOWN &&
+            (ledger.status != TaskEvidenceLedger.Status.RUNNING &&
+                ledger.status != TaskEvidenceLedger.Status.WAITING_CONFIRMATION ||
+                ledger.actionReceipts.total != 0)) {
+            return Verdict.Rejected(Rejection.CONTRADICTED_RESULT)
+        }
         // A typed terminal outcome without its task ledger cannot be linked to
         // this task. An absent ledger may carry only no evidence, never a
         // caller-supplied result. This is still read-only, not authentication.
