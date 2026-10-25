@@ -99,7 +99,17 @@ object GoalReasoningCore {
         require(nowMs >= 0 && maxAgeMs in 0..60_000) { "INVALID_TIME_BOUND" }
         require(maxSteps in 1..MAX_STEPS) { "INVALID_PLAN_BUDGET" }
         require(capabilities.size <= MAX_CAPABILITIES) { "CAPABILITY_LIMIT_EXCEEDED" }
-        require(capabilities.map { it.id }.toSet().size == capabilities.size) { "DUPLICATE_CAPABILITY" }
+        // Caller-owned mutable sets can change after Capability.init validation.
+        // Snapshot and revalidate each declaration before composing proposals.
+        val stableCapabilities = capabilities.map { capability ->
+            capability.copy(
+                requires = capability.requires.toSet(),
+                predicts = capability.predicts.toSet(),
+                mutatesKeys = capability.mutatesKeys.toSet()
+            )
+        }
+        require(stableCapabilities.size <= MAX_CAPABILITIES) { "CAPABILITY_LIMIT_EXCEEDED" }
+        require(stableCapabilities.map { it.id }.toSet().size == stableCapabilities.size) { "DUPLICATE_CAPABILITY" }
 
         val required = goal.desired.groupBy { it.key }
         if (required.any { (_, values) -> values.map { it.value }.toSet().size > 1 }) {
@@ -122,7 +132,7 @@ object GoalReasoningCore {
         fun satisfied(state: Map<String, String>) = goal.desired.all { state[it.key] == it.value }
         if (satisfied(current)) return Proposal.AlreadyObserved(world.epoch)
 
-        val safe = capabilities.filter { candidate ->
+        val safe = stableCapabilities.filter { candidate ->
             candidate.mutatesKeys.none { it in goal.forbiddenMutationKeys }
         }.sortedBy { it.id }
         data class Node(val state: Map<String, String>, val path: List<Capability>)
