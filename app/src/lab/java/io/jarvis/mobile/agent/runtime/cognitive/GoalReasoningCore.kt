@@ -99,6 +99,14 @@ object GoalReasoningCore {
         require(nowMs >= 0 && maxAgeMs in 0..60_000) { "INVALID_TIME_BOUND" }
         require(maxSteps in 1..MAX_STEPS) { "INVALID_PLAN_BUDGET" }
         require(capabilities.size <= MAX_CAPABILITIES) { "CAPABILITY_LIMIT_EXCEEDED" }
+        // Goal and World can also retain caller-owned mutable collections. Freeze
+        // and revalidate them before reasoning; an emptied goal must not become
+        // vacuously AlreadyObserved, nor an oversized world bypass its limit.
+        val stableGoal = goal.copy(
+            desired = goal.desired.toSet(),
+            forbiddenMutationKeys = goal.forbiddenMutationKeys.toSet()
+        )
+        val stableWorld = world.copy(observations = world.observations.toList())
         // Caller-owned mutable sets can change after Capability.init validation.
         // Snapshot and revalidate each declaration before composing proposals.
         val stableCapabilities = capabilities.map { capability ->
@@ -111,14 +119,14 @@ object GoalReasoningCore {
         require(stableCapabilities.size <= MAX_CAPABILITIES) { "CAPABILITY_LIMIT_EXCEEDED" }
         require(stableCapabilities.map { it.id }.toSet().size == stableCapabilities.size) { "DUPLICATE_CAPABILITY" }
 
-        val required = goal.desired.groupBy { it.key }
+        val required = stableGoal.desired.groupBy { it.key }
         if (required.any { (_, values) -> values.map { it.value }.toSet().size > 1 }) {
             return Proposal.CannotPlan(Reason.CONTRADICTORY_GOAL)
         }
         // A goal that requires a mutation explicitly forbidden by the user is impossible
         // unless the required fact is already freshly observed.
         val current = linkedMapOf<String, String>()
-        val fresh = world.observations.filter {
+        val fresh = stableWorld.observations.filter {
             it.source == Source.DEVICE_ADAPTER && it.timestampMs in 0..nowMs &&
                 nowMs - it.timestampMs <= maxAgeMs
         }
@@ -129,11 +137,11 @@ object GoalReasoningCore {
                 return Proposal.CannotPlan(Reason.CONTRADICTORY_OBSERVATIONS)
             }
         }
-        fun satisfied(state: Map<String, String>) = goal.desired.all { state[it.key] == it.value }
-        if (satisfied(current)) return Proposal.AlreadyObserved(world.epoch)
+        fun satisfied(state: Map<String, String>) = stableGoal.desired.all { state[it.key] == it.value }
+        if (satisfied(current)) return Proposal.AlreadyObserved(stableWorld.epoch)
 
         val safe = stableCapabilities.filter { candidate ->
-            candidate.mutatesKeys.none { it in goal.forbiddenMutationKeys }
+            candidate.mutatesKeys.none { it in stableGoal.forbiddenMutationKeys }
         }.sortedBy { it.id }
         data class Node(val state: Map<String, String>, val path: List<Capability>)
         val queue = ArrayDeque<Node>()
@@ -156,7 +164,7 @@ object GoalReasoningCore {
                 if (!visited.add(frozen)) continue
                 val path = node.path + capability
                 if (satisfied(frozen)) return Proposal.Plan(
-                    worldEpoch = world.epoch,
+                    worldEpoch = stableWorld.epoch,
                     steps = path.map { StepProposal(it.id, it.requiresOwnerConfirmation, it.predicts) }
                 )
                 if (visited.size >= MAX_VISITED_STATES) {
