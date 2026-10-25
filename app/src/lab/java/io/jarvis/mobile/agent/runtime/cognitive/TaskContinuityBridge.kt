@@ -194,6 +194,13 @@ object TaskContinuityBridge {
         // An inconsistent caller-supplied receipt summary must not cross the
         // read-only continuity boundary, even when the task is unverified.
         if (ledger != null) {
+            // Preserve the monotonic ledger time contract across this read-only
+            // boundary; caller-created snapshots have no constructor validation.
+            if (ledger.startedAtMs < 0 || ledger.updatedAtMs < ledger.startedAtMs ||
+                (ledger.durationMs != null &&
+                    (ledger.durationMs < 0 || ledger.durationMs > ledger.updatedAtMs - ledger.startedAtMs))) {
+                return Verdict.Rejected(Rejection.CONTRADICTED_RESULT)
+            }
             val receipts = ledger.actionReceipts
             val counts = listOf(receipts.stateConfirmed, receipts.returnedUnverified,
                 receipts.blocked, receipts.failed, receipts.cancelled)
